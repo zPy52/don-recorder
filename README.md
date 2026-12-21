@@ -11,11 +11,12 @@ Dawn is a personal fork of [OpenScreen](https://github.com/getopenscreen/openscr
 ## Record and edit
 
 1. **Pick the shot.** Open the pinned recorder. On macOS, click the dashed rectangle beside the source selector. Drag a box, resize its handles, or move it with the arrow keys. Click its dimensions to enter X, Y, width and height in display points. Shift moves ten points. Enter confirms and Escape cancels. Use **Entire screen** to include the editor in a display recording. macOS may request Screen Recording permission.
-2. **Record while editing.** The bar stays in its own window. Open the editor from the bar, enable the camera if needed, and start a take. The macOS area capture excludes the controls and camera preview while leaving the editor visible. Finish a take to create a project. A busy editor queues incoming takes.
-3. **Switch projects.** The left library includes search, project management, save status, and controls to reveal or copy the active edit file path. Dawn saves before switching and remembers playhead positions during the session. One timeline is active at a time.
+2. **Record while editing.** The bar stays in its own window. Open the editor from the bar, enable the camera if needed, and start a take. The macOS area capture excludes the controls and camera preview while leaving the editor visible. Finish a take to create a project. A busy editor queues incoming takes. If you quit before an import finishes, reopen the editor to pick up completed recordings. For an offline drive, reconnect it and relaunch Dawn.
+3. **Switch projects.** The left library includes search, project management, save status, and controls to reveal or copy the active edit file path. Dawn saves before switching. Each row shows the edited duration. Use the double arrow to return to the previous project, even with the library collapsed. Each recent project keeps its own playhead and in-memory undo steps while the editor is open. If another tool edits a project while it is inactive, Dawn opens the new file without reusing stale undo steps.
 4. **Edit.** Use the timeline for cuts, captions, speed, and zoom. Frames start edge to edge. Use **Remove framing** to strip a backdrop from an imported project. Zooms use an authored focal point. Set the start and target, ramp durations and blur in the zoom inspector. Drag a paused picture-in-picture camera to place it from that frame, or use the layout picker to switch between camera-only, corner, split, and screen-only shots. Set transition time to zero for a cut.
 5. **Add motion graphics.** In Composition, open **HTML effects** and click **List at playhead** for an editable example. Apply it, then drag or resize the orange graphic on the timeline. Select it for precise timing, position and width. **Edit code** opens separate HTML, CSS and JavaScript tabs. The same renderer supplies preview and export.
-6. **Undo.** Use the toolbar arrows or Cmd/Ctrl+Z. Undo also saves the restored edit. Undo history belongs to the active editing session.
+6. **Undo.** Use the toolbar arrows or Cmd/Ctrl+Z. Undo also saves the restored edit. Closing the editor clears the session history.
+7. **Export while you work.** Start an MP4 or GIF export, choose a destination and click **Continue editing**. Switch to another take or keep editing the current one. The export uses the edit you opened it with. Click the percentage in the toolbar to check progress or cancel. One export runs at a time in the editor.
 
 ![Editing a screen recording with a presenter, cuts, zoom, and timed HTML in Dawn Recorder](examples/workspace.png)
 
@@ -25,11 +26,11 @@ Click **Save a portable copy with media** in the Library footer, then choose a d
 
 ## Edit with an agent
 
-Use `dawn projects --active` or the library copy button to give an agent the active `edit.json` path and the [editing guide](docs/dawn-editing.md). Each new project has a folder under `projects/<project-id>/` in Dawn's application data. Recordings and imported media remain in their original locations. The file references those assets, so keep them alongside your backups.
+Use `./dawn projects --active` from the repository root or the library copy button to give an agent the active `edit.json` path and the [editing guide](docs/dawn-editing.md). Each new project has a folder under `projects/<project-id>/` in Dawn's application data. Recordings and imported media remain in their original locations. The file references those assets, so keep them alongside your backups.
 
 > Read the current edit file. Keep the first 750 ms camera-only, then move the camera to the bottom right over 250 ms. Show a three-item agenda with 25 ms between entries. Preserve the existing cuts and captions. Save atomically and check the result with the CLI.
 
-The built-in agent and MCP tools also support `addZoom`, `setZoom`, `addLayoutChange`, `setLayoutPreset`, and `setHtmlEffects`. The file workflow works independently of any AI provider.
+Headless recordings can also write a Dawn project with `./dawn record --display 0 --duration 10 --project take/edit.json`. Use a fresh path for each take. The built-in agent and MCP tools also support `addZoom`, `setZoom`, `addLayoutChange`, `setLayoutPreset`, and `setHtmlEffects`. The file workflow works independently of any AI provider.
 
 ## Build locally on macOS
 
@@ -42,20 +43,24 @@ npm ci
 npm run build:dawn:mac
 ```
 
-The local app is under `release/<version>/mac*/Dawn Recorder.app`. This command builds for the host architecture and leaves publishing disabled. For development, run `npm run dev` once the helpers are built. Rebuild the relevant helper after editing Rust or Swift code. The macOS region selector uses ScreenCaptureKit. Other platforms retain the upstream screen and window capture paths.
+The local app is under `release/<version>/mac*/Dawn Recorder.app`. This command builds for the host architecture and leaves publishing disabled. For development, run `npm run dev` once the helpers are built. Rebuild the relevant helper after editing Rust or Swift code. The macOS region selector uses ScreenCaptureKit. On Intel Macs, Dawn records a camera track and supports camera layouts, but the optional background segmentation model is unavailable. Other platforms retain the upstream screen and window capture paths.
 
 ## Try it without recording
 
-Install FFmpeg with libx264 on your PATH for sample generation. The app includes its own FFmpeg for normal editing. After building, run these commands from the repository root.
+In the Library, click the folder icon, then **Open example**. Dawn creates an editable copy of **First light** with screen and camera footage, one cut, a manual zoom and a timed list. You can also open [the included project](examples/first-light/edit.json) directly. Keep its `media` folder next to it.
+
+To generate your own copy from source, install FFmpeg with libx264 on your PATH for sample generation. The app includes its own FFmpeg for normal editing. After building, run these commands from the repository root.
 
 ```sh
 npm run demo:dawn
-dawn() { ./node_modules/.bin/electron . "$@"; }
-dawn projects --json
-dawn info release/dawn-demo/edit.json --json
-dawn pack release/dawn-demo/edit.json --out release/my-first-backup --json
-dawn export release/dawn-demo/edit.json -o release/dawn-demo/movie.mp4 --fps 30 --quality source --json
+./dawn projects --json
+./dawn info examples/first-light/edit.json --json
+./dawn frame examples/first-light/edit.json --at 1.5 -o release/list.jpg --json
+./dawn pack release/dawn-demo/edit.json --out release/my-first-backup --json
+./dawn export release/dawn-demo/edit.json -o release/dawn-demo/movie.mp4 --fps 30 --quality source --json
 ```
+
+The `./dawn` launcher uses the local Mac build first, then a built development checkout. Set `DAWN_EXECUTABLE` to the executable inside a different app if needed. Run `./dawn help` to see all commands.
 
 The example uses illustrated screen and camera footage. Five seconds of source with a half-second cut yield 135 frames at 30 fps. To regenerate without overwriting an example, choose a fresh directory with `npm run demo:dawn -- release/another-demo`. To edit a local copy, use **Open project** and browse to its `edit.json`, then copy the managed path from the library.
 
@@ -63,7 +68,7 @@ The example uses illustrated screen and camera footage. Five seconds of source w
 
 - `npm run test` runs the unit and integration suite. A few tests need loopback sockets and platform video encoders.
 - `npm run test:effects` checks CSS timing, transparency and JavaScript in Electron.
-- `npm run test:workspace` uses the built app and default generated demo in an isolated profile. It exercises zooms, camera shots, graphic code, switching, portable copies, external edits, recovery, Undo, area selection on macOS and queued recordings. It uses synthetic media with automatic transcription disabled.
+- `npm run test:workspace` uses the built app and default generated demo in an isolated profile. It exercises zooms, camera shots, graphic code, switching, background export, portable copies, external edits, recovery, Undo, area selection on macOS and queued recordings across an app restart. It uses synthetic media with automatic transcription disabled. Set `DAWN_TEST_APP` to the packaged executable path to run the same checks against a local build.
 - `npm run lint`, `npm run i18n:check`, `npx tsc --noEmit` and `npx tsc -p tsconfig.test.json --noEmit` check project consistency.
 
 The original [engineering documentation](technical-documentation) describes the inherited codebase. For Dawn behavior and new file fields, start with the [editing guide](docs/dawn-editing.md).

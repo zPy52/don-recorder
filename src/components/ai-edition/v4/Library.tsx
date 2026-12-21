@@ -1,4 +1,5 @@
 import {
+	ArrowLeftRight,
 	Check,
 	Copy,
 	FileJson2,
@@ -10,11 +11,14 @@ import {
 	Plus,
 	Search,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { flushProject } from "@/lib/ai-edition/store/dawnFiles";
+import { formatSeconds } from "@/lib/ai-edition/timeline/format";
 import type { AiEditionProjectSummary } from "@/native/contracts";
 import styles from "./Library.module.css";
+
+const modifiedDate = new Intl.DateTimeFormat(undefined, { month: "short", day: "numeric" });
 
 interface Props {
 	items: AiEditionProjectSummary[];
@@ -43,6 +47,17 @@ export function Library({
 }: Props) {
 	const [query, setQuery] = useState("");
 	const [packing, setPacking] = useState(false);
+	const [recent, setRecent] = useState<string[]>([]);
+	const list = useRef<HTMLElement>(null);
+
+	// Keep the last takes together while switching. A search from a previous
+	// project must not hide an incoming recording or the new active row.
+	useEffect(() => {
+		if (!id) return;
+		setRecent((ids) => [id, ...ids.filter((previous) => previous !== id)].slice(0, 8));
+		setQuery("");
+		if (list.current) list.current.scrollTop = 0;
+	}, [id]);
 	async function saveCopy() {
 		if (!id || !window.electronAPI?.dawnEdit || packing) return;
 		setPacking(true);
@@ -56,8 +71,17 @@ export function Library({
 			setPacking(false);
 		}
 	}
-	const shown = items.filter((item) =>
-		item.title.toLowerCase().includes(query.trim().toLowerCase()),
+	const byId = new Map(items.map((item) => [item.id, item]));
+	const ordered: AiEditionProjectSummary[] = [];
+	for (const key of recent) {
+		const entry = byId.get(key);
+		if (entry) ordered.push(entry);
+		byId.delete(key);
+	}
+	const previous = ordered.find((item) => item.id !== id);
+	const term = query.trim().toLowerCase();
+	const shown = [...ordered, ...byId.values()].filter((item) =>
+		item.title.toLowerCase().includes(term),
 	);
 	async function copyPath() {
 		if (!id || !window.electronAPI?.dawnEdit) return;
@@ -79,6 +103,16 @@ export function Library({
 					{collapsed ? <PanelLeftOpen /> : <PanelLeftClose />}
 				</button>
 				{!collapsed && <strong>Library</strong>}
+				{id && previous && (
+					<button
+						type="button"
+						aria-label={"Return to " + previous.title}
+						title={"Return to " + previous.title}
+						onClick={() => onSelect(previous.id)}
+					>
+						<ArrowLeftRight />
+					</button>
+				)}
 				<button type="button" title="New project" onClick={onNew}>
 					<Plus />
 				</button>
@@ -91,12 +125,13 @@ export function Library({
 					<label>
 						<Search />
 						<input
+							aria-label="Find a project"
 							placeholder="Find a project"
 							value={query}
 							onChange={(event) => setQuery(event.target.value)}
 						/>
 					</label>
-					<nav aria-label="Projects">
+					<nav ref={list} aria-label="Projects">
 						{shown.length === 0 && (
 							<p>{query ? "No matches" : "Your recordings will appear here."}</p>
 						)}
@@ -105,18 +140,24 @@ export function Library({
 								type="button"
 								key={item.id}
 								aria-current={item.id === id}
-								title={item.title}
+								title={
+									item.title +
+									" · " +
+									new Date(item.updatedAt).toLocaleString() +
+									" · " +
+									item.assetCount +
+									(item.assetCount === 1 ? " asset" : " assets")
+								}
 								onClick={() => onSelect(item.id)}
 							>
 								<Film />
 								<span>
 									{item.title}
 									<small>
-										{new Date(item.updatedAt).toLocaleDateString(undefined, {
-											month: "short",
-											day: "numeric",
-										})}{" "}
-										· {item.assetCount} {item.assetCount === 1 ? "asset" : "assets"}
+										{modifiedDate.format(new Date(item.updatedAt))} ·{" "}
+										{item.durationSec
+											? formatSeconds(item.durationSec)
+											: item.assetCount + (item.assetCount === 1 ? " asset" : " assets")}
 									</small>
 								</span>
 							</button>

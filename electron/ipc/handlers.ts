@@ -178,6 +178,7 @@ import {
 	terminateNativeWindowsCapture,
 	waitForNativeWindowsCaptureStop,
 } from "../recording/nativeWindowsCaptureStop";
+import type { PendingTakes } from "../recording/pendingTakes";
 import { removeEmptyCaptureOutput } from "../recording/removeEmptyCaptureOutput";
 import { patchWebmDurationOnDisk } from "../recording/webm-duration";
 import { reindexRecordingOnDisk } from "../recording/webm-seek-index";
@@ -732,9 +733,6 @@ let lastEnumeratedSources = new Map<string, DesktopCapturerSource>();
 const selectSourceGeneration = { value: 0 };
 let currentProjectPath: string | null = null;
 let currentRecordingSession: RecordingSession | null = null;
-// The recorder can finish another take while the editor is exporting or resolving
-// an edit conflict. Keep each handoff until the editor has linked its media.
-const pendingTakes: Array<{ session: RecordingSession; warning?: string }> = [];
 function isEditorSender(event: Electron.IpcMainInvokeEvent) {
 	return event.sender?.getURL?.().includes("windowType=editor") === true;
 }
@@ -769,7 +767,7 @@ export interface RecordingPrefs {
 	systemAudioEnabled: boolean;
 	cursorCaptureMode: CursorCaptureMode;
 	hideDesktopIcons: boolean;
-	/** Whether a fresh take gets automatic zooms on import. Persisted; defaults on. */
+	/** Legacy settings field. Dawn never derives zooms from pointer telemetry. */
 	autoZoomEnabled: boolean;
 }
 const defaultRecordingPrefs: RecordingPrefs = {
@@ -2073,8 +2071,7 @@ export function registerIpcHandlers(
 	getCountdownOverlayWindow?: () => BrowserWindow | null,
 	onRecordingStateChange?: (recording: boolean, sourceName: string, preparing?: boolean) => void,
 	_switchToHud?: () => void,
-	/** The editor holds changes it has not saved (main.ts): an MCP take would close it. */
-	editorHasUnsavedChanges?: () => boolean,
+	pendingTakes?: PendingTakes,
 ) {
 	/** The HUD is recording a take, the user's or an MCP client's. Set by `setAppRecording` only. */
 	let appRecording = false;
@@ -2715,16 +2712,12 @@ export function registerIpcHandlers(
 
 	ipcMain.handle("switch-to-editor", (event, recordingReady?: boolean) => {
 		const ready = recordingReady === true && event.sender === getMainWindow()?.webContents;
-		if (
-			ready &&
-			currentRecordingSession &&
-			!pendingTakes.some((t) => t.session.createdAt === currentRecordingSession?.createdAt)
-		) {
+		if (ready && currentRecordingSession) {
 			const warning =
 				nativeRecordingWarning?.screenVideoPath === currentRecordingSession.screenVideoPath
 					? nativeRecordingWarning.message
 					: undefined;
-			pendingTakes.push({ session: currentRecordingSession, warning });
+			pendingTakes?.add(currentRecordingSession, warning);
 		}
 		createEditorWindow(ready);
 	});
@@ -4517,12 +4510,7 @@ export function registerIpcHandlers(
 					...(cursorCaptureMode ? { cursorCaptureMode } : {}),
 				}
 			: { screenVideoPath, createdAt, ...(cursorCaptureMode ? { cursorCaptureMode } : {}) };
-		// Sidecar BEFORE the session is published, as the three native stop paths already
-		// do it. Publishing first opens a window where `getCurrentRecordingSession` hands
-		// the editor a take whose `.cursor.json` is not on disk yet, and the editor's
-		// fresh-take auto-zoom reads that file the moment it imports -- an empty read there
-		// is indistinguishable from a take with no click, so the zooms are silently
-		// skipped.
+		// Make the editable pointer available before the editor opens the take.
 		await writePendingCursorTelemetry(screenVideoPath);
 		setCurrentRecordingSessionState(session);
 		currentProjectPath = null;
@@ -5285,6 +5273,17 @@ export function registerIpcHandlers(
 		}
 	}
 
+	ipcMain.handle("dawn:open-example", async (event) => {
+		if (!isEditorSender(event)) throw new Error("Editor only");
+		// Keep sample projects playable even after the app bundle is moved.
+		// The sample uses only two small illustrated clips, shared across imports.
+		const root = app.isPackaged ? process.resourcesPath : app.getAppPath();
+		const source = path.join(root, "examples", "first-light");
+		const local = path.join(app.getPath("userData"), "examples", "first-light-v1");
+		await fs.cp(source, local, { recursive: true, force: false });
+		return loadProjectFileFromPath(path.join(local, "edit.json"));
+	});
+
 	ipcMain.handle("load-project-file-from-path", async (_event, filePath: string) => {
 		return loadProjectFileFromPath(filePath);
 	});
@@ -5386,9 +5385,9 @@ export function registerIpcHandlers(
 	});
 
 	ipcMain.handle("set-current-recording-session", (event, session: RecordingSession | null) => {
-		if (session === null && pendingTakes.length && isEditorSender(event)) {
-			const take = pendingTakes.shift();
-			if (pendingTakes.length) event.sender.send("dawn:recording-ready");
+		if (session === null && pendingTakes?.next && isEditorSender(event)) {
+			const take = pendingTakes.consume();
+			if (pendingTakes.next) event.sender.send("dawn:recording-ready");
 			if (take?.session.createdAt !== currentRecordingSession?.createdAt)
 				return { success: true, session: null };
 		}
@@ -5406,8 +5405,7 @@ export function registerIpcHandlers(
 		return { success: true, session: currentRecordingSession };
 	});
 
-	// A renderer acknowledgement of the actual hand-off, after the duration and
-	// automatic zoom saves. An imported/opened project never emits this signal.
+	// Only the handoff of a measured, saved take emits this acknowledgement.
 	const recordingOutcomeSchema = z.discriminatedUnion("status", [
 		z.object({
 			recordingId: z.number().finite(),
@@ -5439,8 +5437,11 @@ export function registerIpcHandlers(
 		return { success: true };
 	});
 
-	ipcMain.handle("get-current-recording-session", (event) => {
-		if (pendingTakes.length && isEditorSender(event)) return { success: true, ...pendingTakes[0] };
+	ipcMain.handle("get-current-recording-session", async (event) => {
+		if (isEditorSender(event)) {
+			await restoredTakes;
+			if (pendingTakes?.next) return { success: true, ...pendingTakes.next };
+		}
 		if (!currentRecordingSession) {
 			return { success: false };
 		}
@@ -5588,6 +5589,11 @@ export function registerIpcHandlers(
 		() => stylePresets.newProjectAppearance(),
 		true,
 	);
+
+	const restoredTakes = pendingTakes?.reconcile(async () => {
+		const projects = await aiEditionDocuments.readAllProjects();
+		return new Set(projects.flatMap((doc) => doc.assets.map((asset) => asset.originalPath)));
+	});
 
 	ipcMain.handle("dawn:edit", async (event, id: string, action: string, version?: string) => {
 		if (!event.sender.getURL().includes("windowType=editor")) throw new Error("Editor only");
@@ -5754,7 +5760,6 @@ export function registerIpcHandlers(
 
 	const mcpAppRecorder = createAppRecorder({
 		isRecording: () => appRecording,
-		editorHasUnsavedChanges: () => editorHasUnsavedChanges?.() ?? false,
 		prepare: pointHudAtTake,
 		startTake: startNewRecording,
 		stopTake: () => {
@@ -5777,7 +5782,6 @@ export function registerIpcHandlers(
 		openVideo: openVideoInHiddenWindow,
 		renderFrames: (...args) => loudnessService.renderFrames(...args),
 		images: frameImages,
-		readCursor: async (videoPath) => (await readCursorTelemetryFile(videoPath)).samples,
 		// Never overriding the switch: setPointerTrack is refused while MCP edits is off.
 		runTool: mcpRunTool,
 	});
@@ -5880,9 +5884,6 @@ export function registerIpcHandlers(
 			documents: aiEditionDocuments,
 			// getFrames without an export: this process's compositor renders them.
 			renderFrames: loudnessService.renderFrames.bind(loudnessService),
-			// The reader the export runner's auto zoom reads through.
-			readCursorTelemetry: async (videoPath: string) =>
-				(await readCursorTelemetryFile(videoPath)).samples,
 		},
 	};
 }

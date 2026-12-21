@@ -4,7 +4,7 @@
 // `useSequentialTimelineOps` alongside the user's own edits, so a step that never
 // finishes holds that queue — and everything behind it. The pure decision
 // (`documentAfterProbedDuration`) is covered next door; this covers what surrounds
-// it — the guards, the bounded save, and what the auto-zoom pass is handed.
+// it — the guards, the bounded save, and the saved-take acknowledgement.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/contexts/ShortcutsContext", async () => {
@@ -65,46 +65,38 @@ describe("runLoadedMetadataWrite", () => {
 		useProjectStore.setState({ document: freshImport() });
 	});
 
-	it("folds the probed length in and hands auto-zoom the saved document", async () => {
+	it("folds the probed length in before notifying the recording controller", async () => {
 		const saveDocument = settlingSave();
 		useProjectStore.setState({ saveDocument });
-		const autoZoom = vi.fn(async () => undefined);
+		const reportReady = vi.fn(async () => undefined);
 
-		await runLoadedMetadataWrite(12.5, "asset_1", PROJECT, { autoZoom });
+		await runLoadedMetadataWrite(12.5, "asset_1", PROJECT, { reportReady });
 
 		expect(saveDocument).toHaveBeenCalledTimes(1);
 		const saved = saveDocument.mock.calls[0][0];
 		expect(saved.timeline.clips).toHaveLength(1);
 		expect(saved.assets[0].durationSec).toBe(12.5);
-		// Not the pre-save snapshot: auto-zoom appends to whatever is on the store now.
-		expect(autoZoom).toHaveBeenCalledWith(useProjectStore.getState().document);
+		expect(reportReady).toHaveBeenCalledWith(PROJECT);
 		expect(useProjectStore.getState().document?.timeline.clips).toHaveLength(1);
 	});
 
 	// THE reason the save is bounded. `saveDocument` awaits the bridge with no
 	// deadline of its own and never rejects, so a main process that stops answering
 	// leaves this step pending for the life of the renderer — and every edit queued
-	// behind it waits with it, this take's auto-zoom included. Without the deadline
+	// behind it waits with it. Without the deadline
 	// this test does not fail with a wrong value, it never finishes.
 	it("gives up on a save that never answers instead of holding the queue", async () => {
 		const saveDocument = vi.fn(() => new Promise<boolean>(() => undefined));
 		useProjectStore.setState({ saveDocument });
-		const autoZoom = vi.fn(async () => undefined);
+		const reportReady = vi.fn(async () => undefined);
 
-		await runLoadedMetadataWrite(12.5, "asset_1", PROJECT, { autoZoom, saveTimeoutMs: 20 });
+		await runLoadedMetadataWrite(12.5, "asset_1", PROJECT, { reportReady, saveTimeoutMs: 20 });
 
 		expect(saveDocument).toHaveBeenCalledTimes(1);
-		// The step let go and carried on, with the document the store actually holds
-		// — the stuck write never installed one.
-		expect(autoZoom).toHaveBeenCalledTimes(1);
+		expect(reportReady).not.toHaveBeenCalled();
 		expect(useProjectStore.getState().document?.timeline.clips).toHaveLength(0);
 	});
 
-	// The switch that happens DURING the save, which the guard at the top cannot
-	// see. Auto-zoom would not write zooms into the new project — the pending-path
-	// guard refuses it — but the passes before that check clear the pending flag on
-	// whatever document they are handed, so the take that was actually imported
-	// would lose its auto-zoom without a trace.
 	it("stops when the project changes while the save is in flight", async () => {
 		// Carrying assets on purpose: an assetless document is turned away a line
 		// later for a different reason, and this test would then pass without the
@@ -115,12 +107,12 @@ describe("runLoadedMetadataWrite", () => {
 			return true;
 		});
 		useProjectStore.setState({ saveDocument });
-		const autoZoom = vi.fn(async () => undefined);
+		const reportReady = vi.fn(async () => undefined);
 
-		await runLoadedMetadataWrite(12.5, "asset_1", PROJECT, { autoZoom });
+		await runLoadedMetadataWrite(12.5, "asset_1", PROJECT, { reportReady });
 
 		expect(saveDocument).toHaveBeenCalledTimes(1);
-		expect(autoZoom).not.toHaveBeenCalled();
+		expect(reportReady).not.toHaveBeenCalled();
 	});
 
 	// Same for the project being closed outright: there is nothing left for this
@@ -131,11 +123,11 @@ describe("runLoadedMetadataWrite", () => {
 			return true;
 		});
 		useProjectStore.setState({ saveDocument });
-		const autoZoom = vi.fn(async () => undefined);
+		const reportReady = vi.fn(async () => undefined);
 
-		await runLoadedMetadataWrite(12.5, "asset_1", PROJECT, { autoZoom });
+		await runLoadedMetadataWrite(12.5, "asset_1", PROJECT, { reportReady });
 
-		expect(autoZoom).not.toHaveBeenCalled();
+		expect(reportReady).not.toHaveBeenCalled();
 	});
 
 	// The event is bound to the project that owned the video when it fired, and the
@@ -143,41 +135,39 @@ describe("runLoadedMetadataWrite", () => {
 	it("writes nothing when the project changed before it ran", async () => {
 		const saveDocument = settlingSave();
 		useProjectStore.setState({ saveDocument });
-		const autoZoom = vi.fn(async () => undefined);
+		const reportReady = vi.fn(async () => undefined);
 
-		await runLoadedMetadataWrite(12.5, "asset_1", "proj_switched_away_from", { autoZoom });
+		await runLoadedMetadataWrite(12.5, "asset_1", "proj_switched_away_from", { reportReady });
 
 		expect(saveDocument).not.toHaveBeenCalled();
-		expect(autoZoom).not.toHaveBeenCalled();
+		expect(reportReady).not.toHaveBeenCalled();
 	});
 
 	it("writes nothing without a document, or without assets", async () => {
 		const saveDocument = settlingSave();
-		const autoZoom = vi.fn(async () => undefined);
+		const reportReady = vi.fn(async () => undefined);
 
 		useProjectStore.setState({ document: null, saveDocument });
-		await runLoadedMetadataWrite(12.5, "asset_1", PROJECT, { autoZoom });
+		await runLoadedMetadataWrite(12.5, "asset_1", PROJECT, { reportReady });
 
 		const empty = createEmptyDocument({ projectId: PROJECT, title: "A" });
 		useProjectStore.setState({ document: empty, saveDocument });
-		await runLoadedMetadataWrite(12.5, "asset_1", PROJECT, { autoZoom });
+		await runLoadedMetadataWrite(12.5, "asset_1", PROJECT, { reportReady });
 
 		expect(saveDocument).not.toHaveBeenCalled();
-		expect(autoZoom).not.toHaveBeenCalled();
+		expect(reportReady).not.toHaveBeenCalled();
 	});
 
-	// Nothing to fold in is not a reason to skip auto-zoom: a second event for a
-	// document that already has its length still has to let the suggestion pass run.
-	it("still runs auto-zoom when the document needs no write", async () => {
+	it("allows a later metadata event to retry a pending handoff without another write", async () => {
 		const saveDocument = settlingSave();
 		useProjectStore.setState({ saveDocument });
-		const autoZoom = vi.fn(async () => undefined);
+		const reportReady = vi.fn(async () => undefined);
 
-		await runLoadedMetadataWrite(12.5, "asset_1", PROJECT, { autoZoom });
+		await runLoadedMetadataWrite(12.5, "asset_1", PROJECT, { reportReady });
 		saveDocument.mockClear();
-		await runLoadedMetadataWrite(12.5, "asset_1", PROJECT, { autoZoom });
+		await runLoadedMetadataWrite(12.5, "asset_1", PROJECT, { reportReady });
 
 		expect(saveDocument).not.toHaveBeenCalled();
-		expect(autoZoom).toHaveBeenCalledTimes(2);
+		expect(reportReady).toHaveBeenCalledTimes(2);
 	});
 });

@@ -2,14 +2,53 @@
 // carry no `electron` import and stay unit-testable — the caller passes the
 // writer, so nothing here knows about process.stdout either.
 
+import { randomUUID } from "node:crypto";
+import { constants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { programmeDurationSec } from "../../src/lib/ai-edition/document/timeline";
 import { isAxcutDocumentFile, parseDocumentFile } from "../../src/lib/ai-edition/schema";
 import { DocumentService } from "../ai-edition/document-service";
+import { writeFileReplacing } from "../atomic-rename";
 import { packDocument, resolveDocumentMedia } from "../media/portableProject";
 
 /** Writes one already-newline-terminated chunk of CLI output. */
 export type CliWriter = (text: string) => void;
+
+/** Refuse an existing edit before starting a new take. A second check at
+ * publication protects an edit the user or agent creates while recording. */
+export async function assertNewEditPath(destination: string) {
+	if (!/\.json$/i.test(destination)) return;
+	try {
+		await fs.lstat(destination);
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+		throw error;
+	}
+	throw new Error("Use a new --project path. An edit already exists at " + destination);
+}
+
+export async function writeRecordingProject(destination: string, data: unknown) {
+	const bytes = Buffer.from(JSON.stringify(data, null, 2));
+	await fs.mkdir(path.dirname(destination), { recursive: true });
+	if (!/\.json$/i.test(destination)) return writeFileReplacing(destination, bytes);
+
+	// Publish the completed file without replacing anything at the target.
+	// Removable drives such as exFAT may not support links.
+	const temp = destination + "." + randomUUID() + ".tmp";
+	try {
+		await fs.writeFile(temp, bytes, { flag: "wx", flush: true });
+		try {
+			await fs.link(temp, destination);
+		} catch (error) {
+			const code = (error as NodeJS.ErrnoException).code;
+			if (code !== "ENOTSUP" && code !== "EPERM" && code !== "ENOSYS") throw error;
+			await fs.copyFile(temp, destination, constants.COPYFILE_EXCL);
+		}
+	} finally {
+		await fs.rm(temp, { force: true }).catch(() => undefined);
+	}
+}
 
 /** --active intentionally does not parse the file. An agent can locate and fix
  * even an unfinished edit. Never fall back to another recent project. */
@@ -29,13 +68,14 @@ export async function runProjectsCommand(
 	}
 	const { documents, unreadable } = await service.readAllProjectsReport({ readOnly: true });
 	const projects = documents
-		.map(({ project, assets }) => ({
-			id: project.id,
-			title: project.title,
-			updatedAt: project.updatedAt,
-			assetCount: assets.length,
-			active: project.id === id,
-			projectPath: service.filePathFor(project.id),
+		.map((doc) => ({
+			id: doc.project.id,
+			title: doc.project.title,
+			updatedAt: doc.project.updatedAt,
+			assetCount: doc.assets.length,
+			durationSec: programmeDurationSec(doc),
+			active: doc.project.id === id,
+			projectPath: service.filePathFor(doc.project.id),
 		}))
 		.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 	if (json) out(JSON.stringify({ activeProjectPath, projects, unreadable }) + "\n");
@@ -211,6 +251,7 @@ export async function runInfoCommand(
 					edits: {
 						projectId: doc.project.id,
 						title: doc.project.title,
+						durationSec: programmeDurationSec(doc),
 						clips: doc.timeline.clips.map(
 							({
 								id,

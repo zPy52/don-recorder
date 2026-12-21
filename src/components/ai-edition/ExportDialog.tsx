@@ -6,7 +6,7 @@
 // Format/quality/GIF options live in the dialog's local state. The
 // dialog uses the new shell's modal style.
 
-import { Download, FileVideo, FolderOpen, Loader2, Star } from "lucide-react";
+import { Download, FileVideo, FolderOpen, Loader2, Minimize2, Star } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { useScopedT } from "@/contexts/I18nContext";
@@ -154,12 +154,20 @@ const QUALITY_OPTIONS: Array<{
 ];
 
 interface ExportDialogProps {
+	background?: boolean;
+	onBackgroundChange?: (percent: number | null) => void;
 	open: boolean;
 	onClose: () => void;
 	document: AxcutDocument | null;
 }
 
-export function ExportDialog({ open, onClose, document }: ExportDialogProps) {
+export function ExportDialog({
+	open,
+	onClose,
+	document,
+	background = false,
+	onBackgroundChange,
+}: ExportDialogProps) {
 	const t = useScopedT("editor");
 	const ts = useScopedT("settings");
 	// No usable GPU: the export still applies every effect (output is identical), it
@@ -508,6 +516,28 @@ export function ExportDialog({ open, onClose, document }: ExportDialogProps) {
 
 	const isBusy = phase === "rendering" || phase === "writing" || phase === "configuring";
 	const pct = progress?.percentage ?? 0;
+	// Hide only the modal. Setting open=false disposes the native job, so keep
+	// the dialog mounted and let the normal completion/error toast report back.
+	const percent = Math.floor(Math.max(0, Math.min(pct, 100)));
+	useEffect(() => {
+		if (!background) return;
+		if (isBusy) onBackgroundChange?.(percent);
+		else onClose();
+	}, [background, isBusy, percent, onBackgroundChange, onClose]);
+
+	useEffect(() => {
+		if (!open || !isBusy || !onBackgroundChange) return;
+		const preventInterruption = (event: BeforeUnloadEvent) => {
+			event.preventDefault();
+			event.returnValue = "";
+			onBackgroundChange(null);
+			toast.info("Wait for the export to finish or cancel it before closing Dawn.", {
+				id: "export-close",
+			});
+		};
+		window.addEventListener("beforeunload", preventInterruption);
+		return () => window.removeEventListener("beforeunload", preventInterruption);
+	}, [open, isBusy, onBackgroundChange]);
 	// Only the presets that write different files, each showing the size it writes; the one
 	// picked is whichever writes the same file as `gifSize`. Unknown source: every preset, unsized.
 	const gifSource = tierOutputDims("source");
@@ -529,10 +559,10 @@ export function ExportDialog({ open, onClose, document }: ExportDialogProps) {
 
 	return (
 		<ModalShell
-			open={open}
+			open={open && !background}
 			onClose={handleClose}
 			title={t("exportDialog.title")}
-			subtitle={t("exportDialog.subtitle")}
+			subtitle={isBusy && document ? document.project.title : t("exportDialog.subtitle")}
 		>
 			<div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
 				<div
@@ -745,6 +775,17 @@ export function ExportDialog({ open, onClose, document }: ExportDialogProps) {
 						borderTop: "1px solid var(--border-soft)",
 					}}
 				>
+					{onBackgroundChange && (phase === "rendering" || phase === "writing") && (
+						<button
+							type="button"
+							className={styles.btn + " " + styles.btnSecondary}
+							style={{ marginRight: "auto" }}
+							disabled={cancelPending}
+							onClick={() => onBackgroundChange(percent)}
+						>
+							<Minimize2 size={14} /> Continue editing
+						</button>
+					)}
 					<button
 						type="button"
 						className={`${styles.btn} ${styles.btnSecondary}`}

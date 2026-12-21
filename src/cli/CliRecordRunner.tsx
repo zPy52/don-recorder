@@ -6,12 +6,15 @@ import { useEffect, useRef, useState } from "react";
 import {
 	normalizeProjectEditor,
 	PROJECT_VERSION,
+	toFileUrl,
 } from "@/components/video-editor/projectPersistence";
 import { useScreenRecorder } from "@/hooks/useScreenRecorder";
 import type { CliRecordRequest } from "@/lib/cliContracts";
 import { pickRecordingSource } from "@/lib/cliSourcePick";
 import { portalOwnsSourceSelection } from "@/lib/nativeLinuxRecording";
 import { DEFAULT_PROJECT_APPEARANCE } from "@/lib/projectDefaults";
+import { probeVideoDimensions } from "./loadCliProject";
+import { makeTakeDocument } from "./recordProject";
 
 type Phase = "init" | "recording" | "stopping" | "done";
 
@@ -376,6 +379,14 @@ export function CliRecordRunner() {
 				}
 				const durationMs = Date.now() - (recordingStartedAtRef.current ?? Date.now());
 				const request = requestRef.current;
+				let projectData: unknown;
+				if (request?.projectOut) {
+					projectData = /\.json$/i.test(request.projectOut)
+						? await makeTakeDocument(session, durationMs, (file) =>
+								probeVideoDimensions(toFileUrl(file)),
+							)
+						: buildDefaultProject(session);
+				}
 				await window.electronAPI.cliDone({
 					success: true,
 					screenVideoPath: session.screenVideoPath,
@@ -383,7 +394,7 @@ export function CliRecordRunner() {
 					webcamOffsetMs: session.webcamOffsetMs,
 					cursorDataPath: `${session.screenVideoPath}.cursor.json`,
 					durationMs,
-					...(request?.projectOut ? { projectData: buildDefaultProject(session) } : {}),
+					...(projectData ? { projectData } : {}),
 					// The take ended before it was stopped but was kept: a script must be
 					// able to tell that apart from a clean run.
 					...(sessionResult.warning ? { warnings: [sessionResult.warning] } : {}),

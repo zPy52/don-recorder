@@ -197,7 +197,6 @@ beforeEach(async () => {
 				},
 			};
 		},
-		readCursor: readSidecar,
 		renderFrames: async (...args) => (renderFrames ? renderFrames(...args) : null),
 		// The host's image codec: a frame decodes to a flat 16:9 picture as wide as asked, and
 		// a crop or a sheet says what it was made from.
@@ -278,7 +277,7 @@ describe("what `openscreen mcp` tells its client", () => {
 		const instructions = client.getInstructions() ?? "";
 		expect(instructions.startsWith(mediaPreamble("stdio"))).toBe(true);
 		expect(instructions).toContain("Before a series of edits, call createCheckpoint");
-		expect(instructions).toContain("in OpenScreen's memory while the app runs");
+		expect(instructions).toContain("in Dawn Recorder's memory while the app runs");
 		expect(instructions).not.toMatch(
 			/project open in the editor|Project edits|Agent edits|Nothing here records|undo step|exporting\)/,
 		);
@@ -299,7 +298,7 @@ describe("what `openscreen mcp` tells its client", () => {
 
 	it("answers in its own terms when no app answers: no editor, no Ctrl/Cmd+Z, its own lifetime", async () => {
 		const noProject = await call("getCurrentDocument");
-		expect(textOf(noProject)).toContain("OpenScreen is not running");
+		expect(textOf(noProject)).toContain("Dawn Recorder is not running");
 		expect(textOf(noProject)).not.toContain("No project is open");
 
 		const other = await documents.createProject("Other");
@@ -368,7 +367,7 @@ describe("recording", () => {
 		expect(stopped.isError).toBeFalsy();
 		const take = JSON.parse(textOf(stopped));
 		expect(take).toMatchObject({ durationSec: 12, recordingStartedAt: 1_000 });
-		expect(take.autoZooms).toBeGreaterThan(0);
+		expect(take.autoZooms).toBe(0);
 		expect(closed).toBe(1);
 
 		const document = await documents.getProject(take.projectId);
@@ -550,13 +549,13 @@ describe("createProject", () => {
 		expect((await documents.getProject(projectId)).project.title).toBe("Named");
 	});
 
-	it("lays a video out as one clip, titled after the file, with the zooms of its clicks", async () => {
+	it("lays a video out as one clip, titled after the file, leaving zooms empty despite the recorded clicks", async () => {
 		await fs.writeFile(videoPath, "video");
 		const created = await call("createProject", { videoPath });
 		expect(created.isError).toBeFalsy();
 		const result = JSON.parse(textOf(created));
 		expect(result).toMatchObject({ durationSec: 12 });
-		expect(result.autoZooms).toBeGreaterThan(0);
+		expect(result.autoZooms).toBe(0);
 		const document = await documents.getProject(result.projectId);
 		expect(document.project.title).toBe("take");
 		expect(document.timeline.clips).toHaveLength(1);
@@ -609,7 +608,7 @@ describe("pointerSamples", () => {
 });
 
 describe("setPointerTrack", () => {
-	it("gives a script-driven take a pointer, and zooms on its clicks", async () => {
+	it("gives a script-driven take a pointer without adding zooms", async () => {
 		// Driven through the DOM: the real pointer never moved, so nothing to zoom on.
 		await fs.rm(`${videoPath}.cursor.json`);
 		const take = await recordTake();
@@ -622,7 +621,7 @@ describe("setPointerTrack", () => {
 		const set = await call("setPointerTrack", { projectId: take.projectId, events });
 		expect(set.isError).toBeFalsy();
 		const { autoZoomsAdded } = JSON.parse(textOf(set));
-		expect(autoZoomsAdded).toBeGreaterThan(0);
+		expect(autoZoomsAdded).toBe(0);
 
 		const written = await readSidecar(take.videoPath);
 		expect(written.find((s) => s.interactionType === "click")).toMatchObject({
@@ -632,9 +631,19 @@ describe("setPointerTrack", () => {
 		const document = await documents.getProject(take.projectId);
 		expect(document.zoomRanges).toHaveLength(autoZoomsAdded);
 
-		// Again: the zooms already there are kept clear of, not stacked.
+		const authored = {
+			id: "detail",
+			startMs: 7400,
+			endMs: 8700,
+			depth: 2 as const,
+			focus: { cx: 0.23, cy: 0.7 },
+			motion: { inMs: 150, outMs: 170, blur: 0.4 },
+		};
+		const withZoom = await documents.saveProject({ ...document, zoomRanges: [authored] });
+		// Replacing pointer data must preserve explicitly authored zooms.
 		const again = await call("setPointerTrack", { projectId: take.projectId, events });
 		expect(JSON.parse(textOf(again)).autoZoomsAdded).toBe(0);
+		expect((await documents.getProject(take.projectId)).zoomRanges).toEqual(withZoom.zoomRanges);
 	});
 
 	it("applies two tracks sent together one after the other, neither one lost", async () => {
@@ -649,7 +658,7 @@ describe("setPointerTrack", () => {
 			call("setPointerTrack", track(0.6)),
 		]);
 		expect(results.map((r) => r.isError ?? false)).toEqual([false, false]);
-		// The later call wins the sidecar, and its zoom keeps clear of the earlier one's.
+		// The last call owns the pointer track.
 		const click = (await readSidecar(take.videoPath)).find((s) => s.interactionType === "click");
 		expect(click?.cx).toBe(0.6);
 	});
@@ -670,7 +679,7 @@ describe("setPointerTrack", () => {
 			events: clickAt(take, 0.2),
 		});
 		expect(refused.isError).toBe(true);
-		expect(textOf(refused)).toContain("open in the OpenScreen editor");
+		expect(textOf(refused)).toContain("open in the Dawn Recorder editor");
 		expect(await sidecarFile(take.videoPath)).toBe(before);
 		expect((await documents.getProject(take.projectId)).zoomRanges).toHaveLength(take.autoZooms);
 	});
@@ -783,7 +792,7 @@ describe("setPointerTrack", () => {
 		});
 		expect(set.isError).toBeFalsy();
 		const { autoZoomsAdded } = JSON.parse(textOf(set));
-		expect(autoZoomsAdded).toBeGreaterThan(0);
+		expect(autoZoomsAdded).toBe(0);
 		const click = (await readSidecar(videoPath)).find((s) => s.interactionType === "click");
 		expect(click).toMatchObject({ timeMs: 5_000, cx: 0.6 });
 		expect((await documents.getProject(created.projectId)).zoomRanges).toHaveLength(autoZoomsAdded);

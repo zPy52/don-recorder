@@ -136,15 +136,6 @@ const DECLARED: WritePath[] = [
 	w("src/components/ai-edition/NewEditorShell.tsx", "runLoadedMetadataWrite", "save", "automatic"),
 	// The recording hand-off builds the first clip before a user edit is possible.
 	w("src/components/ai-edition/recordingImport.ts", "importPendingRecording", "save", "automatic"),
-	// Auto-zoom regions suggested for a freshly imported recording. `history: true`
-	// on purpose: unlike the probed duration above, this is a suggestion the user is
-	// meant to be able to undo.
-	w(
-		"src/components/ai-edition/recordingImport.ts",
-		"writeFreshRecordingAutoZooms",
-		"save",
-		"gesture",
-	),
 	// Renaming the project from the title field.
 	w("src/components/ai-edition/NewEditorShell.tsx", "handleRenameProject", "save", "gesture"),
 	// Ctrl+S / File > Save.

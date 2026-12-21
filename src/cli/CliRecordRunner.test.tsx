@@ -32,6 +32,10 @@ vi.mock("@/hooks/useScreenRecorder", () => ({
 	useScreenRecorder: () => recorder,
 }));
 
+vi.mock("./loadCliProject", () => ({
+	probeVideoDimensions: async () => ({ width: 1280, height: 720, durationMs: 4200 }),
+}));
+
 const screenSource = {
 	id: "screen:gone",
 	name: "Display 1",
@@ -69,6 +73,45 @@ describe("CliRecordRunner", () => {
 			getSources: vi.fn(async () => [screenSource]),
 			selectSource: vi.fn(async () => screenSource),
 		} as unknown as typeof window.electronAPI;
+	});
+
+	it("returns a Dawn document after the recorder finishes saving to edit.json", async () => {
+		vi.mocked(window.electronAPI.cliGetRequest).mockResolvedValueOnce({
+			...request,
+			projectOut: "/take/edit.json",
+		});
+		vi.mocked(window.electronAPI.getCurrentRecordingSession).mockResolvedValueOnce({
+			success: true,
+			session: {
+				createdAt: 1700000000000,
+				screenVideoPath: "/take/recording.mp4",
+				screenDurationMs: 4200,
+			},
+		});
+		const { rerender } = render(<CliRecordRunner />);
+		try {
+			await waitFor(() => expect(recorder.startRecordingImmediately).toHaveBeenCalledTimes(1));
+			recorder.recording = true;
+			rerender(<CliRecordRunner />);
+			recorder.recording = false;
+			recorder.saving = true;
+			rerender(<CliRecordRunner />);
+			expect(window.electronAPI.cliDone).not.toHaveBeenCalled();
+			recorder.saving = false;
+			rerender(<CliRecordRunner />);
+			await waitFor(() => expect(window.electronAPI.cliDone).toHaveBeenCalledTimes(1));
+			expect(vi.mocked(window.electronAPI.cliDone).mock.calls[0][0]).toMatchObject({
+				success: true,
+				projectData: {
+					schemaVersion: 9,
+					zoomRanges: [],
+					timeline: { clips: [{ sourceStartSec: 0, sourceEndSec: 4.2 }] },
+				},
+			});
+		} finally {
+			recorder.recording = false;
+			recorder.saving = false;
+		}
 	});
 
 	it("turns the camera on when asked, and fails when it cannot", async () => {

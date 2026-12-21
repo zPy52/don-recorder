@@ -42,8 +42,14 @@ const noop = () => undefined;
 
 function renderTopBar(
 	projectTitle: string | null,
-	state: { canUndo?: boolean; canRedo?: boolean; dirty?: boolean } = {},
+	state: {
+		canUndo?: boolean;
+		canRedo?: boolean;
+		dirty?: boolean;
+		backgroundExport?: { title: string; percent: number };
+	} = {},
 ) {
+	const onExport = vi.fn();
 	const onRename = vi.fn();
 	const onShowAbout = vi.fn();
 	const onCheckForUpdates = vi.fn();
@@ -63,6 +69,7 @@ function renderTopBar(
 				projectTitle={projectTitle}
 				dirty={state.dirty ?? false}
 				canExport={false}
+				backgroundExport={state.backgroundExport}
 				canUndo={state.canUndo ?? false}
 				canRedo={state.canRedo ?? false}
 				chatOpen={false}
@@ -71,7 +78,7 @@ function renderTopBar(
 					manageRecordings: onManageRecordings,
 					newProject: onNewProject,
 					save: onSave,
-					export: noop,
+					export: onExport,
 					openSettings: onOpenSettings,
 					renameProject: onRename,
 					toggleChat: noop,
@@ -85,6 +92,7 @@ function renderTopBar(
 		</TooltipProvider>,
 	);
 	return {
+		onExport,
 		onRename,
 		onShowAbout,
 		onCheckForUpdates,
@@ -111,6 +119,14 @@ function stubElectronAPI(info: { version: string; canCheckForUpdates: boolean })
 		(window as unknown as { electronAPI?: unknown }).electronAPI = undefined;
 	};
 }
+
+it("keeps a background export accessible even after switching to an empty project", () => {
+	const { onExport } = renderTopBar("Empty", { backgroundExport: { title: "Demo", percent: 38 } });
+	const button = screen.getByRole("button", { name: "Show export for Demo" });
+	expect(button).toHaveTextContent("38%");
+	fireEvent.click(button);
+	expect(onExport).toHaveBeenCalledOnce();
+});
 
 describe("ProjectNameField (issue #180)", () => {
 	it("renders the project title on the button", () => {

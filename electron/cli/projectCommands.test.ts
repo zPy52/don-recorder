@@ -10,10 +10,12 @@ import { migrateProjectDataToAxcutDocument } from "../../src/lib/ai-edition/docu
 import { DocumentService } from "../ai-edition/document-service";
 import { prepareProjectFile, preservePortablePaths } from "../media/portableProject";
 import {
+	assertNewEditPath,
 	type PackedProjectData,
 	runInfoCommand,
 	runPackCommand,
 	runProjectsCommand,
+	writeRecordingProject,
 } from "./projectCommands";
 
 let root = "";
@@ -354,5 +356,25 @@ describe("a project the editor saved", () => {
 			"absent.mp4",
 		);
 		expect(await fs.readdir(empty)).toEqual([]);
+	});
+});
+
+describe("writing a CLI take", () => {
+	it("publishes a new edit and refuses to replace it, including a race during capture", async () => {
+		const target = path.join(root, "take", "edit.json");
+		await assertNewEditPath(target);
+		await writeRecordingProject(target, { title: "First" });
+		await expect(assertNewEditPath(target)).rejects.toThrow("already exists");
+		await expect(writeRecordingProject(target, { title: "Second" })).rejects.toMatchObject({
+			code: "EEXIST",
+		});
+		expect(JSON.parse(await fs.readFile(target, "utf8"))).toEqual({ title: "First" });
+		expect(await fs.readdir(path.dirname(target))).toEqual(["edit.json"]);
+	});
+	it("keeps the existing legacy output contract", async () => {
+		const target = await make("demo.openscreen", "old");
+		await assertNewEditPath(target);
+		await writeRecordingProject(target, { version: 2 });
+		expect(JSON.parse(await fs.readFile(target, "utf8"))).toEqual({ version: 2 });
 	});
 });

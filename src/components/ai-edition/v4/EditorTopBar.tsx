@@ -9,6 +9,7 @@ import {
 	Keyboard,
 	Languages,
 	LifeBuoy,
+	Loader2,
 	Moon,
 	PanelLeft,
 	Redo2,
@@ -56,6 +57,7 @@ interface EditorTopBarProps {
 	projectTitle: string | null;
 	dirty: boolean;
 	canExport: boolean;
+	backgroundExport?: { title: string; percent: number };
 	canUndo: boolean;
 	canRedo: boolean;
 	chatOpen: boolean;
@@ -82,6 +84,7 @@ export function EditorTopBar({
 	projectTitle,
 	dirty,
 	canExport,
+	backgroundExport,
 	canUndo,
 	canRedo,
 	chatOpen,
@@ -203,12 +206,17 @@ export function EditorTopBar({
 			<button
 				type="button"
 				className={styles.exportBtn}
-				aria-label={t("topbar.export")}
+				aria-label={
+					backgroundExport ? "Show export for " + backgroundExport.title : t("topbar.export")
+				}
+				title={backgroundExport ? "Show export for " + backgroundExport.title : undefined}
 				onClick={actions.export}
-				disabled={!canExport}
+				disabled={!canExport && !backgroundExport}
 			>
-				<Download size={15} />
-				<span className={styles.exportLabel}>{t("topbar.export")}</span>
+				{backgroundExport ? <Loader2 className="animate-spin" size={15} /> : <Download size={15} />}
+				<span className={styles.exportLabel}>
+					{backgroundExport ? backgroundExport.percent + "%" : t("topbar.export")}
+				</span>
 			</button>
 		</header>
 	);

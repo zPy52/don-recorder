@@ -463,6 +463,12 @@ interface Window {
 			canceled?: boolean;
 			error?: string;
 		}>;
+		loadDawnExample?: () => Promise<{
+			success: boolean;
+			project?: unknown;
+			storedProjectId?: string;
+			error?: string;
+		}>;
 		loadProjectFile: (projectFolder?: string) => Promise<{
 			success: boolean;
 			path?: string;

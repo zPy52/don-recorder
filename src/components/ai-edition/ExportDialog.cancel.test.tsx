@@ -3,7 +3,7 @@ import "@testing-library/jest-dom";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() } }));
 vi.mock("@/native", () => ({
 	exportMultiNative: vi.fn(),
 	exportGifNative: vi.fn(),
@@ -175,6 +175,50 @@ describe("export cancellation", () => {
 		expect(screen.getByText(message)).toBeVisible();
 		expect(toast.error).toHaveBeenCalledWith("导出失败", { description: message });
 		expect(window.electronAPI.starPromptExportFinished).not.toHaveBeenCalled();
+	});
+
+	it("hides, restores and finishes a background export without restarting or cancelling it", async () => {
+		const job = pendingExport();
+		const update = vi.fn();
+		const dialog = (background: boolean) => (
+			<I18nProvider>
+				<ExportDialog
+					open
+					onClose={onClose}
+					document={DOC}
+					background={background}
+					onBackgroundChange={update}
+				/>
+			</I18nProvider>
+		);
+		const view = render(dialog(false));
+		fireEvent.click(screen.getByRole("button", { name: "GIF" }));
+		fireEvent.click(screen.getByRole("button", { name: "Export GIF" }));
+		await waitFor(() => expect(exportGifNative).toHaveBeenCalledOnce());
+		const id = vi.mocked(exportGifNative).mock.calls[0][4];
+		fireEvent.click(screen.getByRole("button", { name: "Continue editing" }));
+		expect(update).toHaveBeenLastCalledWith(0);
+		view.rerender(dialog(true));
+		expect(screen.queryByRole("dialog")).toBeNull();
+		act(() => progress(75, id));
+		expect(update).toHaveBeenLastCalledWith(50);
+		expect(cancelExportNative).not.toHaveBeenCalled();
+		const close = new Event("beforeunload", { cancelable: true });
+		act(() => {
+			window.dispatchEvent(close);
+		});
+		expect(close.defaultPrevented).toBe(true);
+		expect(update).toHaveBeenLastCalledWith(null);
+		view.rerender(dialog(false));
+		expect(screen.getByText("Cancellation test")).toBeVisible();
+		expect(screen.getByText("50%")).toBeVisible();
+		expect(exportGifNative).toHaveBeenCalledOnce();
+		view.rerender(dialog(true));
+		await act(async () => job.resolve(STATS));
+		expect(onClose).toHaveBeenCalledOnce();
+		expect(toast.success).toHaveBeenCalledOnce();
+		expect(unsubscribe).toHaveBeenCalledOnce();
+		expect(cancelExportNative).not.toHaveBeenCalled();
 	});
 
 	it("enables Cancel immediately, waits for cleanup and returns to the same options", async () => {

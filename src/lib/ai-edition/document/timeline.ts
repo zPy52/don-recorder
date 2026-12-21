@@ -307,6 +307,17 @@ function outputDurationOfRawSpan(
 	return out;
 }
 
+/** The finished programme has no trailing time for a trimmed tail or a gap.
+ * Audio placement may extend beyond it, so projecting the ruler end is different. */
+export function programmeDurationSec(document: Pick<AxcutDocument, "timeline" | "legacyEditor">) {
+	const { clips, trimRanges } = document.timeline;
+	const speeds = readSpeedRegions(document);
+	return keptRawSpans(clips, trimRanges).reduce(
+		(sum, span) => sum + outputDurationOfRawSpan(span.startSec, span.endSec, speeds),
+		0,
+	);
+}
+
 export function projectRawTimelineSecToPlayback(
 	clips: AxcutClip[],
 	trimRanges: AxcutTrimRange[],

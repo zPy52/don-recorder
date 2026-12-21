@@ -28,7 +28,6 @@ export async function serveMcpOverStdio(options: {
 	documents: DocumentService;
 	/** Shared with the app: where its channel is announced. */
 	userDataDir: string;
-	readCursorTelemetry: MediaToolDeps["readCursor"];
 	runners: MediaToolDeps["runners"];
 	openVideo: MediaToolDeps["openVideo"];
 	renderFrames?: MediaToolDeps["renderFrames"];
@@ -59,7 +58,6 @@ export async function serveMcpOverStdio(options: {
 		openVideo: options.openVideo,
 		renderFrames: options.renderFrames,
 		images: options.images,
-		readCursor: options.readCursorTelemetry,
 		runTool,
 	});
 	const server = createOpenScreenMcpServer(deps, runTool, media);

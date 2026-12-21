@@ -24,6 +24,8 @@
 // is `push`. The exported `past` / `future` are `readonly` views, and every
 // mutation is a named function the audit can count call sites of.
 
+import type { AxcutDocument } from "../schema";
+
 export type Snapshot = { projectId: string; doc: unknown };
 
 const MAX_HISTORY = 50;
@@ -70,10 +72,40 @@ export function popFuture(): Snapshot | undefined {
 	return futureStack.pop();
 }
 
-export function clearHistory() {
+// Keep recent sessions in memory only. Cap inactive projects together so opening
+// a large library cannot give every recording its own 50-snapshot allocation.
+const inactive = new Map<string, { saved: AxcutDocument; past: Snapshot[]; future: Snapshot[] }>();
+
+function resetActiveHistory() {
 	pastStack.length = 0;
 	futureStack.length = 0;
 	supersedeInFlightWrites();
+}
+
+export function switchProjectHistory(saved: AxcutDocument | null, opened: AxcutDocument) {
+	const id = opened.project.id;
+	const previous = inactive.get(id);
+	inactive.delete(id);
+	if (saved && saved.project.id !== id && (pastStack.length || futureStack.length)) {
+		inactive.set(saved.project.id, { saved, past: pastStack.slice(), future: futureStack.slice() });
+		let count = 0;
+		for (const [key, session] of [...inactive].reverse()) {
+			count += session.past.length + session.future.length;
+			if (count > MAX_HISTORY) inactive.delete(key);
+		}
+	}
+	resetActiveHistory();
+	// Agent writes can preserve updatedAt. Compare the whole normalized document
+	// before making any older snapshot reachable through Undo.
+	if (previous && JSON.stringify(previous.saved) === JSON.stringify(opened)) {
+		pastStack.push(...previous.past);
+		futureStack.push(...previous.future);
+	}
+}
+
+export function clearHistory() {
+	inactive.clear();
+	resetActiveHistory();
 }
 
 // The write epoch. `saveDocument` reads it before its `await` and again after,
@@ -87,7 +119,7 @@ export function clearHistory() {
 // user had superseded a moment earlier.
 //
 // Everything that replaces the document out from under an in-flight write bumps
-// it: `undo`, `redo` (both via `restore`), and `clearHistory`, which is a project
+// it: `undo`, `redo` (both via `restore`), and resetting active history on a project
 // switch -- a save of the OLD project resolving after `loadProject` would
 // otherwise overwrite the new one.
 let writeEpoch = 0;

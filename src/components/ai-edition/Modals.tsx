@@ -1,4 +1,14 @@
-import { AlertTriangle, Crop, FolderOpen, FolderPlus, Pencil, Plus, Trash2, X } from "lucide-react";
+import {
+	AlertTriangle,
+	Crop,
+	FolderOpen,
+	FolderPlus,
+	Pencil,
+	Play,
+	Plus,
+	Trash2,
+	X,
+} from "lucide-react";
 import {
 	type KeyboardEvent as ReactKeyboardEvent,
 	type ReactNode,
@@ -154,6 +164,7 @@ interface OpenProjectModalProps extends BaseModalProps {
 	/** The recordings deleting `id` could also remove. */
 	loadRecordings: (id: string) => Promise<AiEditionProjectRecordingsResult>;
 	onBrowse: () => void;
+	onExample?: () => void;
 }
 
 export function OpenProjectModal({
@@ -165,6 +176,7 @@ export function OpenProjectModal({
 	onDelete,
 	loadRecordings,
 	onBrowse,
+	onExample,
 }: OpenProjectModalProps) {
 	const t = useScopedT("editor");
 	const tc = useScopedT("common");
@@ -539,6 +551,18 @@ export function OpenProjectModal({
 					</kbd>{" "}
 					{t("openProjectDialog.openHint")}
 				</span>
+				{onExample && (
+					<button
+						type="button"
+						className={styles.btn + " " + styles.btnSecondary}
+						onClick={() => {
+							onExample();
+							onClose();
+						}}
+					>
+						<Play size={14} /> Open example
+					</button>
+				)}
 				<button
 					type="button"
 					className={`${styles.btn} ${styles.btnSecondary}`}

@@ -12,6 +12,7 @@ import { createId } from "@/lib/ai-edition/document/ids";
 import {
 	documentAfterProbedDuration,
 	PLACEHOLDER_DURATION_SEC,
+	programmeDurationSec,
 } from "@/lib/ai-edition/document/timeline";
 import {
 	type InsertSide,
@@ -78,7 +79,7 @@ import { Preview } from "./Preview";
 import {
 	importPendingRecording,
 	isSeedingNativeRecording,
-	maybeSaveFreshRecordingAutoZooms,
+	reportReadyRecording,
 } from "./recordingImport";
 import { AddAudioLayerDialog } from "./v4/AddAudioLayerDialog";
 import v4 from "./v4/EditorShellV4.module.css";
@@ -162,17 +163,14 @@ export async function runLoadedMetadataWrite(
 	assetId: string,
 	originatingProjectId: string | undefined,
 	deps: {
-		/** Defaults to the real auto-zoom pass; injected in tests. */
-		autoZoom?: (document: AxcutDocument) => Promise<unknown>;
+		reportReady?: (projectId: string) => Promise<void>;
 		saveTimeoutMs?: number;
 	} = {},
 ): Promise<void> {
 	// ponytail: WebM recordings from MediaRecorder report NaN/Infinity until the
 	// main-process EBML fix lands. Seed against a placeholder so the timeline never
 	// gets stuck empty; `documentAfterProbedDuration` is what refuses to write it over
-	// a length something already measured. Auto-zoom is not fooled by it either --
-	// `hasProbedDurationForPendingAsset` asks the CLIPS, not the asset, and a clip
-	// still sitting at the placeholder reads as waiting.
+	// a length something already measured.
 	const finite = Number.isFinite(durationSec) && durationSec > 0;
 	const knownSec = finite ? durationSec : PLACEHOLDER_DURATION_SEC;
 	const state = useProjectStore.getState();
@@ -190,28 +188,22 @@ export async function runLoadedMetadataWrite(
 	if (next) {
 		// `history: false`: this is the probed duration being folded into the document
 		// on load, not something the user did — an undo landing on it would empty their
-		// timeline. Auto-zoom below is a later, undoable suggestion.
+		// timeline.
 		//
 		// Awaited so the queue can serialise it, but bounded: `saveDocument` awaits the
 		// bridge with no deadline of its own and never rejects, so a main process that
 		// stops answering would hold this queue slot — and every edit behind it — for
 		// the life of the renderer. The abandoned write is safe to let go of.
-		await saveWithDeadline(state.saveDocument(next, { history: false }), deps.saveTimeoutMs);
+		const saved = await saveWithDeadline(
+			state.saveDocument(next, { history: false, protectLiveEdits: true }),
+			deps.saveTimeoutMs,
+		);
+		if (saved !== true) return;
 	}
-	// Re-checked rather than assumed: the await above is exactly when a project
-	// switch lands, and the check inside the decision spoke only for the document as
-	// it was before it. Handing the auto-zoom pass another project's document would
-	// not write zooms into it — `canApplyFreshRecordingAutoZooms` refuses a document
-	// that does not hold the pending recording — but the passes before that check DO
-	// clear the pending flag on what they are given, so the take that was actually
-	// imported would silently lose its auto-zoom. A closed project ends the step for
-	// the same reason: there is nothing left this event belongs to.
+	// A later project may now own the editor. Only the original take can be ready.
 	const settled = useProjectStore.getState().document;
-	if (!settled || settled.project.id !== originatingProjectId) return;
-	// A document with no assets has no take to suggest zooms for. The auto-zoom pass
-	// would refuse it anyway; not calling it keeps "nothing to do" meaning nothing.
-	if (settled.assets.length === 0) return;
-	await (deps.autoZoom ?? maybeSaveFreshRecordingAutoZooms)(settled);
+	if (!settled || settled.project.id !== originatingProjectId || !settled.assets.length) return;
+	await (deps.reportReady ?? reportReadyRecording)(settled.project.id);
 }
 
 export function NewEditorShell() {
@@ -322,7 +314,10 @@ export function NewEditorShell() {
 	// "Edit clip" rail button — a single shell-level instance instead of one
 	// mounted per trigger site.
 	const [editClipTarget, setEditClipTarget] = useState<AxcutClip | null>(null);
-	const [exportOpen, setExportOpen] = useState(false);
+	// An export owns the document it started with. Editing a different take
+	// changes the workspace without redirecting the running native job.
+	const [exportDocument, setExportDocument] = useState<AxcutDocument | null>(null);
+	const [backgroundPercent, setBackgroundPercent] = useState<number | null>(null);
 	const [unsavedPrompt, setUnsavedPrompt] = useState<{
 		action: "close" | "new" | "open" | "record";
 		resolve: (choice: UnsavedChoice) => void;
@@ -602,9 +597,6 @@ export function NewEditorShell() {
 			// returns the PRE-edit document while a user's save is still in flight (the
 			// store is only written once the bridge answers), and the full snapshot built
 			// from it lands after theirs and takes their edit with it.
-			//
-			// The auto-zoom pass goes on the same queued task rather than after it, so a
-			// fresh take's suggestions are serialised against user edits too.
 			void enqueueTimelineWrite(() =>
 				runLoadedMetadataWrite(durationSec, assetId, originatingProjectId),
 			);
@@ -960,19 +952,29 @@ export function NewEditorShell() {
 		[enqueueTimelineWrite, handleSeek, loadProject, setPlaying],
 	);
 
-	const handleBrowseProject = useCallback(async () => {
-		try {
-			const result = await window.electronAPI?.loadProjectFile();
-			if (!result?.success || !result.project) return;
-			const { projectId, legacy } = await importProjectFile(result.project, result.storedProjectId);
-			if (!(await switchProject(projectId, discardOpenRevision.current))) return;
-			toast.success(legacy ? "Legacy project migrated and loaded" : "Project opened");
-		} catch (err) {
-			toast.error("Could not load project", {
-				description: err instanceof Error ? err.message : String(err),
-			});
-		}
-	}, [switchProject]);
+	const handleBrowseProject = useCallback(
+		async (example = false) => {
+			try {
+				const result = example
+					? await window.electronAPI?.loadDawnExample?.()
+					: await window.electronAPI?.loadProjectFile();
+				if (example && (!result?.success || !result.project))
+					throw new Error(result?.error ?? "The bundled example could not be opened.");
+				if (!result?.success || !result.project) return;
+				const { projectId, legacy } = await importProjectFile(
+					result.project,
+					result.storedProjectId,
+				);
+				if (!(await switchProject(projectId, discardOpenRevision.current))) return;
+				toast.success(legacy ? "Legacy project migrated and loaded" : "Project opened");
+			} catch (err) {
+				toast.error("Could not load project", {
+					description: err instanceof Error ? err.message : String(err),
+				});
+			}
+		},
+		[switchProject],
+	);
 
 	const handleSelectProject = useCallback(
 		async (id: string) => {
@@ -1174,12 +1176,16 @@ export function NewEditorShell() {
 	}, [promptUnsaved]);
 
 	const handleExport = useCallback(() => {
-		if (!hasAsset) {
+		if (exportDocument) {
+			setBackgroundPercent(null);
+			return;
+		}
+		if (!hasAsset || !document) {
 			toast.info("Add a video to the project before exporting.");
 			return;
 		}
-		setExportOpen(true);
-	}, [hasAsset]);
+		setExportDocument(document);
+	}, [hasAsset, document, exportDocument]);
 
 	const handleOpenSettings = useCallback(() => {
 		openShortcutsConfig();
@@ -1763,6 +1769,7 @@ export function NewEditorShell() {
 	const timelineRow = mode === "media" ? "188px" : `${timelineHeightPx}px`;
 	const bodyColumns =
 		mode !== "edit" ? "1fr" : (chatOpen ? chatWidthPx : collapsed ? 40 : 205) + "px minmax(0,1fr)";
+	const durationSec = useMemo(() => (document ? programmeDurationSec(document) : 0), [document]);
 	const libraryItems = project
 		? [
 				{
@@ -1770,6 +1777,7 @@ export function NewEditorShell() {
 					title: project.title,
 					updatedAt: document?.project.updatedAt ?? "",
 					assetCount: document?.assets.length ?? 0,
+					durationSec,
 				},
 				...projectSummaries.filter((item) => item.id !== project.id),
 			]
@@ -1874,6 +1882,11 @@ export function NewEditorShell() {
 				projectTitle={project?.title ?? null}
 				dirty={dirty}
 				canExport={hasAsset}
+				backgroundExport={
+					exportDocument && backgroundPercent !== null
+						? { title: exportDocument.project.title, percent: backgroundPercent }
+						: undefined
+				}
 				// The stacks are plain arrays, not state; every push or pop comes with a document
 				// write, which re-renders this shell, so reading them here is never stale.
 				canUndo={undoStack.length > 0}
@@ -2089,7 +2102,10 @@ export function NewEditorShell() {
 				onSelect={handleSelectProject}
 				onDelete={handleDeleteProject}
 				loadRecordings={nativeBridgeClient.aiEdition.recordings}
-				onBrowse={handleBrowseProject}
+				onBrowse={() => void handleBrowseProject()}
+				onExample={
+					window.electronAPI?.loadDawnExample ? () => void handleBrowseProject(true) : undefined
+				}
 			/>
 			<ManageRecordingsModal
 				open={manageRecordingsOpen}
@@ -2144,7 +2160,16 @@ export function NewEditorShell() {
 				action={unsavedPrompt?.action ?? "new"}
 				onChoose={handleConfirmUnsaved}
 			/>
-			<ExportDialog open={exportOpen} onClose={() => setExportOpen(false)} document={document} />
+			<ExportDialog
+				open={exportDocument !== null}
+				document={exportDocument}
+				background={backgroundPercent !== null}
+				onBackgroundChange={setBackgroundPercent}
+				onClose={() => {
+					setBackgroundPercent(null);
+					setExportDocument(null);
+				}}
+			/>
 			<AddAudioLayerDialog
 				open={voiceoverFlow !== null}
 				maxDurationSec={voiceoverFlow?.maxDurationSec ?? 0}

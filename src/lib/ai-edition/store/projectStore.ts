@@ -8,7 +8,7 @@ import { createId } from "../document/ids";
 import { type Interval, replaceTimeline as replaceTimelineOp } from "../document/timeline";
 import { type AxcutAsset, type AxcutDocument, createAudioTrack, documentSchema } from "../schema";
 import { probeAudioDuration, probeVideoDimensions, probeVideoDuration } from "../timeline/duration";
-import { clearHistory, currentWriteEpoch, pushHistory } from "./undoStack";
+import { clearHistory, currentWriteEpoch, pushHistory, switchProjectHistory } from "./undoStack";
 
 let documentSavesInFlight = 0;
 const documentSavesIdle: Array<() => void> = [];
@@ -299,6 +299,8 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
 				throw new Error(result.error ?? "Failed to load project");
 			}
 			const document = parseDocument(result.document);
+			const current = get();
+			switchProjectHistory(current.dirty ? null : current.document, document);
 			set({
 				projectId,
 				document,
@@ -309,7 +311,6 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
 				lastSavedAt: new Date(),
 				selectedAudioTrackId: null,
 			});
-			clearHistory();
 		} catch (error) {
 			set({
 				status: "error",
@@ -326,6 +327,8 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
 				throw new Error(result.error ?? "Failed to create project");
 			}
 			const document = parseDocument(result.document);
+			const current = get();
+			switchProjectHistory(current.dirty ? null : current.document, document);
 			set({
 				projectId: document.project.id,
 				document,
@@ -335,7 +338,6 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
 				dirty: false,
 				lastSavedAt: new Date(),
 			});
-			clearHistory();
 			return document;
 		} catch (error) {
 			set({

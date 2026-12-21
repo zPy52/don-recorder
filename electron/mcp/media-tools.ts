@@ -24,7 +24,6 @@ import type {
 	ServerRequest,
 } from "@modelcontextprotocol/sdk/types.js";
 import { z } from "zod";
-import type { CursorTelemetryPoint } from "../../src/components/video-editor/types";
 import { getCaptionSettings } from "../../src/lib/ai-edition/captions/settings";
 import {
 	formatSubtitleFile,
@@ -32,15 +31,7 @@ import {
 	subtitleCuesForExport,
 } from "../../src/lib/ai-edition/captions/subtitleFile";
 import { getCaptionTranslations } from "../../src/lib/ai-edition/captions/translations";
-import {
-	projectRawTimelineSecToPlayback,
-	readSpeedRegions,
-} from "../../src/lib/ai-edition/document/timeline";
 import { type AxcutDocument, documentSchema } from "../../src/lib/ai-edition/schema";
-import {
-	appendAutoZoomSuggestions,
-	collectAutoZoomSuggestionsForDocument,
-} from "../../src/lib/ai-edition/timeline/apply-auto-zooms";
 import { removedRawSpans, subtractRemoved } from "../../src/lib/ai-edition/timeline/programme-time";
 import {
 	type CliDoneResult,
@@ -65,6 +56,7 @@ import { runDocumentTool } from "../ai-edition/deep-agent/service";
 import type { DocumentService } from "../ai-edition/document-service";
 import { writeFileReplacing } from "../atomic-rename";
 import type { RunnerHandlers } from "../cli/runnerHost";
+import { EXPORT_FPS, programmeSecOf, projectFrameIndices } from "../media/projectFrames";
 import { type AudioReport, measureWav } from "./audio-report";
 import {
 	changedRegion,
@@ -163,8 +155,6 @@ export interface MediaToolDeps {
 	/** Crops frames and lays them out as a contact sheet (frame-images.ts). Absent, a region
 	 *  and a sheet are refused. */
 	images?: FrameImages;
-	/** The pointer samples recorded with a video; empty when there are none. */
-	readCursor(videoPath: string): Promise<CursorTelemetryPoint[]>;
 	/** The document tools' runner: a fresh project's checkpoint and every edit go through it. */
 	runTool: McpToolRunner;
 	now?(): number;
@@ -183,8 +173,6 @@ export const MAX_PAIRS = 6;
 const FRAME_WIDTH = 1280;
 /** Wider than any render or video: a frame asked for at this width comes at its own size. */
 const FULL_WIDTH = 16_384;
-/** exportVideo's frame rate when none is asked: the grid getFrames renders on without an export. */
-const EXPORT_FPS = 60;
 // A seek to the exact end shows no frame in Chromium; stop one frame short of it.
 const END_MARGIN_SEC = 1 / 60;
 
@@ -269,7 +257,7 @@ function frameQueryProblem(query: FrameQuery): string | null {
 const round = (value: number, digits: number) => Number(value.toFixed(digits));
 
 const NO_FRAME_HERE = "No frame here: the rendered video ends before it.";
-const NO_IMAGE_WORK = "This OpenScreen cannot crop frames or lay them out on a sheet.";
+const NO_IMAGE_WORK = "This Dawn Recorder cannot crop frames or lay them out on a sheet.";
 
 const REGION_SCHEMA: z.ZodType<FrameRegion> = z
 	.object({
@@ -343,8 +331,7 @@ const CLICK_HOLD_MS = 80;
 /**
  * A pointer track as a real mouse would have left it: at rest, then a short eased
  * glide that arrives on each event when it happened, then at rest until the end.
- * Times are milliseconds into the take; sampled until `durationMs`, because the
- * zoom planner discards a click that comes with the last sample (the click on Stop).
+ * Times are milliseconds from the start of the take.
  */
 export function pointerSamples(
 	events: readonly PointerEvent[],
@@ -399,19 +386,18 @@ const GIF_OPTIONS = ["gifFrameRate", "gifSize", "gifLoop"] as const;
 
 /** Where a take is made and where it lands, on each server. */
 const TAKE_NOTES: Record<McpTransport, string> = {
-	http: "Recording is the app's own: startRecording hands over to OpenScreen's recording bar, as the editor's Record button does, so the editor closes for the take, and stopRecording opens the take in the editor, where the user sees each edit land and can undo it. Its zooms on the clicks follow Record mode's Auto-zoom after recording, as for any take.",
-	stdio:
-		"These projects are in the OpenScreen app's project list, so the user can open one in its editor.",
+	http: "Dawn Recorder uses its own pinned recording bar. The editor stays open during the take. After stopRecording, the editor opens the take as a new project. Each explicit edit can be undone.",
+	stdio: "These projects appear in Dawn Recorder's Library.",
 };
 
 /** The media tools' capability block, placed before the projects-and-checkpoints rules
  *  (`mcpInstructions`) on the server that registers them. */
 export function mediaPreamble(transport: McpTransport): string {
 	return [
-		"OpenScreen records the screen, turns each take into a project you edit with the document tools, and exports it as a video.",
+		"Dawn Recorder captures a screen, saves each take as an editable project and exports video.",
 		"A demo goes: listSources, then startRecording, then drive the app, then stopRecording. To observe a take the user controls on the in-app HTTP server, call waitForRecording while it is recording or saving; the user stops it. It returns the projectId and a checkpointId. Edit with the document tools, always passing that projectId: every edit is saved to the project straight away, and restoreCheckpoint with the checkpointId takes the project back to the raw take in one step. Then exportVideo, and getFrames with the projectId to check the export before you hand it over: it takes the same ruler seconds as the document tools, so a trim or a speed region never shifts what you look at. getContactSheet shows many moments as one image, to read the rhythm of the whole film or a transition frame by frame, getBeforeAfter shows what your edits changed since a checkpoint, and getAudioReport measures the sound, which no frame shows.",
 		"To edit a video you already have instead, createProject with its videoPath; importMedia adds a video, an audio file or an image to a project, an image as a silent clip of it.",
-		"Drive the app with the real mouse when you can: OpenScreen records the pointer, draws a clean cursor and zooms on the clicks as the editor does: clicks close in time and on screen share one zoom, and the first seconds and the end stay on the whole screen. If you drive it from a script instead (Playwright, CDP), the screen pointer never moves: log each action as the script runs it, then hand the log to setPointerTrack after stopRecording. A video your script captured itself takes one too: createProject with it, then setPointerTrack with recordingStartedAt.",
+		"Pointer data controls only the cursor. To author a zoom, call addZoom with a fixed focus and optional motion settings. Use addLayoutChange for the camera and setHtmlEffects for timed HTML, CSS and JavaScript. If the pointer never moved, setPointerTrack accepts an action log from a script.",
 		TAKE_NOTES[transport],
 	].join("\n");
 }
@@ -427,19 +413,19 @@ export interface MediaTools {
 }
 
 const START_RECORDING_NOTES: Record<McpTransport, string> = {
-	http: "It goes through OpenScreen's recording bar, as the editor's Record button does: the editor closes for the take, so this is refused while the editor has unsaved changes, and the bar's countdown applies. On Linux the system's portal asks the user what to record, whatever window or display says. On macOS the take records the window or display named here, even where the bar otherwise asks in Apple's picker (macOS 15.2 or later); that needs OpenScreen's Screen Recording permission, and without it the call is refused. The bar records with these settings, and gets the user's own back once the take ends.",
+	http: "Dawn uses the pinned recording bar and its countdown. The editor stays open. On Linux the portal asks what to record. On macOS, capturing a window or display by name needs Screen Recording permission. The bar restores the user's settings after the take.",
 	stdio: "On Linux the desktop's own picker asks the user which window to record.",
 };
 
 const STOP_RECORDING_DESCRIPTIONS: Record<McpTransport, string> = {
-	http: "Stop the recording. OpenScreen's editor opens the take as a new project, as it does after any recording: one clip, plus the zooms planned from the recorded clicks when Record mode's Auto-zoom after recording is on, and autoZooms says how many. Returns the projectId to edit, now open in the editor, a checkpointId that restores the take as it opened, and the take's videoPath.",
+	http: "Stop the recording. The editor opens the take as a single clip. Returns projectId, checkpointId and videoPath. Add zooms explicitly with addZoom.",
 	stdio:
-		"Stop the recording and turn the take into a new project, laid out as the editor lays out a fresh recording: one clip, plus the zooms planned from the recorded clicks. Not one per click: clicks close in time and on screen share one zoom, a click in the first seconds or the one that stopped the take gets none, and autoZooms says how many there are. Returns the projectId to edit, a checkpointId that restores the raw take, and the take's videoPath.",
+		"Stop the recording and create a project with one clip. Returns projectId, checkpointId and videoPath. Add zooms explicitly with addZoom.",
 };
 
 const CREATE_PROJECT_NOTES: Record<McpTransport, string> = {
-	http: "The editor keeps the project it has open: the new one is in OpenScreen's project list, for the user to open.",
-	stdio: "It is in the OpenScreen app's project list, so the user can open it in its editor.",
+	http: "The editor keeps the project it has open: the new one is in Dawn Recorder's project list, for the user to open.",
+	stdio: "It is in the Dawn Recorder app's project list, so the user can open it in its editor.",
 };
 
 const EXPORT_PATH_DESCRIPTIONS: Record<McpTransport, string> = {
@@ -460,7 +446,7 @@ const CAPTIONS_PATH_DESCRIPTIONS: Record<McpTransport, string> = {
 		"Where to write the subtitles: an absolute path, or one relative to this server's working directory, ending in .srt or .vtt.",
 };
 
-const GATED_MESSAGE = `Nothing was recorded or exported: OpenScreen lets MCP clients record and export only while the user allows it. Ask the user to turn on ${MCP_EDITS_SETTING}.`;
+const GATED_MESSAGE = `Nothing was recorded or exported: Dawn Recorder lets MCP clients record and export only while the user allows it. Ask the user to turn on ${MCP_EDITS_SETTING}.`;
 
 /** A path a client passed, resolved; `null` for a relative one the in-app server cannot place. */
 function clientPath(transport: McpTransport, value: string): string | null {
@@ -492,7 +478,7 @@ export const FORWARDED_POINTER_TRACK_SCHEMA = z.object({
 });
 
 /**
- * setPointerTrack's change: the new sidecar, and the zooms planned on its clicks. Computed
+ * setPointerTrack changes only the cursor sidecar. The update is prepared
  * by the runner's process (the app's, when it runs), and written by that runner. The video's
  * start is the client's `recordingStartedAt` when it gave one, else its take's in `takes`.
  */
@@ -516,23 +502,10 @@ export async function pointerTrackEdit(
 	}
 	const samples = pointerSamples(events, startedAt, asset.durationSec * 1000);
 	const sidecar: CursorRecordingData = { version: 2, provider: "native", samples, assets: [] };
-	// Planned from the new track before it is on disk, as readCursor would read it back.
-	const suggestions = await collectAutoZoomSuggestionsForDocument(
-		document,
-		async () =>
-			samples.map(({ timeMs, cx, cy, visible, interactionType }) => ({
-				timeMs,
-				cx,
-				cy,
-				visible,
-				interactionType,
-			})),
-		(candidate) => candidate.id === asset.id,
-	);
 	return {
 		ok: true,
-		resultJson: JSON.stringify({ samples: samples.length, autoZoomsAdded: suggestions.length }),
-		document: appendAutoZoomSuggestions(document, suggestions),
+		resultJson: JSON.stringify({ samples: samples.length, autoZoomsAdded: 0 }),
+		document,
 		sidecars: [{ path: `${asset.originalPath}.cursor.json`, content: JSON.stringify(sidecar) }],
 	};
 }
@@ -638,12 +611,8 @@ async function createProjectFromVideo(
 		{},
 	);
 	if (!seeded.ok || !seeded.document) throw new Error(seeded.resultJson);
-	// The zooms a recording made in the app starts with, planned from its clicks (zoom-suggestions.ts).
-	const suggestions = await collectAutoZoomSuggestionsForDocument(seeded.document, deps.readCursor);
-	const saved = await deps.documents.saveProject(
-		appendAutoZoomSuggestions(seeded.document, suggestions),
-	);
-	return { document: saved, durationSec, autoZooms: suggestions.length };
+	const saved = await deps.documents.saveProject(seeded.document);
+	return { document: saved, durationSec, autoZooms: 0 };
 }
 
 /** `openscreen mcp`'s recorder: a hidden record runner, and the take laid out as a project here. */
@@ -767,14 +736,7 @@ export function createMediaTools(deps: MediaToolDeps): MediaTools {
 		const times = query.atSec
 			? query.atSec.map((sec) => Math.min(sec, rulerEndSec))
 			: frameTimes(rulerEndSec, null, count, query);
-		const lastIndex = Math.max(
-			0,
-			Math.ceil(programmeSecOf(document, rulerEndSec) * EXPORT_FPS - 1e-6) - 1,
-		);
-		// The output frame showing at that moment: the last one that starts at or before it.
-		const indices = times.map((sec) =>
-			Math.min(Math.floor(programmeSecOf(document, sec) * EXPORT_FPS + 1e-6), lastIndex),
-		);
+		const indices = projectFrameIndices(document, times);
 		let frames: Awaited<ReturnType<NonNullable<MediaToolDeps["renderFrames"]>>>;
 		try {
 			const scene = JSON.stringify(buildSceneDescription(document));
@@ -899,7 +861,6 @@ export function createMediaTools(deps: MediaToolDeps): MediaTools {
 		gifFrameRate: null,
 		gifSizePreset: null,
 		gifLoop: null,
-		autoZoom: false,
 		audioPath: null,
 		audioMode: "mix",
 		audioOffsetSec: 0,
@@ -959,7 +920,7 @@ export function createMediaTools(deps: MediaToolDeps): MediaTools {
 		server.registerTool(
 			"listSources",
 			{
-				description: `List the displays and windows OpenScreen can record, the microphones and the cameras. Pass startRecording a display's index or part of a window's title, and part of a microphone's or a camera's name. microphoneLabelsUnavailable or cameraLabelsUnavailable true means their names need a permission the user has not granted, so the list is empty: ask the user to allow it. ${HIDDEN_WINDOWS_NOTE}`,
+				description: `List the displays and windows Dawn Recorder can record, the microphones and the cameras. Pass startRecording a display's index or part of a window's title, and part of a microphone's or a camera's name. microphoneLabelsUnavailable or cameraLabelsUnavailable true means their names need a permission the user has not granted, so the list is empty: ask the user to allow it. ${HIDDEN_WINDOWS_NOTE}`,
 				inputSchema: z.object({}),
 				annotations: READ_ONLY,
 			},
@@ -986,7 +947,7 @@ export function createMediaTools(deps: MediaToolDeps): MediaTools {
 		server.registerTool(
 			"startRecording",
 			{
-				description: `Start recording one window (preferred: nothing else on the desktop is captured) or one display. Returns once capture has started; then drive the app and call stopRecording. By default the pointer is recorded as data, so the export draws a clean cursor and the zooms planned from the clicks. A webcam recorded with it shows as a picture-in-picture in the project. Hiding the desktop icons follows the user's own Record mode setting. ${START_RECORDING_NOTES[transport]}`,
+				description: `Start recording one window (preferred: nothing else on the desktop is captured) or one display. Returns once capture has started; then drive the app and call stopRecording. By default the pointer is recorded separately for rendering. Zooms are always authored separately. A webcam recorded with it shows as a picture-in-picture in the project. Hiding the desktop icons follows the user's own Record mode setting. ${START_RECORDING_NOTES[transport]}`,
 				inputSchema: z.object({
 					window: z
 						.string()
@@ -1009,13 +970,13 @@ export function createMediaTools(deps: MediaToolDeps): MediaTools {
 						.union([z.boolean(), z.string()])
 						.optional()
 						.describe(
-							"Also record the webcam: true for the camera the user picked in OpenScreen, or part of a camera's name.",
+							"Also record the webcam: true for the camera the user picked in Dawn Recorder, or part of a camera's name.",
 						),
 					cursor: z
 						.enum(["editable-overlay", "system"])
 						.optional()
 						.describe(
-							"editable-overlay (default): the pointer is recorded as data, drawn clean by the export, with zooms on its clicks. system: the system's own pointer is burned into the video, with no zooms on clicks and no setPointerTrack.",
+							"The default editable-overlay records the pointer separately. With system, the pointer is embedded in the video and setPointerTrack is unavailable. Neither mode creates zooms.",
 						),
 				}),
 				annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
@@ -1061,7 +1022,7 @@ export function createMediaTools(deps: MediaToolDeps): MediaTools {
 			{
 				description: STOP_RECORDING_DESCRIPTIONS[transport],
 				inputSchema: z.object({
-					title: z.string().optional().describe("The project's title in OpenScreen."),
+					title: z.string().optional().describe("The project's title in Dawn Recorder."),
 				}),
 				annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
 			},
@@ -1088,7 +1049,7 @@ export function createMediaTools(deps: MediaToolDeps): MediaTools {
 			"waitForRecording",
 			{
 				description:
-					"Wait for the current recording in the OpenScreen app to finish and its project to be saved, including a take started by the user at the recording bar. Never starts or stops a recording. Binds to this take only, including while it saves; returns an error immediately if none is active. Returns the same recording fields as stopRecording. Timeout or request cancellation only ends the wait. Available on the in-app HTTP server; openscreen mcp cannot observe the app's recording bar.",
+					"Wait for the current recording in the Dawn Recorder app to finish and its project to be saved, including a take started by the user at the recording bar. Never starts or stops a recording. Binds to this take only, including while it saves; returns an error immediately if none is active. Returns the same recording fields as stopRecording. Timeout or request cancellation only ends the wait. Available on the in-app HTTP server; openscreen mcp cannot observe the app's recording bar.",
 				inputSchema: z.object({
 					timeoutSec: z
 						.number()
@@ -1131,7 +1092,7 @@ export function createMediaTools(deps: MediaToolDeps): MediaTools {
 			"setPointerTrack",
 			{
 				description: [
-					"For a video driven by a script (Playwright, CDP, a browser extension) rather than the real mouse: the screen pointer never moved, so the video has no cursor and no zoom. Give the pointer's path here and OpenScreen draws it, gliding between your actions, and zooms on its clicks as for a real mouse. It replaces the pointer recorded with the video, saved beside it as <video>.cursor.json, then plans zooms on the new clicks as stopRecording does, clear of the zooms already there; autoZoomsAdded says how many. A take from stopRecording knows when it started; a video given to createProject needs recordingStartedAt. It is an edit like any other: on a project that is not open in the editor it needs a checkpoint (stopRecording and createProject make one), and restoreCheckpoint undoes it, the pointer track included.",
+					"Set a pointer track for a video driven by a script. Dawn stores <video>.cursor.json and preserves every authored zoom. A stopRecording take already has a start time. For a video given to createProject pass recordingStartedAt. Use restoreCheckpoint to undo the track.",
 					"events, one per action: `at` is Date.now() when your script did it (log it as it runs; the take's recordingStartedAt is on the same clock). `x` and `y` are fractions (0 to 1) of the recorded window. For a point (clientX, clientY) of a page shown in that window, from inside the page: border = (outerWidth - innerWidth) / 2; x = (border + clientX) / outerWidth; y = (outerHeight - innerHeight - border + clientY) / outerHeight.",
 				].join("\n"),
 				inputSchema: z.object({
@@ -1166,7 +1127,7 @@ export function createMediaTools(deps: MediaToolDeps): MediaTools {
 			"exportVideo",
 			{
 				description:
-					"Render a project to an MP4 (H.264) or a GIF with OpenScreen's compositor: the background, cursor, zooms, cuts, speed changes and annotations as edited. Returns the file's path; call getFrames with the projectId to check it at the ruler seconds you edited with. The video's shape follows the project's format (setAspectRatio). The options are the Export dialog's: quality and fps for an MP4; gifFrameRate, gifSize and gifLoop for a GIF.",
+					"Render a project to an MP4 (H.264) or a GIF with Dawn Recorder's compositor: the background, cursor, zooms, cuts, speed changes and annotations as edited. Returns the file's path; call getFrames with the projectId to check it at the ruler seconds you edited with. The video's shape follows the project's format (setAspectRatio). The options are the Export dialog's: quality and fps for an MP4; gifFrameRate, gifSize and gifLoop for a GIF.",
 				inputSchema: z.object({
 					projectId: z.string(),
 					path: z.string().describe(EXPORT_PATH_DESCRIPTIONS[transport]),
@@ -1242,9 +1203,7 @@ export function createMediaTools(deps: MediaToolDeps): MediaTools {
 							gifFrameRate: args.gifFrameRate ?? 15,
 							gifSizePreset: args.gifSize ?? "medium",
 							gifLoop: args.gifLoop ?? true,
-							// No zooms or voiceover added at export: they are edits of the project
-							// (addZoom, setPointerTrack, addAudio), or the video is not what getFrames reads.
-							autoZoom: false,
+							// Render the edited document as getFrames sees it.
 							audioPath: null,
 							audioMode: "mix",
 							audioOffsetSec: 0,
@@ -1589,7 +1548,7 @@ export function createMediaTools(deps: MediaToolDeps): MediaTools {
 				description: [
 					`See what your edits changed: up to ${MAX_PAIRS} moments of a project as one image, 1280 pixels wide, one moment per row. Left, the project as it was at a checkpoint; right, as it is now. Both sides are rendered from the project as its export would show them, without exporting it.`,
 					"For each moment the answer also says whether the two frames differ and, when they do, over what share of the picture and inside which region of the frame: pass that region to getFrames to read the change at full resolution. A moment reported unchanged shows no difference this comparison can see: it compares the sheet's tiles and lets through a shift of a few levels, so a faint or very small change can pass unseen. Compare a region when that matters.",
-					"checkpointId is one that createCheckpoint, createProject or stopRecording returned for this project. The times are ruler seconds, the same on both sides: past a cut or a speed change made since the checkpoint, the two sides of a moment no longer show the same footage. The pointer is drawn from the track beside the video as it is now, on both sides: what setPointerTrack changed shows through the zooms it added, not through the pointer.",
+					"checkpointId is one that createCheckpoint, createProject or stopRecording returned for this project. The times are ruler seconds, the same on both sides: past a cut or a speed change made since the checkpoint, the two sides of a moment no longer show the same footage. The pointer is drawn from the track beside the video as it is now, on both sides: both images share any changes made by setPointerTrack.",
 				].join("\n"),
 				inputSchema: z.object({
 					projectId: z.string().describe("The project to look at."),
@@ -1658,7 +1617,7 @@ export function createMediaTools(deps: MediaToolDeps): MediaTools {
 					);
 					if (!rendered) {
 						return text(
-							"This OpenScreen cannot render a project's frames without exporting it, so it has no checkpoint to show.",
+							"This Dawn Recorder cannot render a project's frames without exporting it, so it has no checkpoint to show.",
 							true,
 						);
 					}
@@ -1760,7 +1719,7 @@ export function createMediaTools(deps: MediaToolDeps): MediaTools {
 			"createProject",
 			{
 				description: [
-					"Create a new project, in the look new projects start with in OpenScreen (the style preset marked for them, else the last edited project's), as the editor's New does. Empty, or from a video file laid out as one clip, as the editor lays out an opened video, with zooms planned from the clicks when the video is an OpenScreen recording with its pointer track; autoZooms says how many.",
+					"Create an empty project or import a video as one clip. Zooms start empty even for a video with cursor data. Call addZoom to frame a detail.",
 					`Returns the projectId to edit and a checkpointId that restores the project as it was created. Fill an empty one with importMedia. ${CREATE_PROJECT_NOTES[transport]}`,
 				].join("\n"),
 				inputSchema: z.object({
@@ -1768,7 +1727,7 @@ export function createMediaTools(deps: MediaToolDeps): MediaTools {
 						.string()
 						.optional()
 						.describe(
-							"The project's title in OpenScreen. Default: the video's file name, or Untitled Project.",
+							"The project's title in Dawn Recorder. Default: the video's file name, or Untitled Project.",
 						),
 					videoPath: z
 						.string()
@@ -1782,7 +1741,7 @@ export function createMediaTools(deps: MediaToolDeps): MediaTools {
 			async (args) => {
 				if (!deps.editsAllowed()) {
 					return text(
-						`No project was created: OpenScreen lets MCP clients create projects only while the user allows it. Ask the user to turn on ${MCP_EDITS_SETTING}.`,
+						`No project was created: Dawn Recorder lets MCP clients create projects only while the user allows it. Ask the user to turn on ${MCP_EDITS_SETTING}.`,
 						true,
 					);
 				}
@@ -1840,19 +1799,6 @@ export function createMediaTools(deps: MediaToolDeps): MediaTools {
 		isBusy: () => take !== null || exporting || projectOperations > 0,
 		register,
 	};
-}
-
-/**
- * Where a ruler second plays in the export: the exporter's own projection, through the trims
- * (holes in the ruler that the export skips) and the speed regions (spans it plays faster).
- */
-function programmeSecOf(document: AxcutDocument, rulerSec: number): number {
-	return projectRawTimelineSecToPlayback(
-		document.timeline.clips,
-		document.timeline.trimRanges,
-		rulerSec,
-		readSpeedRegions(document),
-	);
 }
 
 /**

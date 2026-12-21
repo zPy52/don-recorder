@@ -6,11 +6,17 @@ The editor and agents share one version 9 JSON document. The document describes 
 
 Open a project. In the **Library** footer, click the document to reveal its file, or the copy icon to copy the absolute path. A new project's path ends in `projects/<project.id>/edit.json`. A legacy project already in the library can retain its `.openscreen` filename. Each import of an outside file creates an independent copy with a fresh project ID. The copies reference the same source media. Use the library path for subsequent live changes.
 
+The examples below use `dawn` for the packaged executable. In this repository, run `./dawn` on macOS or Linux. The launcher passes commands to the local build and needs no shell configuration.
+
 From a shell, `dawn projects --active` prints the path of the project currently open in Dawn. It fails if no editor project is open. `dawn projects --json` lists project IDs, names, file paths and the active project. Confirm the ID before writing, especially when the user is switching between takes. Use the same app build and profile as the editor.
 
 Read the current file before every change. Preserve `schemaVersion`, `project.id`, media paths, transcript data, unknown settings and unrelated edits. Use unique IDs for new entries. Save valid UTF-8 JSON, ideally by renaming a sibling temporary file over the original. Check that the input has not changed before replacing it. The editor checks the active project about every 450 ms. Rendering new HTML frames takes additional time.
 
-If a write is incomplete, Dawn keeps its last valid preview and shows the file error. Correct the file to resume. When an unsaved local change conflicts with a file edit, reconcile the changes before continuing. **Load disk version** lets you discard the local edit after confirmation. A successful external edit becomes one undoable change. Undo and redo save to disk. There is no permanent version history.
+If a write is incomplete, Dawn keeps its last valid preview and shows the file error. Correct the file to resume. When an unsaved local change conflicts with a file edit, reconcile the changes before continuing. **Load disk version** lets you discard the local edit after confirmation. A successful external edit becomes one undoable change. Undo and redo save to disk. Each recent recording retains its own undo steps in memory when switching projects. Dawn discards those steps when the inactive file changes. Closing the editor clears all undo stacks. An export in progress continues using the snapshot it started with. Start a new export to include later edits.
+
+## Record from a script
+
+For a headless recording, `./dawn record --display 0 --duration 10 --project /path/to/new-take/edit.json --json` records ten seconds and writes a new editable project referencing the saved footage. Run `./dawn sources --json` to find your display or window. Add `--camera`, `--mic` or `--system-audio` as needed. The output JSON path must be unused. If you open the result in Dawn, switch to its Library path for subsequent edits.
 
 ## Save a portable snapshot
 
@@ -73,7 +79,7 @@ Append to `zoomRanges`. The hold lasts from 2.8 to 3.8 seconds. The move starts 
 
 Coordinates range from 0 to 1 from the top left. The starting frame is unzoomed. `motion.from` sets the initial optical target as the crop closes. It defaults to `focus`. `blur` ranges from 0 to 1. Zero ramp time gives an immediate cut. A `motion` object keeps adjacent zooms independent. Without it, nearby holds can pan into each other. The 3D orbit has its own camera path.
 
-Depths 1 through 6 correspond to 1.25×, 1.5×, 1.8×, 2.2×, 3.5× and 5×. `customScale` takes priority. The compositor caps magnification for low-resolution or cropped footage. Zooms never follow cursor movement, even in an older project with automatic focus metadata.
+Depths 1 through 6 correspond to 1.25×, 1.5×, 1.8×, 2.2×, 3.5× and 5×. `customScale` takes priority. The compositor caps magnification for low-resolution or cropped footage. Zooms never follow cursor movement, even in an older project with automatic focus metadata. Importing a pointer track preserves existing zooms. Set explicit ranges before export. The old `--auto-zoom` option is disabled.
 
 ### Move the presenter
 
@@ -88,6 +94,30 @@ Use `layoutRegions` with linked camera footage. An introduction and two corner s
 ```
 
 Other presets are `no-webcam`, `dual-frame` and `vertical-stack`. Anchors are `top-left`, `top`, `top-right`, `left`, `right`, `bottom-left`, `bottom` and `bottom-right`. Transitions begin at the new region, default to 200 ms, and are limited to half its length. Use zero for a cut.
+
+### Add subtitles
+
+Use the transcript panel or `./dawn captions /path/to/edit.json` to transcribe speech locally. Correct existing words in the transcript panel to keep their timings. For a silent clip without a transcript, add a segment like this to the `transcripts` array and use the Captions toggle, or set `legacyEditor.captions.enabled` to `true` while preserving the other settings. The times below are source seconds for the asset named `screen`. Dawn derives caption words from the segment when `words` is empty.
+
+```json
+{
+  "assetId": "screen",
+  "language": "en",
+  "segments": [
+    {
+      "id": "s1",
+      "kind": "speech",
+      "startSec": 0.91,
+      "endSec": 1.98,
+      "text": "An agent edited this take.",
+      "wordIds": []
+    }
+  ],
+  "words": []
+}
+```
+
+Keep one transcript per asset. If the asset already has timed words, preserve their IDs and the matching `wordIds` in its segments.
 
 ### Animate a layer
 
@@ -119,6 +149,10 @@ Append [agenda.json](../examples/agenda.json) to `htmlEffects` for a three-line 
 
 ## Verify the edit
 
-Use the packaged executable or the `dawn` function in the [README](../README.md). Run `dawn info /path/to/edit.json --json` for a compact edit list. The `edits` object includes clip, cut, camera, zoom and HTML overlay timings without the full transcript. Use `dawn export /path/to/edit.json -o /path/to/check.mp4 --fps 30 --quality source --json` for a rendered check. Use the caption controls or `dawn captions /path/to/edit.json` for local speech recognition on footage with speech.
+Run `dawn info /path/to/edit.json --json` for a compact edit list. The `edits` object includes clip, cut, camera, zoom and HTML overlay timings without the full transcript.
+
+Use `./dawn frame /path/to/edit.json --at 3 -o /path/to/zoom.jpg --fps 30 --width 1920 --json` to check a single frame. Give a new JPEG path and a time in ruler seconds. In the bundled example a half-second cut has already happened, so ruler second 3 shows output second 2.5. Inside a cut the command shows the next visible frame. The end of the ruler shows the last exported frame. The default sampling rate is 60 fps with a maximum width of 1,280 pixels.
+
+Use `dawn export /path/to/edit.json -o /path/to/check.mp4 --fps 30 --quality source --json` for a rendered check. Use the caption controls or `dawn captions /path/to/edit.json` for local speech recognition on footage with speech.
 
 For agents connected through the in-app tools or MCP, read `getCurrentDocument` first. `addZoom` and `setZoom` accept `motion`. `addLayoutChange` and `setLayoutPreset` accept `anchor` and `transitionMs`. `setHtmlEffects` accepts `{ "effects": [...] }` and replaces the complete array. Preserve unrelated layers. To delete one graphic by ID, use `removeModifier`. The visual editor and these tools share the same validation and compositor.

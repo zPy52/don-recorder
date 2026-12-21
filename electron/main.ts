@@ -71,6 +71,7 @@ import {
 } from "./permissions";
 import { describeChildProcessGone, describeRenderProcessGone } from "./processGoneLog";
 import { setDisplaySleepBlocked } from "./recording/displaySleepBlocker";
+import { PendingTakes } from "./recording/pendingTakes";
 import { RecordingsDirManager } from "./recording/recordingsDirManager";
 import { offersStarPrompt, REPO_URL, storeReviewUrl } from "./star-prompt";
 import { registerSttIpc, shutdownStt } from "./stt";
@@ -1516,7 +1517,8 @@ appReady?.then(async () => {
 			}
 		},
 		switchToHudWrapper,
-		() => editorHasUnsavedChanges,
+		// Only the desktop instance owns the handoff queue. Headless runs share the profile.
+		new PendingTakes(app.getPath("userData")),
 	);
 
 	// Native STT (whisper.cpp + forced alignment) — single instance per app.

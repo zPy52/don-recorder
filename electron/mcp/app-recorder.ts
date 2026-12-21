@@ -89,8 +89,7 @@ const TIMING = {
 	saveMs: 120_000,
 	openMs: 60_000,
 	pollMs: 250,
-	// The editor lays a take out in several saves (the clip, its measured length, the
-	// zooms on its clicks): it is ready once its revision has held this long.
+	// Let the clip, measured duration and linked camera settle before reporting readiness.
 	// ponytail: a quiet period, not a signal; ask the editor to say "done" if it races.
 	settleMs: 1_500,
 };
@@ -98,8 +97,6 @@ const TIMING = {
 export interface AppRecorderDeps {
 	/** The app is recording or saving a take, the user's or a client's. */
 	isRecording(): boolean;
-	/** The editor holds changes it has not saved: closing it for the take would lose them. */
-	editorHasUnsavedChanges(): boolean;
 	/**
 	 * Points the recording bar at the request, as Record mode does before it hands over:
 	 * its source, microphone, camera, system audio and cursor. Returns what puts back the settings
@@ -199,7 +196,7 @@ export function createAppRecorder(deps: AppRecorderDeps): AppRecorder {
 			await sleep(timing.pollMs);
 		}
 		throw new Error(
-			`The take was saved to ${videoPath}, but the OpenScreen editor did not open it within ${seconds(timing.openMs)} s.`,
+			`The take was saved to ${videoPath}, but the Dawn Recorder editor did not open it within ${seconds(timing.openMs)} s.`,
 		);
 	}
 
@@ -209,7 +206,7 @@ export function createAppRecorder(deps: AppRecorderDeps): AppRecorder {
 			const videoPath = await within(take.saved.promise, timing.saveMs);
 			if (videoPath === null) {
 				throw new Error(
-					`The recording failed: OpenScreen did not hand the take to its editor within ${seconds(timing.saveMs)} s. The recording bar says why.`,
+					`The recording failed: Dawn Recorder did not hand the take to its editor within ${seconds(timing.saveMs)} s. The recording bar says why.`,
 				);
 			}
 			const opened = await openedInEditor(videoPath);
@@ -255,12 +252,8 @@ export function createAppRecorder(deps: AppRecorderDeps): AppRecorder {
 			if (current?.phase === "saving") current.saved.resolve(videoPath);
 		},
 		async start(request): Promise<RunningTake> {
-			if (current || deps.isRecording()) throw new Error("OpenScreen is already recording a take.");
-			if (deps.editorHasUnsavedChanges()) {
-				throw new Error(
-					"the OpenScreen editor has changes it has not saved yet, and the take closes it. Ask the user to save them, then try again.",
-				);
-			}
+			if (current || deps.isRecording())
+				throw new Error("Dawn Recorder is already recording a take.");
 			const restoreSettings = await deps.prepare(request);
 			let restored = false;
 			const take: ClientTake = {
@@ -288,7 +281,7 @@ export function createAppRecorder(deps: AppRecorderDeps): AppRecorder {
 				current = null;
 				take.restore();
 				throw new Error(
-					`capture had not started after ${seconds(timing.startMs)} s. OpenScreen's recording bar says why.`,
+					`capture had not started after ${seconds(timing.startMs)} s. Dawn Recorder's recording bar says why.`,
 				);
 			}
 			return { startedAt, stop: (title) => stop(take, title) };

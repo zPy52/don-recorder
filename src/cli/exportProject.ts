@@ -19,9 +19,9 @@ export interface ExportProject {
 	document: AxcutDocument;
 	/** The v2 editor fields the export reads: format, quality and the GIF settings. */
 	editor: ProjectEditorState;
-	/** The primary screen recording, where `--auto-zoom` looks up the cursor telemetry. */
+	/** The primary screen recording. */
 	screenVideoPath: string;
-	/** Its length in ms, the span `--auto-zoom` suggests zooms over. */
+	/** Original length of the recording in milliseconds. */
 	durationMs: number;
 	/** The output size when no clip on the timeline reports one. */
 	sourceDims: Dims;

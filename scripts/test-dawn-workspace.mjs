@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import {
+	copyFile,
 	mkdir,
 	mkdtemp,
 	readdir,
@@ -35,17 +36,22 @@ for (const id of ["second", "first"]) {
 }
 const env = { ...process.env, OPENSCREEN_DISABLE_CONTENT_PROTECTION: "1", DO_NOT_TRACK: "1" };
 delete env.ELECTRON_RUN_AS_NODE;
-const app = await electron.launch({
-	args: [
-		"--disable-backgrounding-occluded-windows",
-		"--disable-renderer-backgrounding",
-		"--disable-background-timer-throttling",
-		"--user-data-dir=" + userData,
-		".",
-	],
-	env,
-	timeout: 60000,
-});
+const packagedApp = process.env.DAWN_TEST_APP;
+const entry = packagedApp ? [] : ["."];
+const launch = () =>
+	electron.launch({
+		...(packagedApp ? { executablePath: path.resolve(packagedApp) } : {}),
+		args: [
+			"--disable-backgrounding-occluded-windows",
+			"--disable-renderer-backgrounding",
+			"--disable-background-timer-throttling",
+			"--user-data-dir=" + userData,
+			...entry,
+		],
+		env,
+		timeout: 60000,
+	});
+let app = await launch();
 
 async function waitForWindow(type) {
 	const window = () => app.windows().find((p) => p.url().includes("windowType=" + type));
@@ -112,11 +118,12 @@ try {
 	await library.waitFor({ timeout: 30000 });
 	await library.getByRole("button", { name: /second take/ }).waitFor();
 	assert(!hud.isClosed());
+	await library.locator("[aria-current=true]").filter({ hasText: "0:04.5" }).waitFor();
 	console.log("library ready");
 	await editor.waitForTimeout(3500);
 	await snapshot(editor, "workspace");
 	const switchTo = async (name) => {
-		await library.getByRole("button", { name }).click();
+		await library.locator("nav").getByRole("button", { name }).click();
 		await library.locator("[aria-current=true]").filter({ hasText: name }).waitFor();
 	};
 	const editNumber = async (name, value) => {
@@ -219,16 +226,73 @@ try {
 		assert((await readFile(path.join(path.dirname(archive), name))).length > 0);
 	}
 	console.log("portable copy saved the latest edits and both video files");
+	const movie = path.join(userData, "background.mp4");
+	await app.evaluate(({ dialog }, target) => {
+		const save = dialog.showSaveDialog;
+		dialog.showSaveDialog = async () => {
+			dialog.showSaveDialog = save;
+			return { canceled: false, filePath: target };
+		};
+	}, movie);
+	await editor.getByRole("button", { name: "Export", exact: true }).click();
+	await editor.getByRole("button", { name: "Export MP4", exact: true }).click();
+	await editor.getByRole("button", { name: "Continue editing" }).click();
+	const running = editor.getByRole("button", { name: "Show export for first take" });
+	await running.waitFor();
 	await switchTo(/second take/);
 	await atPosition(0);
-	await switchTo(/first take/);
+	await running.waitFor({ state: "detached", timeout: 120000 });
+	await editor.getByText("Video exported", { exact: true }).first().waitFor({ timeout: 5000 });
+	// The edited take has the warm camera tile on the left. The other take
+	// has it on the right, so a redirected export would fail this pixel check.
+	const { stdout: pixels } = await promisify(execFile)(
+		"ffmpeg",
+		[
+			"-v",
+			"error",
+			"-ss",
+			"1.5",
+			"-i",
+			movie,
+			"-frames:v",
+			"1",
+			"-vf",
+			"scale=160:90",
+			"-f",
+			"rawvideo",
+			"-pix_fmt",
+			"rgb24",
+			"-",
+		],
+		{ encoding: "buffer" },
+	);
+	assert.equal(pixels.length, 160 * 90 * 3);
+	const orange = (start) => {
+		let count = 0;
+		for (let y = 65; y < 90; y++)
+			for (let x = start; x < start + 25; x++) {
+				const index = (y * 160 + x) * 3;
+				if (pixels[index] > 200 && pixels[index + 1] > 105 && pixels[index + 2] < 165) count++;
+			}
+		return count;
+	};
+	assert(orange(0) > orange(135) + 40, "Export switched to a different project");
+	console.log("background export kept the first camera layout after switching takes");
+	await library.getByRole("button", { name: "Return to first take" }).click();
+	await library.locator("[aria-current=true]").filter({ hasText: "first take" }).waitFor();
 	await atPosition(30);
+	// Undoing removal before the switch left one Redo item on the first take.
+	await editor.keyboard.press(process.platform === "darwin" ? "Meta+Shift+z" : "Control+Shift+z");
+	await waitForSavedEdit("first", (doc) => doc.htmlEffects.length === 0);
+	await editor.keyboard.press(process.platform === "darwin" ? "Meta+z" : "Control+z");
+	await waitForSavedEdit("first", (doc) => doc.htmlEffects[0]?.x === 0.06);
+	console.log("undo and redo restored on return to the first project");
 	await switchTo(/second take/);
 	await atPosition(0);
 	console.log("switched and restored separate playheads");
 	const { stdout: activePath } = await promisify(execFile)(
 		app.process().spawnfile,
-		[".", "--user-data-dir=" + userData, "projects", "--active"],
+		[...entry, "--user-data-dir=" + userData, "projects", "--active"],
 		{ env, timeout: 30000 },
 	);
 	assert.equal(await realpath(activePath.trim()), await realpath(file("second")));
@@ -280,8 +344,8 @@ try {
 	assert.equal(JSON.parse(await draft.inputValue()).length, 1);
 	await snapshot(editor, "effects");
 	// Feed two synthetic finished takes through the real HUD IPC while a draft is open.
-	for (const i of [1, 2]) {
-		await hud.evaluate(
+	const queueTake = (source, id) =>
+		hud.evaluate(
 			async ({ source, id }) => {
 				await window.electronAPI.setCurrentRecordingSession({
 					screenVideoPath: source,
@@ -291,9 +355,9 @@ try {
 				});
 				await window.electronAPI.switchToEditor(true);
 			},
-			{ source: demo.assets[0].originalPath, id: Date.now() + i },
+			{ source, id },
 		);
-	}
+	for (const i of [1, 2]) await queueTake(demo.assets[0].originalPath, Date.now() + i);
 	await editor.waitForTimeout(600);
 	assert(await draft.isVisible());
 	await editor.getByRole("button", { name: "Apply effects" }).click();
@@ -314,8 +378,67 @@ try {
 		assert.equal(take.timeline.clips.length, 1);
 		assert.equal(take.zoomRanges.length, 0);
 	}
+	await library.getByRole("button", { name: "Open or manage projects" }).click();
+	await editor.getByRole("button", { name: "Open example" }).click();
+	await library
+		.locator("[aria-current=true]")
+		.filter({ hasText: "First light" })
+		.waitFor({ timeout: 15000 });
+	const imported = (await readdir(path.join(userData, "projects"))).filter(
+		(id) => id.startsWith("proj_") && !takes.includes(id),
+	);
+	assert.equal(imported.length, 1);
+	const samplePath = await editor.evaluate(
+		(id) => window.electronAPI.dawnEdit(id, "path"),
+		imported[0],
+	);
+	assert.equal(await realpath(samplePath), await realpath(file(imported[0])));
+	const example = JSON.parse(await readFile(samplePath, "utf8"));
+	assert.equal(example.htmlEffects[0].id, "agenda");
+	assert.equal(example.project.id, imported[0]);
+	for (const name of [example.assets[0].originalPath, example.assets[0].cameraTrack.sourcePath]) {
+		const pathInLibrary = await realpath(name);
+		assert(pathInLibrary.startsWith(path.join(await realpath(userData), "examples") + path.sep));
+	}
+	console.log("bundled example imported into a fresh editable project");
+	// Leave one genuinely new recording and one already-linked recording pending.
+	// Quitting with an editor dialog open used to lose both of these handoffs.
+	const recoverPath = path.join(userData, "recover-me.mp4");
+	await copyFile(demo.assets[0].originalPath, recoverPath);
+	await effects.click();
+	await draft.waitFor();
+	const stamp = Date.now();
+	await queueTake(demo.assets[0].originalPath, stamp);
+	await queueTake(recoverPath, stamp + 1);
+	const checkpoint = path.join(userData, "pending-takes.json");
+	assert.equal(JSON.parse(await readFile(checkpoint, "utf8")).length, 2);
 	await editor.close();
 	assert(!hud.isClosed());
+	await app.close();
+	app = await launch();
+	const recoveredHud = await waitForWindow("hud-overlay");
+	await recoveredHud.getByTestId("launch-open-studio-button").waitFor();
+	await recoveredHud.evaluate(() => window.electronAPI.switchToEditor());
+	const recoveredEditor = await waitForWindow("editor");
+	const after = recoveredEditor.getByRole("complementary", { name: "Recording library" });
+	await after
+		.locator("[aria-current=true]")
+		.filter({ hasText: "Recording" })
+		.waitFor({ timeout: 30000 });
+	const restoredId = (await readdir(path.join(userData, "projects"))).filter(
+		(id) => id.startsWith("proj_") && !takes.includes(id) && !imported.includes(id),
+	);
+	assert.equal(restoredId.length, 1);
+	await waitForSavedEdit(
+		restoredId[0],
+		(doc) =>
+			doc.assets[0]?.originalPath === recoverPath && doc.timeline.clips[0]?.sourceEndSec === 5,
+	);
+	assert.equal((await readdir(userData)).includes("pending-takes.json"), false);
+	assert.equal(await after.locator("nav button").count(), 6);
+	await recoveredEditor.close();
+	assert(!recoveredHud.isClosed());
+	console.log("recovered a queued take after relaunch without duplicating linked recordings");
 	console.log(
 		"Workspace, external edits, autosaved undo, area selection, HTML dialog and two queued takes passed.",
 	);

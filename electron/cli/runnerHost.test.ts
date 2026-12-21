@@ -72,7 +72,6 @@ function exportOf(dir: string, format: "wav" | "mp4" | null, out: string | null)
 		gifFrameRate: null,
 		gifSizePreset: null,
 		gifLoop: null,
-		autoZoom: false,
 		audioPath: null,
 		audioMode: "mix",
 		audioOffsetSec: 0,

@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import fs, { type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { createId } from "../../src/lib/ai-edition/document/ids";
-import { removeClip } from "../../src/lib/ai-edition/document/timeline";
+import { programmeDurationSec, removeClip } from "../../src/lib/ai-edition/document/timeline";
 import {
 	type AxcutAsset,
 	type AxcutDocument,
@@ -37,6 +37,7 @@ export interface ProjectSummary {
 	title: string;
 	updatedAt: string;
 	assetCount: number;
+	durationSec?: number;
 }
 
 function stampForSave(document: AxcutDocument): AxcutDocument {
@@ -73,7 +74,7 @@ export class DocumentNotFoundError extends Error {
 export class ProjectOpenInEditorError extends Error {
 	constructor(public readonly projectId: string) {
 		super(
-			"The edit was NOT applied: this project is open in the OpenScreen editor, and the editor could not be reached to apply it there (a file edit would be overwritten by its next save). Retry in a moment. If it is refused again, ask the user to close the project in OpenScreen, or to restart or update OpenScreen.",
+			"The edit was NOT applied: this project is open in the Dawn Recorder editor, and the editor could not be reached to apply it there (a file edit would be overwritten by its next save). Retry in a moment. If it is refused again, ask the user to close the project in Dawn Recorder, or to restart or update Dawn Recorder.",
 		);
 		this.name = "ProjectOpenInEditorError";
 	}
@@ -383,6 +384,7 @@ export class DocumentService {
 			title: parsed.project.title,
 			updatedAt: parsed.project.updatedAt,
 			assetCount: parsed.assets.length,
+			durationSec: programmeDurationSec(parsed),
 		}));
 		summaries.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
 		return summaries;

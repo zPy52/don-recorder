@@ -17,7 +17,7 @@
           document.documentElement.setAttribute("data-theme", "dark");
           document.documentElement.classList.add("dark");
         }
-      } catch {}
+      } catch { /* Leave the system theme in place when storage is unavailable. */ }
     </script>
   </head>
   <body style="background:#09090b;margin:0">

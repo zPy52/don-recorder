@@ -17,12 +17,20 @@ import { watchForMacMcpShutdown } from "../mcp/mac-update-shutdown";
 import { serveMcpOverStdio } from "../mcp/stdio-server";
 import { readReleaseLookup, refreshReleaseLookup, updateNotice } from "../mcp/update-notice";
 import { preservePortablePaths } from "../media/portableProject";
+import { CompositorViewService } from "../native-bridge/services/compositorViewService";
 import { registerSttIpc, shutdownStt } from "../stt";
 
 import { createRunnerWindow } from "../windows";
 import { CLI_USAGE, type CliCommand } from "./args";
+import { renderProjectFrame } from "./frameCommand";
 import { onCliActivate } from "./openGui";
-import { runInfoCommand, runPackCommand, runProjectsCommand } from "./projectCommands";
+import {
+	assertNewEditPath,
+	runInfoCommand,
+	runPackCommand,
+	runProjectsCommand,
+	writeRecordingProject,
+} from "./projectCommands";
 import { createRunnerHost } from "./runnerHost";
 import { isolateCliSessionData } from "./sessionData";
 import { openStdin } from "./stdin";
@@ -187,11 +195,6 @@ function printSources(output: CliOutput, sources: CliSourcesResult): void {
 	output.info(lines.join("\n"));
 }
 
-async function writeProjectFile(projectOut: string, projectData: unknown): Promise<void> {
-	await fs.mkdir(path.dirname(projectOut), { recursive: true });
-	await fs.writeFile(projectOut, JSON.stringify(projectData, null, 2), "utf8");
-}
-
 function setupRecordStopSignals(stop: (reason: string) => void): void {
 	// SIGINT covers Ctrl+C everywhere; SIGTERM never fires on Windows, where
 	// stdin "stop" or --duration are the graceful alternatives (see website/docs/cli.md).
@@ -300,7 +303,8 @@ export function runCli(command: CliCommand): void {
 	app.on("window-all-closed", () => {
 		// Completion is signalled via cli-done; a vanished window is a failure
 		// only while the run is still in flight. The MCP server outlives its runners.
-		if (finished || command.kind === "mcp") return;
+		// A frame render can open and close offscreen HTML surfaces without a runner.
+		if (finished || command.kind === "mcp" || command.kind === "frame") return;
 		output.error("Renderer window closed unexpectedly");
 		app.exit(1);
 	});
@@ -310,6 +314,14 @@ export function runCli(command: CliCommand): void {
 		.whenReady()
 		.then(async () => {
 			milestone("app ready");
+			if (command.kind === "frame") {
+				const result = await renderProjectFrame(command, new CompositorViewService());
+				output.info("Frame " + result.frame + " → " + result.outputPath);
+				output.event("done", { success: true, ...result });
+				app.exit(0);
+				return;
+			}
+
 			if (command.kind === "projects") {
 				const code = await runProjectsCommand(
 					path.join(app.getPath("userData"), "projects"),
@@ -338,6 +350,9 @@ export function runCli(command: CliCommand): void {
 				return;
 			}
 
+			if (command.kind === "record" && command.projectOut) {
+				await assertNewEditPath(command.projectOut);
+			}
 			milestone("resolving userData path");
 			const userDataDir = app.getPath("userData");
 			milestone(`userData = ${userDataDir}`);
@@ -526,7 +541,7 @@ export function runCli(command: CliCommand): void {
 			try {
 				if (result.success && command.kind === "record" && command.projectOut) {
 					if (result.projectData !== undefined) {
-						await writeProjectFile(command.projectOut, result.projectData);
+						await writeRecordingProject(command.projectOut, result.projectData);
 						result.projectPath = command.projectOut;
 					}
 				}
@@ -570,7 +585,7 @@ export function runCli(command: CliCommand): void {
 				// to make `sources --json | jq` fail under the very tool used to run a
 				// GUI binary headlessly.
 				if (result.success && command.kind === "sources" && command.jsonOutPath && result.sources) {
-					// Same as writeProjectFile above: `record --project out/x` creates
+					// Same as writeRecordingProject above: `record --project out/x` creates
 					// `out/`, so `sources -o out/x.json` has to as well. Without it a
 					// fully successful enumeration is lost on every channel at once --
 					// the ENOENT lands in the catch below, which clears result.success

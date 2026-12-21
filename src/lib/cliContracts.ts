@@ -49,17 +49,6 @@ export interface CliExportRequest {
 	gifSizePreset: GifSizePreset | null;
 	/** null = use the loop setting stored in the project. */
 	gifLoop: boolean | null;
-	/**
-	 * Reference preview box used to scale annotation text and border radii the
-	 * same way the editor's on-screen preview does. The composition is fitted
-	 * into this box, mirroring the editor layout. Defaults to 1280x720.
-	 */
-	/**
-	 * Add automatic zoom regions planned from the clicks in the cursor telemetry
-	 * (same planner as the editor's magic wand) before rendering. Existing
-	 * zoom regions are preserved; suggestions never overlap them.
-	 */
-	autoZoom: boolean;
 	/** Absolute path to a voiceover audio file to mix into the export (MP4 only). */
 	audioPath: string | null;
 	/** "mix" layers the voiceover over the recording's audio; "replace" drops the original. */
@@ -90,7 +79,7 @@ export interface CliRecordRequest {
 	cursorMode: CliCursorCaptureMode;
 	/** Auto-stop after this many milliseconds; null = stop via signal/stdin. */
 	durationMs: number | null;
-	/** When set, write a ready-to-export .openscreen project here after recording. */
+	/** When set, write a ready-to-export Dawn JSON or legacy .openscreen project here after recording. */
 	projectOut: string | null;
 }
 
@@ -151,7 +140,7 @@ export interface CliDoneResult {
 	projectPath?: string;
 	durationMs?: number;
 	/**
-	 * Record: a ready-to-save .openscreen project object built by the runner.
+	 * Record: a ready-to-save Dawn or legacy project object built by the runner.
 	 * The main process writes it to the --project path (renderer has no fs).
 	 */
 	projectData?: unknown;

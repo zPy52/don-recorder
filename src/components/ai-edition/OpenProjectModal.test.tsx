@@ -31,6 +31,7 @@ const noRecordings: AiEditionProjectRecordingsResult = {
 function renderModal(
 	overrides: {
 		onSelect?: () => void;
+		onExample?: () => void;
 		onDelete?: (...args: unknown[]) => Promise<{ trashFailed?: boolean } | undefined>;
 		recordings?: AiEditionProjectRecordingsResult;
 		activeProjectId?: string | null;
@@ -49,6 +50,7 @@ function renderModal(
 			onDelete={onDelete}
 			loadRecordings={loadRecordings}
 			onBrowse={vi.fn()}
+			onExample={overrides.onExample}
 		/>,
 	);
 	return { onSelect, onDelete, loadRecordings };
@@ -62,11 +64,20 @@ const ownRecordings: AiEditionProjectRecordingsResult = {
 	unreadable: 0,
 };
 
-describe("OpenProjectModal delete", () => {
+describe("OpenProjectModal", () => {
 	afterEach(() => {
 		cleanup();
 		vi.clearAllMocks();
 		platform.current = "darwin";
+	});
+
+	it("opens the packaged example without selecting or deleting a library project", () => {
+		const onExample = vi.fn();
+		const { onSelect, onDelete } = renderModal({ onExample });
+		fireEvent.click(screen.getByRole("button", { name: "Open example" }));
+		expect(onExample).toHaveBeenCalledOnce();
+		expect(onSelect).not.toHaveBeenCalled();
+		expect(onDelete).not.toHaveBeenCalled();
 	});
 
 	it("asks before deleting instead of deleting on the first click", () => {

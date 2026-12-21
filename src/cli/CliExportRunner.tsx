@@ -15,10 +15,6 @@ import {
 } from "@/lib/ai-edition/document/outputFormat";
 import { getEditorSettings } from "@/lib/ai-edition/store/editorSettings";
 import {
-	appendAutoZoomSuggestions,
-	collectAutoZoomSuggestionsForDocument,
-} from "@/lib/ai-edition/timeline/apply-auto-zooms";
-import {
 	audioRenderPath,
 	type CliDoneResult,
 	type CliExportRequest,
@@ -97,18 +93,6 @@ async function runExport(request: CliExportRequest): Promise<CliDoneResult> {
 	const gifLoop = request.gifLoop ?? editor.gifLoop;
 	const mp4FrameRate = request.mp4FrameRate;
 	const outPath = request.outPath ?? defaultExportPath(request.projectPath, format);
-	// Use the same per-clip auto-zoom suggestions as the editor, including its default span and
-	// anchoring behavior.
-	if (request.autoZoom) {
-		const suggestions = await collectAutoZoomSuggestionsForDocument(axcutDocument, (videoPath) =>
-			nativeBridgeClient.cursor.getTelemetry(videoPath).catch(() => []),
-		);
-		axcutDocument = appendAutoZoomSuggestions(axcutDocument, suggestions);
-		window.electronAPI.cliLog(
-			"info",
-			`Auto-zoom: added ${suggestions.length} region(s) from cursor telemetry`,
-		);
-	}
 
 	// Output sizing mirrors the ExportDialog: crop-aware smallest clip on the
 	// timeline, normalized to the document's aspect ratio.

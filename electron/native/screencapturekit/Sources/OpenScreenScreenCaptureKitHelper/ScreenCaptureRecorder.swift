@@ -122,6 +122,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		let height: Int
 		// Global frame (points, top-left origin) the cursor is normalised against.
 		let captureFrame: CGRect
+		var sourceRect: CGRect? = nil
 	}
 
 	private let request: RecordingRequest
@@ -239,7 +240,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		outputWidth = target.width
 		outputHeight = target.height
 		captureFrame = target.captureFrame
-		let configuration = makeStreamConfiguration()
+		let configuration = makeStreamConfiguration(sourceRect: target.sourceRect)
 		let stream = SCStream(filter: target.filter, configuration: configuration, delegate: self)
 
 		try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: sampleQueue)
@@ -288,7 +289,10 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 				])
 			}
 		}
-		if picked == nil, request.source.type == "display" || request.source.type == "region", let displayID = request.source.displayId {
+		if picked == nil,
+			request.source.type == "display" || request.source.type == "region",
+			let displayID = request.source.displayId
+		{
 			startExclusionRefresh(displayID: displayID)
 		}
 	}
@@ -765,22 +769,31 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 				"resolvedWindowIds": resolvedWindowIDs,
 				"excludedWindowCount": resolvedWindowIDs.count,
 			])
-			// Region coordinates are display-local points. Cursor telemetry uses
-			// the same rectangle translated to global desktop coordinates.
 			if request.source.type == "region" {
-				guard let r = request.source.region, r.width >= 48, r.height >= 48,
-					r.x >= 0, r.y >= 0, r.x + r.width <= display.frame.width,
-					r.y + r.height <= display.frame.height else {
+				guard let r = request.source.region,
+					let area = CaptureArea(
+						localRect: CGRect(x: r.x, y: r.y, width: r.width, height: r.height),
+						displayFrame: display.frame
+					)
+				else {
 					throw HelperError.sourceNotFound("Select a valid screen area again.")
 				}
-				let frame = CGRect(x: display.frame.minX + r.x, y: display.frame.minY + r.y,
-					width: r.width, height: r.height)
 				let scale: CGFloat
-				if #available(macOS 14.0, *) { scale = CGFloat(filter.pointPixelScale) }
-				else { scale = CGFloat(Self.scaleFactor(for: displayId)) }
-				let output = captureOutputSize(contentSize: frame.size, pointPixelScale: scale,
-					maxWidth: request.video.width, maxHeight: request.video.height)
-				return CaptureTarget(filter: filter, width: output.width, height: output.height, captureFrame: frame)
+				if #available(macOS 14.0, *) {
+					scale = CGFloat(filter.pointPixelScale)
+				} else {
+					scale = CGFloat(Self.scaleFactor(for: displayId))
+				}
+				let output = captureOutputSize(
+					contentSize: area.sourceRect.size,
+					pointPixelScale: scale,
+					maxWidth: request.video.width,
+					maxHeight: request.video.height
+				)
+				return CaptureTarget(
+					filter: filter, width: output.width, height: output.height,
+					captureFrame: area.captureFrame, sourceRect: area.sourceRect
+				)
 			}
 			let size = captureSize(
 				for: filter,
@@ -838,11 +851,9 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		return configuration
 	}
 
-	private func makeStreamConfiguration() -> SCStreamConfiguration {
+	private func makeStreamConfiguration(sourceRect: CGRect?) -> SCStreamConfiguration {
 		let configuration = SCStreamConfiguration()
-		if request.source.type == "region", let r = request.source.region {
-			configuration.sourceRect = CGRect(x: r.x, y: r.y, width: r.width, height: r.height)
-		}
+		if let sourceRect { configuration.sourceRect = sourceRect }
 		configuration.width = outputWidth
 		configuration.height = outputHeight
 		// Belt and braces for the defect `captureOutputSize` exists to prevent. Left at its

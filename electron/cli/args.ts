@@ -1,4 +1,4 @@
-// Pure argv parser for the OpenScreen CLI. No Electron imports so it can be
+// Pure argv parser for the Dawn Recorder CLI. No Electron imports so it can be
 // unit-tested under plain vitest.
 
 import path from "node:path";
@@ -17,6 +17,15 @@ import {
 	type GifSizePreset,
 	MP4_FRAME_RATES,
 } from "../../src/lib/exporter/types";
+
+export interface CliFrameCommand {
+	kind: "frame";
+	projectPath: string;
+	atSec: number;
+	fps: number;
+	width: number;
+	outPath: string;
+}
 
 export interface CliInfoCommand {
 	kind: "info";
@@ -44,6 +53,7 @@ export interface CliMcpCommand {
 
 export type CliCommand = (
 	| CliRequest
+	| CliFrameCommand
 	| CliInfoCommand
 	| CliProjectsCommand
 	| CliPackCommand
@@ -77,6 +87,7 @@ export type CliCommand = (
 
 const SUBCOMMANDS = new Set([
 	"export",
+	"frame",
 	"record",
 	"sources",
 	"pack",
@@ -95,6 +106,8 @@ Use the Dawn Recorder executable as dawn. Legacy .openscreen files are supported
 
 Usage:
   dawn export <edit.json> [options]   Render a project to MP4/GIF, or its audio to WAV/M4A
+  dawn frame <edit.json> --at <seconds> -o <new.jpg> [--fps 24|30|60] [--width 1280] [--json]
+                                      Render one frame at an editor ruler time
   dawn record [options]                        Record the screen headlessly
   dawn sources [--json] [-o <file>]            List displays, windows, microphones and cameras
   dawn projects [--active] [--json]  List the library or print the open edit path
@@ -118,7 +131,6 @@ Export options:
   --gif-size <small|medium|large|original>
                             GIF size preset (default: from project)
   --gif-loop, --no-gif-loop GIF loops forever, or plays once (default: from project)
-  --auto-zoom               Add automatic zooms from cursor telemetry (editor's magic wand)
   --audio <file>            Mix a voiceover audio file into the MP4 (mp3/wav/m4a)
   --audio-mode <mix|replace>
                             Layer over the recording's audio (default) or replace it
@@ -136,8 +148,7 @@ Record options (recording is saved into the app's recordings directory):
   --cursor <editable-overlay|system>
                             Cursor capture mode (default editable-overlay)
   --duration <seconds>      Stop automatically after this long
-  --project <out.openscreen>
-                            Write a ready-to-export project file when done
+  --project <edit.json>     Create a Dawn edit file beside your work. Use .openscreen for legacy output.
   --json                    NDJSON events on stdout
 
 Stopping a recording: send SIGINT/SIGTERM, type "stop" + Enter on stdin,
@@ -195,6 +206,7 @@ export function parseCliArgs(
 	if (sub === "help" || sub === "--help" || sub === "-h") return { kind: "help" };
 
 	try {
+		if (sub === "frame") return parseFrame(args.slice(1), cwd);
 		if (sub === "export") return parseExport(args.slice(1), cwd);
 		if (sub === "record") return parseRecord(args.slice(1), cwd);
 		if (sub === "sources") return parseSources(args.slice(1), cwd);
@@ -220,6 +232,40 @@ export function parseCliArgs(
 	}
 }
 
+function parseFrame(args: string[], cwd: string): CliCommand {
+	let projectPath = "";
+	let outPath = "";
+	let atSec = Number.NaN;
+	let width = 1280;
+	let fps = 60;
+	let json = false;
+	for (let i = 0; i < args.length; i++) {
+		const arg = args[i];
+		if (arg === "--json") {
+			json = true;
+			continue;
+		}
+		if (arg === "-o" || arg === "--out" || arg === "--at" || arg === "--width" || arg === "--fps") {
+			const [value, next] = takeValue(args, i, arg);
+			if (arg === "--at") atSec = Number(value.trim() || Number.NaN);
+			else if (arg === "--width") width = Number(value);
+			else if (arg === "--fps") fps = Number(value);
+			else outPath = resolvePath(value, cwd);
+			i = next;
+		} else if (!projectPath && arg && !arg.startsWith("-")) {
+			projectPath = resolvePath(arg, cwd);
+		} else throw new Error("Unexpected frame option: " + arg);
+	}
+	if (!projectPath) throw new Error("frame requires an edit.json path");
+	if (!Number.isFinite(atSec) || atSec < 0)
+		throw new Error("--at requires a nonnegative time in ruler seconds");
+	if (!Number.isInteger(width) || width < 64 || width > 16384)
+		throw new Error("--width must be 64 to 16384 pixels");
+	if (!MP4_FRAME_RATES.some((rate) => rate === fps)) throw new Error("--fps must be 24, 30 or 60");
+	if (!/\.jpe?g$/i.test(outPath)) throw new Error("Use -o to choose a new .jpg file");
+	return { kind: "frame", projectPath, outPath, atSec, width, fps, json };
+}
+
 function parseExport(args: string[], cwd: string): CliCommand {
 	const request: CliExportRequest & { json?: boolean } = {
 		kind: "export",
@@ -231,7 +277,6 @@ function parseExport(args: string[], cwd: string): CliCommand {
 		gifFrameRate: null,
 		gifSizePreset: null,
 		gifLoop: null,
-		autoZoom: false,
 		audioPath: null,
 		audioMode: "mix",
 		audioOffsetSec: 0,
@@ -306,8 +351,7 @@ function parseExport(args: string[], cwd: string): CliCommand {
 				break;
 			}
 			case "--auto-zoom":
-				request.autoZoom = true;
-				break;
+				throw new Error("Dawn uses authored zooms. Add zoomRanges to edit.json before exporting.");
 			case "--audio": {
 				const [value, next] = takeValue(args, i, arg);
 				request.audioPath = resolvePath(value, cwd);
@@ -459,8 +503,8 @@ function parseRecord(args: string[], cwd: string): CliCommand {
 			}
 			case "--project": {
 				const [value, next] = takeValue(args, i, arg);
-				if (!value.endsWith(".openscreen")) {
-					throw new Error(`--project must end in .openscreen, got "${value}"`);
+				if (!/\.(?:json|openscreen)$/i.test(value)) {
+					throw new Error(`--project must end in .json or .openscreen, got "${value}"`);
 				}
 				request.projectOut = resolvePath(value, cwd);
 				i = next;

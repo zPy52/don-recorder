@@ -171,10 +171,17 @@ describe("parseCliArgs", () => {
 		});
 	});
 
+	it("records directly into a Dawn edit file", () => {
+		expect(parse(["record", "--project", "take 1/edit.json"])).toMatchObject({
+			kind: "record",
+			projectOut: inCwd("take 1/edit.json"),
+		});
+	});
+
 	it("rejects invalid record values", () => {
 		expect(parse(["record", "--duration", "0"])).toMatchObject({ kind: "error" });
 		expect(parse(["record", "--cursor", "off"])).toMatchObject({ kind: "error" });
-		expect(parse(["record", "--project", "demo.json"])).toMatchObject({ kind: "error" });
+		expect(parse(["record", "--project", "demo.mp4"])).toMatchObject({ kind: "error" });
 	});
 
 	it("parses the Export dialog's frame rates, GIF sizes and GIF loop", () => {
@@ -201,12 +208,12 @@ describe("parseCliArgs", () => {
 		});
 	});
 
-	it("parses --auto-zoom", () => {
-		expect(parse(["export", "a.openscreen", "--auto-zoom"])).toMatchObject({
-			kind: "export",
-			autoZoom: true,
+	it("requires explicit zooms instead of editing the camera during export", () => {
+		expect(parse(["export", "edit.json", "--auto-zoom"])).toMatchObject({
+			kind: "error",
+			message: expect.stringContaining("zoomRanges"),
 		});
-		expect(parse(["export", "a.openscreen"])).toMatchObject({ autoZoom: false });
+		expect(parse(["export", "edit.json"])).not.toHaveProperty("autoZoom");
 	});
 
 	it("parses sources", () => {

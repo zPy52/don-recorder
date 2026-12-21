@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { saveWithDeadline, useProjectStore, waitForDocumentSaves } from "./projectStore";
-import { clearHistory, past, pushHistory } from "./undoStack";
+import { clearHistory, future, past, pushFuture, pushHistory } from "./undoStack";
 
 const bridgeMocks = vi.hoisted(() => ({
 	get: vi.fn(),
@@ -101,6 +101,48 @@ describe("useProjectStore", () => {
 		delete (window as any).electronAPI;
 	});
 
+	it("resumes undo and redo only for an unchanged recording", async () => {
+		const other = {
+			...sampleDoc,
+			project: { ...sampleDoc.project, id: "proj_other", title: "Other" },
+		};
+		const open = async (document: typeof sampleDoc) => {
+			bridgeMocks.get.mockResolvedValueOnce({ success: true, document });
+			await useProjectStore.getState().loadProject(document.project.id);
+		};
+		await open(sampleDoc);
+		const previous = { projectId: "proj_test", doc: { title: "Previous" } };
+		const next = { projectId: "proj_test", doc: { title: "Next" } };
+		pushHistory(previous);
+		pushFuture(next);
+		await open(other);
+		expect(past).toHaveLength(0);
+		expect(future).toHaveLength(0);
+		pushHistory({ projectId: "proj_other", doc: { title: "Other edit" } });
+		await open(structuredClone(sampleDoc));
+		expect(past).toEqual([previous]);
+		expect(future).toEqual([next]);
+		await open(other);
+		expect(past.map((item) => item.projectId)).toEqual(["proj_other"]);
+		// The title was edited on disk while this project was inactive, with no
+		// change to project.updatedAt. Never undo across an unseen file change.
+		await open({ ...sampleDoc, project: { ...sampleDoc.project, title: "Agent revision" } });
+		expect(past).toHaveLength(0);
+		expect(future).toHaveLength(0);
+	});
+
+	it("drops the outgoing stack if the local draft was discarded", async () => {
+		bridgeMocks.get.mockResolvedValue({ success: true, document: sampleDoc });
+		await useProjectStore.getState().loadProject("proj_test");
+		pushHistory({ projectId: "proj_test", doc: sampleDoc });
+		useProjectStore.setState({ dirty: true });
+		const other = { ...sampleDoc, project: { ...sampleDoc.project, id: "other" } };
+		bridgeMocks.create.mockResolvedValue({ success: true, document: other });
+		await useProjectStore.getState().createProject("Other");
+		await useProjectStore.getState().loadProject("proj_test");
+		expect(past).toHaveLength(0);
+	});
+
 	it("createProject stores the returned document and bumps revision", async () => {
 		bridgeMocks.create.mockResolvedValue({ success: true, document: sampleDoc });
 
@@ -190,7 +232,7 @@ describe("useProjectStore", () => {
 			status: "ready",
 			error: null,
 		});
-		let resolveProbe: (v: number) => void = () => {};
+		let resolveProbe: (v: number) => void = () => undefined;
 		durationMocks.probeVideoDuration.mockReturnValue(
 			new Promise<number>((r) => {
 				resolveProbe = r;
@@ -272,7 +314,7 @@ describe("useProjectStore", () => {
 			assets: [{ id: "clip_b", kind: "video", label: "clipB.mp4", originalPath: "/tmp/clipB.mp4" }],
 		};
 		bridgeMocks.addAsset.mockResolvedValue({ assetId: "clip_b", document: videoDoc });
-		let resolveSave: () => void = () => {};
+		let resolveSave: () => void = () => undefined;
 		bridgeMocks.save.mockImplementation(
 			(document: unknown) =>
 				new Promise((r) => {
@@ -353,7 +395,7 @@ describe("useProjectStore", () => {
 			status: "ready",
 			error: null,
 		});
-		let resolveProbe: (v: number) => void = () => {};
+		let resolveProbe: (v: number) => void = () => undefined;
 		durationMocks.probeVideoDuration.mockReturnValue(
 			new Promise<number>((r) => {
 				resolveProbe = r;
@@ -364,7 +406,7 @@ describe("useProjectStore", () => {
 			assets: [{ id: "clip_b", kind: "video", label: "clipB.mp4", originalPath: "/tmp/clipB.mp4" }],
 		};
 		bridgeMocks.addAsset.mockResolvedValue({ assetId: "clip_b", document: videoDoc });
-		let resolveRemoval: () => void = () => {};
+		let resolveRemoval: () => void = () => undefined;
 		bridgeMocks.removeAsset.mockReturnValue(
 			new Promise((r) => {
 				resolveRemoval = () => r({ document: sampleDoc });
@@ -396,7 +438,7 @@ describe("useProjectStore", () => {
 			status: "ready",
 			error: null,
 		});
-		let resolveProbe: (v: number) => void = () => {};
+		let resolveProbe: (v: number) => void = () => undefined;
 		durationMocks.probeVideoDuration.mockReturnValue(
 			new Promise<number>((r) => {
 				resolveProbe = r;

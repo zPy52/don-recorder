@@ -1,0 +1,132 @@
+{
+	"schemaVersion": 9,
+	"project": {
+		"id": "dawn_demo",
+		"title": "Dawn • First light",
+		"createdAt": "2026-12-20T22:22:34.617Z",
+		"updatedAt": "2026-12-20T22:22:34.617Z",
+		"primaryAssetId": "screen"
+	},
+	"assets": [
+		{
+			"id": "screen",
+			"kind": "video",
+			"label": "First light",
+			"originalPath": "./media/source-001.mp4",
+			"durationSec": 5,
+			"video": {
+				"codec": "h264",
+				"width": 1920,
+				"height": 1080,
+				"fps": 30
+			},
+			"cameraTrack": {
+				"sourcePath": "./media/source-002.mp4",
+				"startMs": 0,
+				"offsetMs": 0,
+				"visible": true,
+				"width": 1920,
+				"height": 1080
+			}
+		}
+	],
+	"transcript": null,
+	"transcripts": [],
+	"timeline": {
+		"clips": [
+			{
+				"id": "clip",
+				"assetId": "screen",
+				"sourceStartSec": 0,
+				"sourceEndSec": 5,
+				"timelineStartSec": 0,
+				"timelineEndSec": 5,
+				"wordRefs": [],
+				"origin": "agent",
+				"reason": ""
+			}
+		],
+		"gaps": [],
+		"trimRanges": [
+			{
+				"id": "cut",
+				"assetId": "screen",
+				"clipId": "clip",
+				"startSec": 2,
+				"endSec": 2.5,
+				"reason": "",
+				"origin": "agent"
+			}
+		],
+		"muteRanges": [],
+		"speedRanges": [],
+		"captionRanges": []
+	},
+	"annotations": [],
+	"zoomRanges": [
+		{
+			"id": "focus",
+			"startMs": 2800,
+			"endMs": 3800,
+			"depth": 3,
+			"focus": {
+				"cx": 0.76,
+				"cy": 0.5
+			},
+			"motion": {
+				"from": {
+					"cx": 0.35,
+					"cy": 0.6
+				},
+				"inMs": 300,
+				"outMs": 350,
+				"blur": 0.45
+			},
+			"customScale": 2
+		}
+	],
+	"htmlEffects": [
+		{
+			"id": "agenda",
+			"startMs": 1100,
+			"endMs": 2500,
+			"html": "<section><header>TODAY’S PLAN</header><ul><li>Record a take</li><li>Shape the story</li><li>Render the edit</li></ul></section>",
+			"css": "section{background:#24212f;border-radius:26px;padding:38px 44px}header{font-weight:750;color:#ffab69;letter-spacing:4px;font-size:20px}ul{margin:16px 0 0;padding-left:44px}li{font-size:41px;line-height:1.55;font-weight:600;animation:enter 380ms cubic-bezier(.16,1,.3,1) both}li::marker{color:#ff7359}li:nth-child(2){animation-delay:25ms}li:nth-child(3){animation-delay:50ms}@keyframes enter{from{opacity:0;transform:translateX(-34px)}to{opacity:1;transform:translateX(0)}}",
+			"js": "return html.replace('TODAY’S PLAN', localMs < 350 ? 'UP NEXT' : 'TODAY’S PLAN')",
+			"x": 0.0375,
+			"y": 0.246,
+			"w": 0.48,
+			"width": 640,
+			"height": 340,
+			"fps": 40,
+			"animateMs": 600,
+			"zIndex": 100
+		}
+	],
+	"audioTracks": [],
+	"layoutRegions": [
+		{
+			"id": "intro",
+			"startMs": 0,
+			"endMs": 750,
+			"preset": "camera-only"
+		},
+		{
+			"id": "demo",
+			"startMs": 750,
+			"endMs": 4000,
+			"preset": "picture-in-picture",
+			"anchor": "bottom-right",
+			"transitionMs": 250
+		},
+		{
+			"id": "end",
+			"startMs": 4000,
+			"endMs": 5000,
+			"preset": "picture-in-picture",
+			"anchor": "top-right",
+			"transitionMs": 180
+		}
+	],
+	"legacyEditor": null
+}

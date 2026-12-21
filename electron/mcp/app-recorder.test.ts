@@ -78,7 +78,6 @@ function setup(overrides: Partial<AppRecorderDeps> = {}) {
 	};
 	const recorder = createAppRecorder({
 		isRecording: () => false,
-		editorHasUnsavedChanges: () => false,
 		prepare: async (request) => {
 			calls.push(`prepare ${request.windowTitle}`);
 			return () => calls.push("restore");
@@ -189,12 +188,10 @@ describe("an MCP take in the app", () => {
 		await expect(started(recorder, calls)).resolves.toBeDefined();
 	});
 
-	it("refuses a take while one records, or while the editor holds unsaved changes", async () => {
+	it("refuses a second active recording before changing capture settings", async () => {
 		const busy = setup({ isRecording: () => true });
 		await expect(busy.recorder.start(REQUEST)).rejects.toThrow("already recording");
-		const unsaved = setup({ editorHasUnsavedChanges: () => true });
-		await expect(unsaved.recorder.start(REQUEST)).rejects.toThrow("not saved");
-		expect([...busy.calls, ...unsaved.calls]).toEqual([]);
+		expect(busy.calls).toEqual([]);
 	});
 
 	it("gives up on a take that never starts, puts the settings back, and leaves a late one to the user", async () => {

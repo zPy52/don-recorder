@@ -271,6 +271,7 @@ export interface AiEditionProjectSummary {
 	title: string;
 	updatedAt: string;
 	assetCount: number;
+	durationSec?: number;
 }
 
 export interface AiEditionAssetResult {
