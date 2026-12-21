@@ -6,9 +6,10 @@ const directions = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
 export function AreaPicker() {
 	const w = innerWidth,
 		h = innerHeight;
-	const storage = "dawn:area:" + w + "x" + h;
+	const dimensions = w + "x" + h;
+	const storage = "don:area:" + dimensions;
 	const [area, setArea] = useState<Area>(() => {
-		const saved = localStorage.getItem(storage);
+		const saved = localStorage.getItem(storage) ?? localStorage.getItem("dawn:area:" + dimensions);
 		if (saved) {
 			try {
 				const a = JSON.parse(saved);

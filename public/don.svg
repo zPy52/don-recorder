@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 128 128">
+  <title>Don Recorder</title>
+  <rect x="4" y="4" width="120" height="120" rx="28" fill="#181819"/>
+  <path fill="#fff9ed" d="M32 28h33a36 36 0 0 1 0 72H32Z"/>
+  <circle cx="65" cy="64" r="16" fill="#f43c26"/>
+</svg>

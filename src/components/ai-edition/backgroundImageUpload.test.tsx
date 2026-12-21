@@ -51,7 +51,7 @@ describe("background image upload validation", () => {
 	});
 });
 
-describe("Dawn composition pane", () => {
+describe("Don Recorder composition pane", () => {
 	it("keeps image backgrounds out of the editing workspace", () => {
 		const { container } = render(
 			<I18nProvider>

@@ -5,13 +5,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import electron from "electron";
 
-const dir = path.resolve(process.argv[2] ?? "release/dawn-demo");
+const dir = path.resolve(process.argv[2] ?? "release/don-demo");
 mkdirSync(dir, { recursive: true });
 const screen = path.join(dir, "screen.mp4");
 const camera = path.join(dir, "camera.mp4");
 const env = { ...process.env };
 delete env.ELECTRON_RUN_AS_NODE;
-execFileSync(electron, [fileURLToPath(new URL("./dawn-demo-art.cjs", import.meta.url)), dir], {
+execFileSync(electron, [fileURLToPath(new URL("./don-demo-art.cjs", import.meta.url)), dir], {
 	env,
 	stdio: "inherit",
 });
@@ -50,8 +50,8 @@ const now = new Date().toISOString();
 const doc = {
 	schemaVersion: 9,
 	project: {
-		id: "dawn_demo",
-		title: "Dawn • First light",
+		id: "don_demo",
+		title: "Don Recorder • First light",
 		createdAt: now,
 		updatedAt: now,
 		primaryAssetId: "screen",

@@ -9,12 +9,12 @@ export async function flushProject() {
 	return state.saveDocument(state.document, { history: false, protectLiveEdits: true });
 }
 
-export function useDawnFile(id: string | null) {
+export function useDonFile(id: string | null) {
 	const [error, setError] = useState("");
 	const dirty = useProjectStore((s) => s.dirty);
 	const revision = useProjectStore((s) => s.revision);
 	useEffect(() => {
-		const api = window.electronAPI?.dawnEdit;
+		const api = window.electronAPI?.donEdit;
 		setError("");
 		if (!api || !id) return;
 		let disposed = false;
@@ -65,7 +65,7 @@ export function useDawnFile(id: string | null) {
 
 	// Normal gestures commit immediately. Catch interrupted gestures after idle.
 	useEffect(() => {
-		if (!dirty || error || !id || !window.electronAPI?.dawnEdit) return;
+		if (!dirty || error || !id || !window.electronAPI?.donEdit) return;
 		const timer = window.setTimeout(() => {
 			const state = useProjectStore.getState();
 			if (state.revision === revision && state.projectId === id) void flushProject();

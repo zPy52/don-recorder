@@ -1,26 +1,26 @@
-# Editing a Dawn recording
+# Editing a Don Recorder recording
 
-The editor and agents share one version 9 JSON document. The document describes the edit. The original video and camera files stay untouched. See the [complete schema](../src/lib/ai-edition/schema/index.ts), [five-second project generator](../scripts/dawn-demo.mjs), and [animated list](../examples/agenda.json).
+The editor and agents share one version 9 JSON document. The document describes the edit. The original video and camera files stay untouched. See the [complete schema](../src/lib/ai-edition/schema/index.ts), [five-second project generator](../scripts/don-demo.mjs), and [animated list](../examples/agenda.json).
 
 ## Find the live file
 
 Open a project. In the **Library** footer, click the document to reveal its file, or the copy icon to copy the absolute path. A new project's path ends in `projects/<project.id>/edit.json`. A legacy project already in the library can retain its `.openscreen` filename. Each import of an outside file creates an independent copy with a fresh project ID. The copies reference the same source media. Use the library path for subsequent live changes.
 
-The examples below use `dawn` for the packaged executable. In this repository, run `./dawn` on macOS or Linux. The launcher passes commands to the local build and needs no shell configuration.
+The examples below use `don` for the packaged executable. In this repository, run `./don` on macOS or Linux. The launcher passes commands to the local build and needs no shell configuration.
 
-From a shell, `dawn projects --active` prints the path of the project currently open in Dawn. It fails if no editor project is open. `dawn projects --json` lists project IDs, names, file paths and the active project. Confirm the ID before writing, especially when the user is switching between takes. Use the same app build and profile as the editor.
+From a shell, `don projects --active` prints the path of the project currently open in Don Recorder. It fails if no editor project is open. `don projects --json` lists project IDs, names, file paths and the active project. Confirm the ID before writing, especially when the user is switching between takes. Use the same app build and profile as the editor.
 
 Read the current file before every change. Preserve `schemaVersion`, `project.id`, media paths, transcript data, unknown settings and unrelated edits. Use unique IDs for new entries. Save valid UTF-8 JSON, ideally by renaming a sibling temporary file over the original. Check that the input has not changed before replacing it. The editor checks the active project about every 450 ms. Rendering new HTML frames takes additional time.
 
-If a write is incomplete, Dawn keeps its last valid preview and shows the file error. Correct the file to resume. When an unsaved local change conflicts with a file edit, reconcile the changes before continuing. **Load disk version** lets you discard the local edit after confirmation. A successful external edit becomes one undoable change. Undo and redo save to disk. Each recent recording retains its own undo steps in memory when switching projects. Dawn discards those steps when the inactive file changes. Closing the editor clears all undo stacks. An export in progress continues using the snapshot it started with. Start a new export to include later edits.
+If a write is incomplete, Don Recorder keeps its last valid preview and shows the file error. Correct the file to resume. When an unsaved local change conflicts with a file edit, reconcile the changes before continuing. **Load disk version** lets you discard the local edit after confirmation. A successful external edit becomes one undoable change. Undo and redo save to disk. Each recent recording retains its own undo steps in memory when switching projects. Don Recorder discards those steps when the inactive file changes. Closing the editor clears all undo stacks. An export in progress continues using the snapshot it started with. Start a new export to include later edits.
 
 ## Record from a script
 
-For a headless recording, `./dawn record --display 0 --duration 10 --project /path/to/new-take/edit.json --json` records ten seconds and writes a new editable project referencing the saved footage. Run `./dawn sources --json` to find your display or window. Add `--camera`, `--mic` or `--system-audio` as needed. The output JSON path must be unused. If you open the result in Dawn, switch to its Library path for subsequent edits.
+For a headless recording, `./don record --display 0 --duration 10 --project /path/to/new-take/edit.json --json` records ten seconds and writes a new editable project referencing the saved footage. Run `./don sources --json` to find your display or window. Add `--camera`, `--mic` or `--system-audio` as needed. The output JSON path must be unused. If you open the result in Don Recorder, switch to its Library path for subsequent edits.
 
 ## Save a portable snapshot
 
-Run `dawn pack /path/to/edit.json --out /path/to/new-folder --json` or use the archive button in the Library. Dawn copies the saved edit and its referenced screen, camera, audio, and local effect files. It includes available cursor sidecars and embedded transcripts. The destination must be new or empty. The snapshot uses relative `./media/` paths, which the editor and CLI resolve from the location of `edit.json`. Keep this directory intact. The original library file remains the live edit. When opening a snapshot on a new machine, import it first, keep the source folder available and get the new live path from the Library.
+Run `don pack /path/to/edit.json --out /path/to/new-folder --json` or use the archive button in the Library. Don Recorder copies the saved edit and its referenced screen, camera, audio, and local effect files. It includes available cursor sidecars and embedded transcripts. The destination must be new or empty. The snapshot uses relative `./media/` paths, which the editor and CLI resolve from the location of `edit.json`. Keep this directory intact. The original library file remains the live edit. When opening a snapshot on a new machine, import it first, keep the source folder available and get the new live path from the Library.
 
 ## Understand the clocks
 
@@ -97,7 +97,7 @@ Other presets are `no-webcam`, `dual-frame` and `vertical-stack`. Anchors are `t
 
 ### Add subtitles
 
-Use the transcript panel or `./dawn captions /path/to/edit.json` to transcribe speech locally. Correct existing words in the transcript panel to keep their timings. For a silent clip without a transcript, add a segment like this to the `transcripts` array and use the Captions toggle, or set `legacyEditor.captions.enabled` to `true` while preserving the other settings. The times below are source seconds for the asset named `screen`. Dawn derives caption words from the segment when `words` is empty.
+Use the transcript panel or `./don captions /path/to/edit.json` to transcribe speech locally. Correct existing words in the transcript panel to keep their timings. For a silent clip without a transcript, add a segment like this to the `transcripts` array and use the Captions toggle, or set `legacyEditor.captions.enabled` to `true` while preserving the other settings. The times below are source seconds for the asset named `screen`. Don Recorder derives caption words from the segment when `words` is empty.
 
 ```json
 {
@@ -149,10 +149,10 @@ Append [agenda.json](../examples/agenda.json) to `htmlEffects` for a three-line 
 
 ## Verify the edit
 
-Run `dawn info /path/to/edit.json --json` for a compact edit list. The `edits` object includes clip, cut, camera, zoom and HTML overlay timings without the full transcript.
+Run `don info /path/to/edit.json --json` for a compact edit list. The `edits` object includes clip, cut, camera, zoom and HTML overlay timings without the full transcript.
 
-Use `./dawn frame /path/to/edit.json --at 3 -o /path/to/zoom.jpg --fps 30 --width 1920 --json` to check a single frame. Give a new JPEG path and a time in ruler seconds. In the bundled example a half-second cut has already happened, so ruler second 3 shows output second 2.5. Inside a cut the command shows the next visible frame. The end of the ruler shows the last exported frame. The default sampling rate is 60 fps with a maximum width of 1,280 pixels.
+Use `./don frame /path/to/edit.json --at 3 -o /path/to/zoom.jpg --fps 30 --width 1920 --json` to check a single frame. Give a new JPEG path and a time in ruler seconds. In the bundled example a half-second cut has already happened, so ruler second 3 shows output second 2.5. Inside a cut the command shows the next visible frame. The end of the ruler shows the last exported frame. The default sampling rate is 60 fps with a maximum width of 1,280 pixels.
 
-Use `dawn export /path/to/edit.json -o /path/to/check.mp4 --fps 30 --quality source --json` for a rendered check. Use the caption controls or `dawn captions /path/to/edit.json` for local speech recognition on footage with speech.
+Use `don export /path/to/edit.json -o /path/to/check.mp4 --fps 30 --quality source --json` for a rendered check. Use the caption controls or `don captions /path/to/edit.json` for local speech recognition on footage with speech.
 
 For agents connected through the in-app tools or MCP, read `getCurrentDocument` first. `addZoom` and `setZoom` accept `motion`. `addLayoutChange` and `setLayoutPreset` accept `anchor` and `transitionMs`. `setHtmlEffects` accepts `{ "effects": [...] }` and replaces the complete array. Preserve unrelated layers. To delete one graphic by ID, use `removeModifier`. The visual editor and these tools share the same validation and compositor.

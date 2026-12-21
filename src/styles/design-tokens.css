@@ -1,7 +1,5 @@
-/* OpenScreen design system — light + dark.
- * Single source of truth for tokens used by the new editor shell.
- * Mint #10b981 is the sole chromatic accent. Red is reserved for
- * REC / cut / skip / trim / transcript-highlight only. */
+/* Don Recorder. Dark palette and control shapes adapted from design/references/x.ai.
+ * Keep media, timeline lanes, recording and warning colors distinct from UI actions. */
 
 /* :root:root (doubled pseudo-class) deliberately outranks a plain `:root` —
  * src/index.css's shadcn/Tailwind base ALSO declares --accent/--border/
@@ -11,6 +9,16 @@
  * emit last silently wins the collision — pin it here instead of
  * depending on import order. */
 :root:root {
+	color-scheme: light;
+	/* The floating recorder and its pickers always sit over arbitrary desktop content. */
+	--recorder-bg: #0a0a0a;
+	--recorder-card: #191919;
+	--recorder-line: #363a3f;
+	--recorder-muted: #a3a6ac;
+	--recorder-ink: #ffffff;
+	--recorder-hover: #dadbdf;
+	--recorder-active: rgb(255 255 255 / 0.12);
+
 	/* canvas */
 	--bg: #eaeef3;
 	--bg-grad: radial-gradient(ellipse 1200px 800px at 50% -200px, #ffffff 0%, #f1f5f9 80%);
@@ -53,11 +61,7 @@
 	--accent-ring: rgba(16, 185, 129, 0.28);
 	--accent-stripe: rgba(16, 185, 129, 0.30);
 
-	/* timeline playhead — deliberately NOT the mint accent. The scrub cursor
-	   crosses every lane, including the accent-coloured zoom pills, so it needs
-	   a hue of its own to stay readable on top of them. One value for both
-	   themes (the dark block doesn't override it): this violet carries against
-	   the light and the dark timeline surfaces alike. */
+	/* Keep the playhead distinct from clips and effects in each palette. */
 	--playhead: #6c55ff;
 	--playhead-glow: rgba(108, 85, 255, 0.68);
 	--playhead-shadow: rgba(108, 85, 255, 0.35);
@@ -89,16 +93,13 @@
 	--speed: #f97316;
 	--speed-soft: rgba(249, 115, 22, 0.14);
 	--speed-wash: rgba(249, 115, 22, 0.14);
-	/* the recording clip: the brand's green, on the main object of the timeline. A solid
-	   candy card with dark ink on it (mint cannot carry white), in both themes. */
 	--clip: var(--accent);
+	--clip-ink: #0b1220;
+	--clip-line: transparent;
+	--clip-selected: var(--clip);
 	/* zoom pills: blue, so the most common effect never reads as the clip under it.
 	   Light enough to carry the pills' dark ink. */
 	--zoom: #3b82f6;
-	/* strength of the coloured glow under candy pills and clips: on a light surface
-	   a glow reads as an outline, so it is much fainter there than on dark. */
-	--candy-glow: 12%;
-
 	--success: #10b981;
 	--success-soft: rgba(16, 185, 129, 0.10);
 
@@ -160,9 +161,12 @@
 	/* radius */
 	--r-xs: 4px;
 	--r-sm: 8px;
-	--r-md: 10px;
-	--r-lg: 12px;
+	--r-md: 8px;
+	--r-lg: 8px;
 	--r-pill: 9999px;
+	--action-border: rgb(0 0 0 / 0.25);
+	--caption-font: 400 11px/1.45 var(--font-mono);
+	--caption-tracking: 0.1em;
 
 	/* layout */
 	--titlebar-h: 34px;
@@ -191,40 +195,53 @@
 }
 
 :root[data-theme="dark"] {
-	--bg: #0a0d12;
-	--bg-grad: radial-gradient(ellipse at 50% 0%, #13171f 0%, #0a0d12 60%);
-	--surface: #14181f;
-	--surface-1: #191d26;
-	--surface-2: #1c2029;
-	--surface-3: #252a35;
-	--surface-hi: #2b313b;
-	--surface-warm: #1c2029;
+	color-scheme: dark;
+	--bg: #0a0a0a;
+	--bg-grad: var(--bg);
+	--surface: #141414;
+	--surface-1: #191919;
+	--surface-2: #252525;
+	--surface-3: #363a3f;
+	--surface-hi: #1a1c20;
+	--surface-warm: #191919;
+
+	--border: #2e3034;
+	--border-soft: #26272a;
+	--border-hi: #494c50;
+	--border-dark: #0a0a0a;
+	--shell-rule: #2e3034;
+	--shell-rule-soft: #212327;
+	--action-border: rgb(255 255 255 / 0.25);
 
 	--fg-emphasis: #ffffff;
-	--border: #252a35;
-	--border-soft: #1c2029;
-	--border-hi: #3a4150;
-	--border-dark: #0a0d12;
-	--shell-rule: #252a35;
-	--shell-rule-soft: #1c2029;
+	--fg: #fafaf7;
+	--fg-2: #dadbdf;
+	/* Small labels need extra contrast on raised controls. */
+	--muted: #a3a6ac;
+	--muted-soft: #7d8187;
+	--meta: #96999f;
+	--dim: #363a3f;
 
-	--fg: #e6e9ef;
-	--fg-2: #f3f5f8;
-	--muted: #8b95a3;
-	--meta: #7a8491;
-	--dim: #1c2029;
+	--brand: #ffffff;
+	--brand-lo: #dadbdf;
+	--brand-glow: transparent;
+	--brand-soft: rgb(255 255 255 / 0.12);
+	--accent: var(--brand);
+	--accent-on: #0a0a0a;
+	--accent-soft: var(--brand-soft);
+	--accent-wash: rgb(255 255 255 / 0.06);
+	--accent-border: rgb(255 255 255 / 0.35);
+	--accent-ring: rgb(255 255 255 / 0.5);
+	--accent-stripe: rgb(255 255 255 / 0.34);
 
-	--brand: #10b981;
-	--brand-lo: #34d399;
-	--brand-glow: rgba(16, 185, 129, 0.40);
-	--brand-soft: rgba(16, 185, 129, 0.14);
-	--accent: #10b981;
-	--accent-on: #0a0d12;
-	--accent-soft: rgba(16, 185, 129, 0.14);
-	--accent-wash: rgba(16, 185, 129, 0.06);
-	--accent-border: rgba(16, 185, 129, 0.26);
-	--accent-ring: rgba(16, 185, 129, 0.32);
-	--accent-stripe: rgba(16, 185, 129, 0.34);
+	--playhead: #ff7a17;
+	--playhead-glow: rgb(255 122 23 / 0.28);
+	--playhead-shadow: rgb(0 0 0 / 0.45);
+	--clip: #363a3f;
+	--clip-ink: #fafaf7;
+	--clip-line: #62656a;
+	--clip-selected: #ffffff;
+	--zoom: #a0c3ec;
 
 	--danger: #f87171;
 	--danger-lo: #ef4444;
@@ -241,12 +258,11 @@
 	--speed: #fb923c;
 	--speed-soft: rgba(251, 146, 60, 0.16);
 	--speed-wash: rgba(251, 146, 60, 0.16);
-	--candy-glow: 35%;
 
-	--success: #10b981;
-	--success-soft: rgba(16, 185, 129, 0.14);
+	--success: #99d9bd;
+	--success-soft: rgb(153 217 189 / 0.12);
 
-	--update: #60a5fa;
+	--update: #a0c3ec;
 	--update-soft: rgba(96, 165, 250, 0.14);
 
 	--scene-sky-hi: #2e3440;
@@ -264,13 +280,13 @@
 	--pip-shadow: rgba(0, 0, 0, 0.50);
 
 	--overlay-dark: rgba(0, 0, 0, 0.55);
-	--overlay-light: rgba(20, 24, 31, 0.85);
-	--overlay-text: rgba(230, 233, 239, 0.80);
-	--overlay-text-2: rgba(230, 233, 239, 0.70);
+	--overlay-light: rgb(25 25 25 / 0.9);
+	--overlay-text: rgba(218, 219, 223, 0.80);
+	--overlay-text-2: rgba(218, 219, 223, 0.70);
 	--overlay-border: rgba(255, 255, 255, 0.08);
 
-	--elev-card: 0 1px 2px rgba(0, 0, 0, 0.40), 0 4px 12px -4px rgba(0, 0, 0, 0.50);
-	--elev-card-soft: 0 1px 2px rgba(0, 0, 0, 0.30);
-	--elev-pop: 0 8px 24px -8px rgba(0, 0, 0, 0.60);
-	--focus-ring: 0 0 0 3px rgba(16, 185, 129, 0.30);
+	--elev-card: none;
+	--elev-card-soft: none;
+	--elev-pop: 0 8px 24px rgb(0 0 0 / 0.32);
+	--focus-ring: 0 0 0 2px var(--accent-ring);
 }

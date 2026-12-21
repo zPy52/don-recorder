@@ -15,7 +15,7 @@ type Plan = ReturnType<typeof planHtmlEffects>[number];
 let directory: Promise<string> | undefined;
 function cacheDirectory() {
 	if (!directory)
-		directory = mkdtemp(path.join(app.getPath("temp"), "dawn-frames-")).then((dir) => {
+		directory = mkdtemp(path.join(app.getPath("temp"), "don-frames-")).then((dir) => {
 			// The headless export command exits without delivering will-quit.
 			process.once("exit", () => {
 				try {
@@ -130,7 +130,7 @@ async function capturePresentedFrame(
 
 async function renderFrames(effect: HtmlEffect, key: string) {
 	const dir = await cacheDirectory();
-	const partition = session.fromPartition("dawn-effects");
+	const partition = session.fromPartition("don-effects");
 	partition.setPermissionCheckHandler(() => false);
 	partition.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
 	partition.webRequest.onBeforeRequest((details, callback) =>
@@ -240,7 +240,7 @@ export async function withHtmlEffects(json: string) {
 		for (const { frame, ...span } of spans) {
 			scene.annotations.push({
 				...span,
-				id: "dawn-html-" + key + "-" + frame,
+				id: "don-html-" + key + "-" + frame,
 				kind: "image",
 				space: "frame",
 				imagePath: files[frame],

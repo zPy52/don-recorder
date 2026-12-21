@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
-import { flushProject } from "@/lib/ai-edition/store/dawnFiles";
+import { flushProject } from "@/lib/ai-edition/store/donFiles";
 import { formatSeconds } from "@/lib/ai-edition/timeline/format";
 import type { AiEditionProjectSummary } from "@/native/contracts";
 import styles from "./Library.module.css";
@@ -59,11 +59,11 @@ export function Library({
 		if (list.current) list.current.scrollTop = 0;
 	}, [id]);
 	async function saveCopy() {
-		if (!id || !window.electronAPI?.dawnEdit || packing) return;
+		if (!id || !window.electronAPI?.donEdit || packing) return;
 		setPacking(true);
 		try {
 			if (!(await flushProject())) throw new Error("Save or reload your current edits first.");
-			const saved = await window.electronAPI.dawnEdit(id, "pack");
+			const saved = await window.electronAPI.donEdit(id, "pack");
 			if (saved) toast.success("Saved a copy with media", { description: saved });
 		} catch (error) {
 			toast.error("Could not save a portable copy", { description: String(error) });
@@ -84,9 +84,9 @@ export function Library({
 		item.title.toLowerCase().includes(term),
 	);
 	async function copyPath() {
-		if (!id || !window.electronAPI?.dawnEdit) return;
+		if (!id || !window.electronAPI?.donEdit) return;
 		try {
-			await navigator.clipboard.writeText(await window.electronAPI.dawnEdit(id, "path"));
+			await navigator.clipboard.writeText(await window.electronAPI.donEdit(id, "path"));
 			toast.success("Copied the edit file path");
 		} catch {
 			toast.error("Could not copy the path");
@@ -185,7 +185,7 @@ export function Library({
 						))}
 					<button
 						type="button"
-						onClick={() => void window.electronAPI?.dawnEdit?.(id, "reveal")}
+						onClick={() => void window.electronAPI?.donEdit?.(id, "reveal")}
 						title={error || "Reveal edit file"}
 					>
 						<FileJson2 />

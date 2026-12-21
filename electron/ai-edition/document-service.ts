@@ -1,4 +1,4 @@
-// Dawn projects live in userData/projects/<id>/edit.json. Existing .openscreen
+// Don Recorder projects live in userData/projects/<id>/edit.json. Existing .openscreen
 // projects remain readable in place. Migration uses the document's schemaVersion.
 
 import { createHash } from "node:crypto";
@@ -74,7 +74,7 @@ export class DocumentNotFoundError extends Error {
 export class ProjectOpenInEditorError extends Error {
 	constructor(public readonly projectId: string) {
 		super(
-			"The edit was NOT applied: this project is open in the Dawn Recorder editor, and the editor could not be reached to apply it there (a file edit would be overwritten by its next save). Retry in a moment. If it is refused again, ask the user to close the project in Dawn Recorder, or to restart or update Dawn Recorder.",
+			"The edit was NOT applied: this project is open in the Don Recorder editor, and the editor could not be reached to apply it there (a file edit would be overwritten by its next save). Retry in a moment. If it is refused again, ask the user to close the project in Don Recorder, or to restart or update Don Recorder.",
 		);
 		this.name = "ProjectOpenInEditorError";
 	}
@@ -457,7 +457,7 @@ export class DocumentService {
 		);
 		const look = lookFromLegacyEditor(latest?.legacyEditor);
 		if (!Object.keys(look).length) return null;
-		// An imported OpenScreen project retains its own backdrop. New Dawn
+		// An imported OpenScreen project retains its own backdrop. New Don Recorder
 		// recordings stay edge-to-edge unless the user chose an explicit preset.
 		return this.projectFolders
 			? { ...look, ...EDGE_TO_EDGE_FRAME, webcamReactiveZoom: false }
@@ -800,7 +800,7 @@ export class DocumentService {
 			const id = doc.project.id;
 			const expected = this.acknowledged.get(id);
 			if (expected && digest(await fs.readFile(filePath, "utf8")) !== expected) {
-				throw new Error("edit.json changed outside Dawn. Review the file before saving.");
+				throw new Error("edit.json changed outside Don Recorder. Review the file before saving.");
 			}
 			await renameWithRetry(tempPath, filePath);
 			if (this.projectFolders) {

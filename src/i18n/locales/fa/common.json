@@ -41,9 +41,9 @@
 		"zoomOut": "کوچک‌نمایی",
 		"toggleFullScreen": "ورود به تمام‌صفحه یا خروج از آن",
 		"recordingStatus": "در حال ضبط {{source}}",
-		"about": "دربارهٔ Dawn Recorder",
+		"about": "دربارهٔ Don Recorder",
 		"services": "خدمات",
-		"hide": "پنهان کردن Dawn Recorder",
+		"hide": "پنهان کردن Don Recorder",
 		"hideOthers": "پنهان کردن سایر برنامه‌ها",
 		"unhide": "نمایش همه",
 		"saveDiagnostics": "ذخیرهٔ اطلاعات عیب‌یابی",
@@ -52,16 +52,16 @@
 		"closeNotification": "بستن اعلان"
 	},
 	"updates": {
-		"available": "نسخهٔ {{latestVersion}} از Dawn Recorder آمادهٔ دریافت است. نسخهٔ فعلی شما {{currentVersion}} است.",
-		"current": "Dawn Recorder به‌روز است (نسخهٔ {{currentVersion}}).",
-		"readyToInstall": "نسخهٔ {{latestVersion}} از Dawn Recorder دریافت شد. برای پایان نصب، برنامه را دوباره اجرا کنید.",
+		"available": "نسخهٔ {{latestVersion}} از Don Recorder آمادهٔ دریافت است. نسخهٔ فعلی شما {{currentVersion}} است.",
+		"current": "Don Recorder به‌روز است (نسخهٔ {{currentVersion}}).",
+		"readyToInstall": "نسخهٔ {{latestVersion}} از Don Recorder دریافت شد. برای پایان نصب، برنامه را دوباره اجرا کنید.",
 		"blockedRecording": "پیش از نصب به‌روزرسانی، ضبط را تمام کنید.",
-		"blockedLocation": "پیش از به‌روزرسانی، Dawn Recorder را به پوشهٔ Applications منتقل کنید.",
+		"blockedLocation": "پیش از به‌روزرسانی، Don Recorder را به پوشهٔ Applications منتقل کنید.",
 		"failed": "بررسی به‌روزرسانی ممکن نشد.",
 		"downloadFailed": "دریافت به‌روزرسانی ممکن نشد."
 	},
 	"usagePing": {
-		"notSaved": "Dawn Recorder نتوانست این انتخاب را ذخیره کند، بنابراین تغییری نکرد."
+		"notSaved": "Don Recorder نتوانست این انتخاب را ذخیره کند، بنابراین تغییری نکرد."
 	},
 	"units": {
 		"pixelsPerSecond": "{{value}} پیکسل بر ثانیه",

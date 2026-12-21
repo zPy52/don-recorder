@@ -73,7 +73,7 @@ export class PendingTakes {
 		if (!this.persist()) {
 			take.warning = [
 				warning,
-				"Could not save the import queue. Keep Dawn open until this take appears in the Library.",
+				"Could not save the import queue. Keep Don Recorder open until this take appears in the Library.",
 			]
 				.filter(Boolean)
 				.join(" ");

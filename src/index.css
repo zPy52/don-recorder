@@ -31,25 +31,25 @@
 		--radius: 0.5rem;
 	}
 	.dark {
-		--background: 20 14.3% 4.1%;
-		--foreground: 60 9.1% 97.8%;
-		--card: 20 14.3% 4.1%;
-		--card-foreground: 60 9.1% 97.8%;
-		--popover: 20 14.3% 4.1%;
-		--popover-foreground: 60 9.1% 97.8%;
-		--primary: 60 9.1% 97.8%;
-		--primary-foreground: 24 9.8% 10%;
-		--secondary: 12 6.5% 15.1%;
-		--secondary-foreground: 60 9.1% 97.8%;
-		--muted: 12 6.5% 15.1%;
-		--muted-foreground: 24 5.4% 63.9%;
-		--accent: 12 6.5% 15.1%;
-		--accent-foreground: 60 9.1% 97.8%;
+		--background: 0 0% 4%;
+		--foreground: 0 0% 100%;
+		--card: 0 0% 10%;
+		--card-foreground: 0 0% 100%;
+		--popover: 0 0% 10%;
+		--popover-foreground: 0 0% 100%;
+		--primary: 0 0% 100%;
+		--primary-foreground: 0 0% 4%;
+		--secondary: 0 0% 15%;
+		--secondary-foreground: 0 0% 100%;
+		--muted: 0 0% 15%;
+		--muted-foreground: 220 5% 65%;
+		--accent: 0 0% 15%;
+		--accent-foreground: 0 0% 100%;
 		--destructive: 0 62.8% 30.6%;
-		--destructive-foreground: 60 9.1% 97.8%;
-		--border: 12 6.5% 15.1%;
-		--input: 12 6.5% 15.1%;
-		--ring: 24 5.7% 82.9%;
+		--destructive-foreground: 0 0% 100%;
+		--border: 0 0% 18%;
+		--input: 0 0% 18%;
+		--ring: 0 0% 90%;
 		--chart-1: 220 70% 50%;
 		--chart-2: 160 60% 45%;
 		--chart-3: 30 80% 55%;
@@ -72,11 +72,8 @@
 		overflow: hidden;
 		text-rendering: geometricPrecision;
 	}
-	/* Lucide's 2/24 stroke draws 1.33px lines at the 16px most of the chrome uses,
-	   which reads as delicate; a touch heavier reads as friendly. Overrides any
-	   per-icon strokeWidth on purpose. */
 	svg.lucide {
-		stroke-width: 2.25;
+		stroke-width: 1.8;
 	}
 }
 
@@ -240,7 +237,7 @@
 
 	.custom-scrollbar {
 		scrollbar-width: thin;
-		scrollbar-color: rgba(148, 163, 184, 0.32) transparent;
+		scrollbar-color: var(--border-hi) transparent;
 	}
 
 	.custom-scrollbar::-webkit-scrollbar {
@@ -253,14 +250,14 @@
 	}
 
 	.custom-scrollbar::-webkit-scrollbar-thumb {
-		background: rgba(148, 163, 184, 0.22);
+		background: var(--surface-3);
 		border: 3px solid transparent;
 		border-radius: 999px;
 		background-clip: content-box;
 	}
 
 	.custom-scrollbar::-webkit-scrollbar-thumb:hover {
-		background: rgba(52, 178, 123, 0.55);
+		background: var(--muted);
 		border: 3px solid transparent;
 		background-clip: content-box;
 	}
@@ -292,7 +289,7 @@
 		background: #fff;
 		transform: scale(1.15);
 		box-shadow: 0 3px 10px rgba(255, 255, 255, 0.5);
-		border-color: #34b27b;
+		border-color: var(--accent);
 	}
 
 	input[type="range"]::-webkit-slider-thumb:active {
@@ -314,7 +311,7 @@
 		background: #fff;
 		transform: scale(1.15);
 		box-shadow: 0 3px 10px rgba(255, 255, 255, 0.5);
-		border-color: #34b27b;
+		border-color: var(--accent);
 	}
 
 	input[type="range"]::-moz-range-thumb:active {

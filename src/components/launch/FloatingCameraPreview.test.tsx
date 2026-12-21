@@ -18,7 +18,10 @@ it("displays incoming frames and offers three bounded preview sizes", async () =
 		resizeCameraPreview: resize,
 	} as unknown as Window["electronAPI"];
 	const view = render(<FloatingCameraPreview />);
+	expect(screen.getByText("rec.startingCamera")).toBeTruthy();
+	expect(screen.queryByText("deviceSettings.previewUnavailable")).toBeNull();
 	act(() => frame?.("data:image/jpeg;base64,frame"));
+	expect(screen.queryByText("rec.startingCamera")).toBeNull();
 	expect(screen.getByAltText("floatingCamera.title").getAttribute("src")).toBe(
 		"data:image/jpeg;base64,frame",
 	);

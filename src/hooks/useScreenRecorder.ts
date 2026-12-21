@@ -623,15 +623,15 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 					void window.electronAPI?.setRecordingPrefs?.({ camEnabled: false }).catch((error) => {
 						console.warn("Failed to persist the camera preference:", error);
 					});
-					const isDeviceError =
-						cameraError instanceof DOMException &&
-						[
-							"NotFoundError",
-							"DevicesNotFoundError",
-							"OverconstrainedError",
-							"NotReadableError",
-						].includes(cameraError.name);
-					toast.error(t(isDeviceError ? "recording.cameraNotFound" : "recording.cameraBlocked"));
+					const name = cameraError instanceof DOMException ? cameraError.name : "";
+					if (name === "NotFoundError" || name === "DevicesNotFoundError") {
+						toast.error(t("recording.cameraNotFound"));
+					} else if (name === "NotAllowedError" || name === "SecurityError") {
+						toast.error(t("recording.cameraBlocked"));
+					} else {
+						// A listed device can still fail to start, e.g. macOS denied the helper.
+						toast.error(t("rec.cameraAccessError"));
+					}
 					webcamReady.current = true;
 				}
 			}
@@ -2034,7 +2034,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			}
 
 			if (selectedSource.id.startsWith("area:"))
-				throw new Error("Area recording needs Dawn’s macOS capture helper.");
+				throw new Error("Area recording needs Don Recorder’s macOS capture helper.");
 			// The browser fallback cannot exclude a Linux preview from a monitor stream.
 			if (platform === "linux") {
 				browserPreviewCaptureToken = await window.electronAPI.prepareCameraPreviewCapture?.();

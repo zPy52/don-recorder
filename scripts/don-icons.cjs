@@ -23,12 +23,12 @@ app
 		}
 		const icons = new Map();
 		for (const size of sizes) {
-			const png = await draw("public/dawn.svg", size);
+			const png = await draw("public/don.svg", size);
 			fs.writeFileSync("icons/icons/png/" + size + "x" + size + ".png", png);
 			icons.set(size, png);
 		}
-		fs.writeFileSync("public/openscreen.png", icons.get(512));
-		fs.writeFileSync("src/assets/openscreen-mark.png", icons.get(128));
+		fs.writeFileSync("public/don.png", icons.get(512));
+		fs.writeFileSync("src/assets/don-mark.png", icons.get(128));
 		for (const scale of [1, 2])
 			fs.writeFileSync(
 				"public/trayTemplate" + (scale === 1 ? "" : "@2x") + ".png",
@@ -53,7 +53,7 @@ app
 			Buffer.concat([header, ...small.map((s) => icons.get(s))]),
 		);
 		if (process.platform === "darwin") {
-			const dir = ".vite-cache/Dawn.iconset";
+			const dir = ".vite-cache/Don.iconset";
 			fs.mkdirSync(dir, { recursive: true });
 			for (const s of [16, 32, 128, 256, 512]) {
 				const name = dir + "/icon_" + s + "x" + s;

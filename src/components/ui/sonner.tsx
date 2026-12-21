@@ -14,7 +14,7 @@ const TOKEN_STYLE = {
 	"--normal-bg": "var(--surface-hi)",
 	"--normal-border": "var(--border-hi)",
 	"--normal-text": "var(--fg)",
-	"--border-radius": "12px",
+	"--border-radius": "var(--r-sm)",
 	fontFamily: "var(--font-body)",
 } as CSSProperties;
 
@@ -44,9 +44,9 @@ const Toaster = ({ className, style, ...props }: ToasterProps) => {
 					// `!`: sonner colours the description per its own theme, above any plain class.
 					description: "!text-[var(--muted)]",
 					actionButton:
-						"!h-7 !rounded-[8px] !bg-[var(--accent)] !px-2.5 !text-[13px] !text-[var(--accent-on)]",
+						"!h-7 !rounded-full !bg-[var(--accent)] !px-2.5 !text-[13px] !text-[var(--accent-on)]",
 					cancelButton:
-						"!h-7 !rounded-[8px] !bg-[var(--surface-3)] !px-2.5 !text-[13px] !text-[var(--fg)]",
+						"!h-7 !rounded-full !bg-[var(--surface-3)] !px-2.5 !text-[13px] !text-[var(--fg)]",
 				},
 			}}
 			{...props}

@@ -69,8 +69,8 @@
 		"screens": "Telas ({{count}})",
 		"windows": "Janelas ({{count}})",
 		"emptyTitle": "Nenhuma tela ou janela encontrada",
-		"emptyDescription": "Se você acabou de conceder a permissão de gravação de tela, recarregue este seletor. No macOS, pode ser necessário reabrir o Dawn Recorder.",
-		"loadFailedDescription": "O Dawn Recorder não conseguiu carregar as fontes de captura. Recarregue este seletor e tente novamente.",
+		"emptyDescription": "Se você acabou de conceder a permissão de gravação de tela, recarregue este seletor. No macOS, pode ser necessário reabrir o Don Recorder.",
+		"loadFailedDescription": "O Don Recorder não conseguiu carregar as fontes de captura. Recarregue este seletor e tente novamente.",
 		"defaultSourceName": "Tela"
 	},
 	"recording": {
@@ -84,13 +84,13 @@
 	"languageWithName": "Idioma: {{language}}",
 	"systemLanguagePrompt": {
 		"title": "Usar o idioma do seu sistema?",
-		"description": "Detectamos {{language}} como o idioma do seu sistema. Deseja mudar o Dawn Recorder para {{language}}?",
+		"description": "Detectamos {{language}} como o idioma do seu sistema. Deseja mudar o Don Recorder para {{language}}?",
 		"switch": "Mudar para {{language}}",
 		"keepDefault": "Manter idioma atual"
 	},
 	"softwareEncoderFallback": {
 		"title": "Mudou para codificação por software",
-		"description": "O codificador de GPU padrão não pôde ser iniciado, então o Dawn Recorder passou a usar a codificação H.264 por software. A gravação deve continuar normalmente, mas o uso da CPU pode ser maior.",
+		"description": "O codificador de GPU padrão não pôde ser iniciado, então o Don Recorder passou a usar a codificação H.264 por software. A gravação deve continuar normalmente, mas o uso da CPU pode ser maior.",
 		"dismiss": "Entendi",
 		"dontShowAgain": "Não mostrar novamente"
 	},
@@ -107,7 +107,7 @@
 		"checkingForUpdates": "Verificando…"
 	},
 	"permissions": {
-		"title": "O Dawn Recorder precisa de algumas permissões",
+		"title": "O Don Recorder precisa de algumas permissões",
 		"subtitle": "O macOS pede que você conceda cada uma apenas uma vez. Você pode alterá-las a qualquer momento nos Ajustes do Sistema.",
 		"level": {
 			"required": "Obrigatória",
@@ -144,17 +144,17 @@
 			"continue": "Continuar",
 			"allow": "Permitir",
 			"openSettings": "Abrir Ajustes",
-			"restart": "Reiniciar o Dawn Recorder",
+			"restart": "Reiniciar o Don Recorder",
 			"start": "Começar"
 		},
 		"help": {
-			"screenPrompt": "Em seguida, o macOS pedirá que você ative o Dawn Recorder nos Ajustes do Sistema.",
-			"screenSettings": "Nos Ajustes do Sistema, ative o Dawn Recorder. Se o macOS oferecer encerrar e reabrir o app, aceite: esta janela voltará.",
-			"screenNotListed": "O Dawn Recorder não está na lista? Clique em + e escolha o Dawn Recorder em Aplicativos.",
-			"screenRestart": "Permitido. O Dawn Recorder precisa reiniciar para usá-la.",
-			"screenRecurring": "Na sua primeira gravação, o macOS perguntará se o Dawn Recorder pode acessar sua tela diretamente, sem o seletor do sistema. Clique em Permitir. O macOS pergunta de novo de vez em quando; isso é normal.",
-			"systemAudioPrompt": "O macOS pedirá que você permita ao Dawn Recorder gravar o som do seu Mac.",
-			"systemAudioRequested": "Se você recusou, ative o Dawn Recorder em “Apenas Gravação do Áudio do Sistema” nos Ajustes do Sistema."
+			"screenPrompt": "Em seguida, o macOS pedirá que você ative o Don Recorder nos Ajustes do Sistema.",
+			"screenSettings": "Nos Ajustes do Sistema, ative o Don Recorder. Se o macOS oferecer encerrar e reabrir o app, aceite: esta janela voltará.",
+			"screenNotListed": "O Don Recorder não está na lista? Clique em + e escolha o Don Recorder em Aplicativos.",
+			"screenRestart": "Permitido. O Don Recorder precisa reiniciar para usá-la.",
+			"screenRecurring": "Na sua primeira gravação, o macOS perguntará se o Don Recorder pode acessar sua tela diretamente, sem o seletor do sistema. Clique em Permitir. O macOS pergunta de novo de vez em quando; isso é normal.",
+			"systemAudioPrompt": "O macOS pedirá que você permita ao Don Recorder gravar o som do seu Mac.",
+			"systemAudioRequested": "Se você recusou, ative o Don Recorder em “Apenas Gravação do Áudio do Sistema” nos Ajustes do Sistema."
 		},
 		"footer": {
 			"screenRequired": "A gravação de tela é necessária para gravar.",

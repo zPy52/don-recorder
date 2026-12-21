@@ -112,8 +112,8 @@ const WRITER_NAMES = {
 
 const DECLARED: WritePath[] = [
 	w("src/components/ai-edition/v4/HtmlEffects.tsx", "apply", "save", "gesture"),
-	w("src/lib/ai-edition/store/dawnFiles.ts", "flushProject", "save", "automatic"),
-	w("src/lib/ai-edition/store/dawnFiles.ts", "check", "set", "gesture"),
+	w("src/lib/ai-edition/store/donFiles.ts", "flushProject", "save", "automatic"),
+	w("src/lib/ai-edition/store/donFiles.ts", "check", "set", "gesture"),
 	// Dropping the legacy auto-caption annotations is a button in the captions pane.
 	w(
 		"src/components/ai-edition/CaptionsPane.tsx",

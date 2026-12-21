@@ -79,7 +79,7 @@ export interface CliRecordRequest {
 	cursorMode: CliCursorCaptureMode;
 	/** Auto-stop after this many milliseconds; null = stop via signal/stdin. */
 	durationMs: number | null;
-	/** When set, write a ready-to-export Dawn JSON or legacy .openscreen project here after recording. */
+	/** When set, write a ready-to-export Don Recorder JSON or legacy .openscreen project here after recording. */
 	projectOut: string | null;
 }
 
@@ -140,7 +140,7 @@ export interface CliDoneResult {
 	projectPath?: string;
 	durationMs?: number;
 	/**
-	 * Record: a ready-to-save Dawn or legacy project object built by the runner.
+	 * Record: a ready-to-save Don Recorder or legacy project object built by the runner.
 	 * The main process writes it to the --project path (renderer has no fs).
 	 */
 	projectData?: unknown;

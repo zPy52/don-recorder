@@ -18,8 +18,8 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { _electron as electron } from "playwright";
 
-const userData = await mkdtemp(path.join(tmpdir(), "dawn-workspace-"));
-const dir = path.resolve(process.argv[2] ?? "release/dawn-demo");
+const userData = await mkdtemp(path.join(tmpdir(), "don-workspace-"));
+const dir = path.resolve(process.argv[2] ?? "release/don-demo");
 const demo = JSON.parse(await readFile(path.join(dir, "edit.json"), "utf8"));
 const file = (id) => path.join(userData, "projects", id, "edit.json");
 for (const id of ["second", "first"]) {
@@ -36,7 +36,7 @@ for (const id of ["second", "first"]) {
 }
 const env = { ...process.env, OPENSCREEN_DISABLE_CONTENT_PROTECTION: "1", DO_NOT_TRACK: "1" };
 delete env.ELECTRON_RUN_AS_NODE;
-const packagedApp = process.env.DAWN_TEST_APP;
+const packagedApp = process.env.DON_TEST_APP;
 const entry = packagedApp ? [] : ["."];
 const launch = () =>
 	electron.launch({
@@ -116,6 +116,10 @@ try {
 	editor.on("pageerror", (error) => console.error(error));
 	const library = editor.getByRole("complementary", { name: "Recording library" });
 	await library.waitFor({ timeout: 30000 });
+	const brand = editor.getByRole("button", { name: "Don Recorder", exact: true });
+	await brand.waitFor();
+	assert.equal(await brand.textContent(), "Don Recorder");
+	await brand.locator("img").evaluate((image) => image.decode());
 	await library.getByRole("button", { name: /second take/ }).waitFor();
 	assert(!hud.isClosed());
 	await library.locator("[aria-current=true]").filter({ hasText: "0:04.5" }).waitFor();
@@ -389,7 +393,7 @@ try {
 	);
 	assert.equal(imported.length, 1);
 	const samplePath = await editor.evaluate(
-		(id) => window.electronAPI.dawnEdit(id, "path"),
+		(id) => window.electronAPI.donEdit(id, "path"),
 		imported[0],
 	);
 	assert.equal(await realpath(samplePath), await realpath(file(imported[0])));

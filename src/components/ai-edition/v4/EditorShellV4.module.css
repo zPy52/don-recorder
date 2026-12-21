@@ -1,7 +1,4 @@
-/* OpenScreen Editor v4 shell — Media / Edit / Rec modes.
- * Ported 1:1 from design/OpenScreen Editor v4.dc.html. All colors read the
- * global --* design tokens (src/styles/design-tokens.css); dark is the hero
- * look, light is a full token swap handled by the token layer. */
+/* Don Recorder editor. The shared palette lives in src/styles/design-tokens.css. */
 
 .app {
 	display: grid;
@@ -108,8 +105,8 @@
 }
 .brand .name {
 	font-size: 15px;
-	font-weight: 600;
-	letter-spacing: -0.015em;
+	font-weight: 500;
+	letter-spacing: -0.025em;
 	color: var(--fg-emphasis);
 }
 /* The brand doubles as the app-menu trigger, so it has to read as a button on hover without
@@ -122,7 +119,7 @@
 	cursor: pointer;
 	padding: 4px 7px;
 	margin: 0 -7px;
-	border-radius: 9px;
+	border-radius: var(--r-pill);
 	transition: background var(--motion-fast) var(--ease);
 }
 .brandBtn:hover,
@@ -210,6 +207,7 @@
 	color: var(--muted);
 	font-variant-numeric: tabular-nums;
 	font-size: 11.5px;
+	font-family: var(--font-mono);
 }
 /* The language row's chevron turns to show its list is open. */
 .appMenuChevron {
@@ -242,7 +240,7 @@
 	height: var(--topbar-icon);
 	display: grid;
 	place-items: center;
-	border-radius: 9px;
+	border-radius: var(--r-pill);
 	color: var(--muted);
 	background: transparent;
 	border: 0;
@@ -269,12 +267,12 @@
 	gap: 7px;
 	height: 30px;
 	padding: 0 8px 0 10px;
-	border-radius: 9px;
+	border-radius: var(--r-pill);
 	background: transparent;
 	border: 1px solid transparent;
 	color: var(--fg-2);
 	font-size: 13px;
-	font-weight: 500;
+	font-weight: 400;
 	cursor: pointer;
 	flex-shrink: 0;
 	transition: background var(--motion-fast) var(--ease), border-color var(--motion-fast) var(--ease);
@@ -317,7 +315,7 @@
 	width: 100%;
 	box-sizing: border-box;
 	padding: 0 10px;
-	border-radius: 9px;
+	border-radius: var(--r-sm);
 	border: 1px solid var(--accent);
 	background: var(--surface);
 	color: var(--fg);
@@ -335,8 +333,8 @@
 	height: 7px;
 	border-radius: 50%;
 	flex-shrink: 0;
-	background: var(--accent);
-	box-shadow: 0 0 0 3px var(--accent-soft);
+	background: var(--success);
+	box-shadow: 0 0 0 3px var(--success-soft);
 }
 .saveDot[data-dirty="true"] {
 	background: var(--warn);
@@ -359,9 +357,9 @@
 	align-items: center;
 	gap: 2px;
 	padding: 3px;
-	background: var(--surface-1);
-	border: 1px solid var(--border);
-	border-radius: 12px;
+	background: var(--bg);
+	border: 1px solid var(--action-border);
+	border-radius: var(--r-pill);
 	flex-shrink: 0;
 	min-width: fit-content;
 }
@@ -369,17 +367,14 @@
 	padding: 5px 16px;
 	white-space: nowrap;
 	border: 0;
-	border-radius: 9px;
+	border-radius: var(--r-pill);
 	background: transparent;
-	color: var(--muted);
+	color: var(--fg-2);
 	font-size: 13px;
-	font-weight: 500;
+	font-weight: 400;
 	cursor: pointer;
 	transition: background var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease);
-	/* Label and a hidden BOLD copy of it share one cell. Selecting a tab switches
-	   the label to 600, which is wider than the 500 it was — enough to resize the
-	   widest column and shift the whole control. Reserving the bold width up front
-	   makes each button the same size selected, hovered or idle. */
+	/* Reserve the widest label so selection never shifts the tabs. */
 	display: grid;
 	grid-template-areas: "label";
 	/* minmax(0,…) so the cell can be narrower than the text: without it the inner
@@ -408,11 +403,14 @@
 	text-overflow: ellipsis;
 	white-space: nowrap;
 }
+.modeSwitch button:hover:not([aria-selected="true"]) {
+	background: var(--surface-2);
+	color: var(--fg);
+}
 .modeSwitch button[aria-selected="true"] {
-	background: var(--surface-3);
-	color: var(--fg-emphasis);
-	font-weight: 600;
-	box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+	background: var(--fg);
+	color: var(--bg);
+	font-weight: 500;
 }
 .exportBtn {
 	display: inline-flex;
@@ -420,23 +418,25 @@
 	gap: 7px;
 	height: var(--topbar-icon);
 	padding: 0 14px;
-	border-radius: 10px;
+	border-radius: var(--r-pill);
 	background: var(--accent);
 	color: var(--accent-on);
 	border: 1px solid var(--accent);
 	font-size: 13px;
-	font-weight: 600;
+	font-weight: 500;
 	cursor: pointer;
 	flex-shrink: 0;
-	box-shadow: 0 4px 14px -4px var(--brand-glow);
 	transition: background var(--motion-fast) var(--ease);
 }
 .exportBtn:hover {
 	background: var(--brand-lo);
 }
 .exportBtn:disabled {
-	opacity: 0.5;
+	opacity: 0.7;
 	cursor: not-allowed;
+	color: var(--muted);
+	background: var(--surface-1);
+	border-color: var(--border-hi);
 }
 /* Present only while an update waits, so it is quieter than Export: a tint, not a fill. */
 .updateBtn {
@@ -445,7 +445,7 @@
 	gap: 6px;
 	height: var(--topbar-icon);
 	padding: 0 12px;
-	border-radius: 10px;
+	border-radius: var(--r-pill);
 	background: var(--update-soft);
 	color: var(--update);
 	border: 1px solid transparent;
@@ -595,7 +595,7 @@
 	   its rows are laid out for. One value for the panel and for the room the preview leaves it. */
 	container-type: inline-size;
 	--inspector-w: clamp(300px, 22cqw, 380px);
-	background: radial-gradient(ellipse 68% 54% at 52% 32%, var(--surface-1) 0%, var(--bg) 66%);
+	background: var(--bg);
 }
 
 /* ─── FLOATING INSPECTOR + FACET RAIL ──────────────────────────────── */
@@ -621,11 +621,9 @@
 	flex-direction: column;
 	background: var(--surface-1);
 	border: 1px solid var(--border);
-	border-radius: 16px;
+	border-radius: var(--r-sm);
 	box-shadow: var(--elev-pop);
 	overflow: hidden;
-	backdrop-filter: blur(18px);
-	-webkit-backdrop-filter: blur(18px);
 }
 .inspector :global(.pane) {
 	display: flex;
@@ -633,6 +631,9 @@
 	min-height: 0;
 }
 .facetRail {
+	max-height: 100%;
+	overflow-y: auto;
+	scrollbar-width: none;
 	pointer-events: auto;
 	display: flex;
 	flex-direction: column;
@@ -641,17 +642,16 @@
 	padding: 6px;
 	background: var(--surface-1);
 	border: 1px solid var(--border);
-	border-radius: 14px;
+	border-radius: var(--r-sm);
 	box-shadow: var(--elev-pop);
-	backdrop-filter: blur(18px);
-	-webkit-backdrop-filter: blur(18px);
 }
 .facetRail button {
+	flex-shrink: 0;
 	width: 38px;
 	height: 38px;
 	display: grid;
 	place-items: center;
-	border-radius: 10px;
+	border-radius: var(--r-pill);
 	color: var(--muted);
 	background: transparent;
 	border: 0;
@@ -663,8 +663,8 @@
 	color: var(--fg);
 }
 .facetRail button[aria-pressed="true"] {
-	color: var(--accent);
-	background: var(--accent-soft);
+	color: var(--bg);
+	background: var(--fg);
 }
 
 /* ─── TIMELINE FOOTER ──────────────────────────────────────────────── */
@@ -707,7 +707,7 @@
 	min-width: 0;
 	padding: 10px 14px;
 	border: 1px solid var(--border);
-	border-radius: 10px;
+	border-radius: var(--r-sm);
 	background: var(--surface-1);
 	outline: none;
 	font-size: 13px;
@@ -741,8 +741,8 @@
 	display: flex;
 	flex-direction: column;
 	padding: 0;
-	border: 1.5px solid var(--border);
-	border-radius: 12px;
+	border: 1px solid var(--border);
+	border-radius: var(--r-sm);
 	background: var(--surface);
 	overflow: hidden;
 	cursor: grab;
@@ -777,7 +777,7 @@
 }
 .mediaCardName {
 	font-size: 12.5px;
-	font-weight: 600;
+	font-weight: 500;
 	color: var(--fg);
 	white-space: nowrap;
 	overflow: hidden;
@@ -792,11 +792,13 @@
 	font-size: 11.5px;
 	font-variant-numeric: tabular-nums;
 	color: var(--muted);
+	font-family: var(--font-mono);
 }
 .mediaCardStats .size {
 	font-size: 11.5px;
 	font-variant-numeric: tabular-nums;
 	color: var(--muted);
+	font-family: var(--font-mono);
 }
 .mediaHint {
 	display: flex;
@@ -815,11 +817,11 @@
 	margin-top: 8px;
 	padding: 13px;
 	border: 1px dashed var(--border-hi);
-	border-radius: 12px;
+	border-radius: var(--r-sm);
 	background: transparent;
 	color: var(--muted);
 	font-size: 13px;
-	font-weight: 600;
+	font-weight: 400;
 	cursor: pointer;
 	transition: border-color var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease), background var(--motion-fast) var(--ease);
 }
@@ -837,7 +839,7 @@
 	padding: 20px 22px;
 	background: var(--surface-1);
 	border: 1px solid var(--border);
-	border-radius: 16px;
+	border-radius: var(--r-sm);
 	overflow-y: auto;
 	scrollbar-width: thin;
 	scrollbar-color: var(--border-hi) transparent;
@@ -879,10 +881,9 @@
 	max-width: 720px;
 	aspect-ratio: 16 / 9;
 	margin: 0;
-	background: linear-gradient(135deg, #1a1c22, #0e0f14);
-	border-radius: 16px;
-	box-shadow: 0 40px 90px -30px rgba(0, 0, 0, 0.75), 0 12px 28px -12px rgba(0, 0, 0, 0.5),
-		inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+	background: #141414;
+	border-radius: var(--r-sm);
+	box-shadow: inset 0 0 0 1px var(--action-border);
 	overflow: hidden;
 	display: grid;
 	place-items: center;
@@ -921,8 +922,9 @@
 	-webkit-backdrop-filter: blur(12px);
 	border: 1px solid rgba(255, 255, 255, 0.14);
 	color: #fff;
-	font-size: 12px;
-	font-weight: 500;
+	font: var(--caption-font);
+	letter-spacing: var(--caption-tracking);
+	text-transform: uppercase;
 }
 .recDot {
 	width: 7px;
@@ -957,7 +959,7 @@
 	flex-direction: column;
 	background: var(--surface-1);
 	border: 1px solid var(--border);
-	border-radius: 16px;
+	border-radius: var(--r-sm);
 	overflow-y: auto;
 	scrollbar-width: thin;
 	scrollbar-color: var(--border-hi) transparent;
@@ -1014,12 +1016,12 @@
 	gap: 6px;
 	height: 32px;
 	padding: 0 12px;
-	border-radius: 9px;
-	border: 1px solid var(--border);
-	background: var(--surface-hi);
+	border-radius: var(--r-pill);
+	border: 1px solid var(--action-border);
+	background: transparent;
 	color: var(--fg);
 	font-size: 12.5px;
-	font-weight: 500;
+	font-weight: 400;
 	cursor: pointer;
 	max-width: 220px;
 }
@@ -1042,7 +1044,7 @@
 	overflow: hidden;
 	text-overflow: ellipsis;
 	padding: 0 8px;
-	border-radius: 9px;
+	border-radius: var(--r-sm);
 	border: 1px solid var(--border);
 	background: var(--surface-hi);
 	color: var(--fg);
@@ -1063,12 +1065,12 @@
 	flex-shrink: 0;
 	height: 32px;
 	padding: 0 12px;
-	border-radius: 9px;
-	border: 1px solid var(--border);
-	background: var(--surface-hi);
+	border-radius: var(--r-pill);
+	border: 1px solid var(--action-border);
+	background: transparent;
 	color: var(--muted);
 	font-size: 12px;
-	font-weight: 600;
+	font-weight: 500;
 	cursor: pointer;
 	transition: background var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease),
 		border-color var(--motion-fast) var(--ease);
@@ -1077,9 +1079,9 @@
 	border-color: var(--border-hi);
 }
 .recToggleBtn.on {
-	background: var(--accent-soft);
-	border-color: var(--accent-border);
-	color: var(--accent);
+	background: var(--fg);
+	border-color: var(--fg);
+	color: var(--bg);
 }
 .recActions {
 	flex-shrink: 0;
@@ -1098,12 +1100,12 @@
 .recCancelBtn {
 	height: 44px;
 	padding: 0 18px;
-	border-radius: 12px;
-	border: 1px solid var(--border);
+	border-radius: var(--r-pill);
+	border: 1px solid var(--action-border);
 	background: transparent;
 	color: var(--fg-2);
 	font-size: 13.5px;
-	font-weight: 500;
+	font-weight: 400;
 	cursor: pointer;
 }
 .recCancelBtn:hover {
@@ -1115,7 +1117,7 @@
 	min-width: 210px;
 	background: var(--surface-1);
 	border: 1px solid var(--border);
-	border-radius: 12px;
+	border-radius: var(--r-sm);
 	box-shadow: var(--elev-pop);
 	padding: 6px;
 	z-index: 30;
@@ -1148,6 +1150,7 @@
 	font-size: 11px;
 	font-weight: 600;
 	line-height: 1.4;
+	font-family: var(--font-mono);
 }
 
 .recMenuRow:hover:not(:disabled) {
@@ -1183,8 +1186,8 @@
 	flex-direction: column;
 	background: var(--surface-1);
 	border: 1px solid var(--border-hi);
-	border-radius: 20px;
-	box-shadow: 0 40px 90px -20px rgba(0, 0, 0, 0.7), 0 8px 24px rgba(0, 0, 0, 0.5);
+	border-radius: var(--r-sm);
+	box-shadow: var(--elev-pop);
 	overflow: hidden;
 }
 .sourceModalTabs {
@@ -1198,7 +1201,7 @@
 .sourceModalTab {
 	flex: 1;
 	height: 40px;
-	border-radius: 11px;
+	border-radius: var(--r-pill);
 	background: transparent;
 	border: 1px solid transparent;
 	color: var(--muted);
@@ -1239,7 +1242,7 @@
 	text-align: left;
 	background: var(--surface);
 	border: 1.5px solid var(--border);
-	border-radius: 14px;
+	border-radius: var(--r-sm);
 	overflow: hidden;
 	cursor: pointer;
 	padding: 0;
@@ -1290,7 +1293,7 @@
 .sourceModalCancelBtn {
 	height: 36px;
 	padding: 0 16px;
-	border-radius: 9px;
+	border-radius: var(--r-pill);
 	background: transparent;
 	border: 1px solid var(--border-hi);
 	color: var(--fg-2);
@@ -1308,14 +1311,13 @@
 	gap: 10px;
 	height: 52px;
 	padding: 0 26px;
-	border-radius: 16px;
+	border-radius: var(--r-pill);
 	border: 1px solid var(--accent);
 	color: var(--accent-on);
 	background: var(--accent);
 	font-size: 14px;
-	font-weight: 600;
+	font-weight: 500;
 	cursor: pointer;
-	box-shadow: 0 4px 16px -4px var(--accent-soft);
 	transition: background var(--motion-fast) var(--ease);
 }
 .bigRecBtn:hover {
@@ -1330,7 +1332,7 @@
 	width: 10px;
 	height: 10px;
 	border-radius: 50%;
-	background: #fff;
+	background: currentColor;
 }
 
 /* ─── V4Timeline — from-design timeline (footer of the v4 .dc.html) ─── */
@@ -1387,7 +1389,7 @@
 	border: 0;
 	background: transparent;
 	color: var(--muted);
-	border-radius: 9px;
+	border-radius: var(--r-pill);
 	cursor: pointer;
 	transition: background var(--motion-fast) var(--ease), color var(--motion-fast) var(--ease);
 }
@@ -1425,8 +1427,9 @@
 }
 .tlKbd {
 	font-size: 12px;
-	font-weight: 600;
+	font-weight: 400;
 	color: var(--fg-2);
+	font-family: var(--font-mono);
 }
 /* Ruler + tracks live in one relative wrapper (between the toolbar and the zoom
    bar) so a single playhead overlay can span both. */
@@ -1526,9 +1529,8 @@
 	width: 2px;
 	background: var(--playhead);
 	border-radius: 1px;
-	/* Wide, soft halo: the line is only 2px, and this is what keeps it findable
-	   as it crosses dark lanes and pale clip cards alike. */
-	box-shadow: 0 0 18px var(--playhead-glow);
+	/* Keep the line distinct where it crosses a similarly colored effect. */
+	box-shadow: 0 0 0 1px var(--playhead-shadow), 0 0 8px var(--playhead-glow);
 	pointer-events: none;
 }
 /* Map-pin head: a rounded rectangle that tapers to a point at the bottom, the
@@ -1585,12 +1587,20 @@
 	color: var(--meta);
 	white-space: nowrap;
 	pointer-events: none;
+	font-family: var(--font-mono);
+}
+/* Let the end labels extend inward without moving the ticks or the scrub targets. */
+.tlTick:first-child .tlTickLabel {
+	transform: translateX(-10px);
+}
+.tlTick:last-child .tlTickLabel {
+	transform: translateX(calc(-100% + 10px));
 }
 .tlLane {
 	position: relative;
 	height: 24px;
 	margin-bottom: 5px;
-	border-radius: 8px;
+	border-radius: var(--r-xs);
 	background: var(--surface-1);
 }
 .laneEmpty {
@@ -1603,7 +1613,7 @@
 	align-items: center;
 	justify-content: center;
 	font-size: 12px;
-	font-weight: 500;
+	font-weight: 400;
 	/* Deliberately quieter than lane content: it's a standing hint on every empty
 	   lane, so at --muted five of them shout over the clips. */
 	color: var(--meta);
@@ -1623,19 +1633,14 @@
 	align-items: center;
 	gap: 5px;
 	padding: 0 8px 0 7px;
-	/* "Candy": a saturated gradient in the lane's colour (--_c, set per lane below)
-	   and a glow under it, the same recipe as the clip card. No border and no gloss line:
-	   on the light theme either one reads as an outline. Dark ink on every colour: the
-	   light ones (mint, yellow, orange, pink) cannot carry white. */
+	/* Retain a unique fill for each effect so adjacent lanes remain identifiable. */
 	--_c: var(--accent);
-	border-radius: 8px;
-	/* Transparent, gradient painted under it (border-box): kept at 1px so sizes don't move. */
+	border-radius: var(--r-xs);
 	border: 1px solid transparent;
-	background: linear-gradient(180deg, color-mix(in oklab, var(--_c) 72%, white), var(--_c)) border-box;
-	box-shadow: 0 2px 6px color-mix(in oklab, var(--_c) var(--candy-glow), transparent);
+	background: var(--_c);
 	color: #0b1220;
 	font-size: 12px;
-	font-weight: 600;
+	font-weight: 500;
 	white-space: nowrap;
 	overflow: hidden;
 	box-sizing: border-box;
@@ -1688,13 +1693,13 @@
 	--_c: var(--zoom);
 }
 .laneCameraFullscreen {
-	--_c: #a855f7;
+	--_c: #c4b5fd;
 }
 .laneHtmlEffect {
-	--_c: #f48954;
+	--_c: #ffc285;
 }
 .laneShaderEffect {
-	--_c: #14b8a6;
+	--_c: #7bc5bc;
 }
 /* A zoom's camera moves (#1028): a trail on each side of the pill, fading away from it, BELOW
    it (a chained neighbour's pill stays on top). Thinner than the pill so it reads as part of
@@ -1772,7 +1777,7 @@
 }
 .laneAudio {
 	/* Pink, not teal: teal sat next to the mint zoom pills and read as the same. */
-	--_c: #f472b6;
+	--_c: #e6a8cc;
 	height: 30px;
 	top: 1px;
 	cursor: pointer;
@@ -1882,13 +1887,9 @@
 	/* px, like .lanePill's: the gutter is subtracted from the clip's width, so a
 	   clip narrower than 6px would otherwise compute to nothing. */
 	min-width: 1px;
-	/* The brand's green (--clip): the recording is the main object, and the zoom pills
-	   are blue so they never read as it. A solid "candy" card, same recipe as .lanePill,
-	   with the pills' dark ink on it (.tlClipDuration, the waveform), in both themes. */
-	border-radius: 12px;
-	border: 1px solid transparent;
-	background: linear-gradient(180deg, color-mix(in oklab, var(--clip) 78%, white), var(--clip)) border-box;
-	box-shadow: 0 3px 10px color-mix(in oklab, var(--clip) var(--candy-glow), transparent);
+	border-radius: var(--r-sm);
+	border: 1px solid var(--clip-line);
+	background: var(--clip);
 	overflow: hidden;
 	cursor: grab;
 	box-sizing: border-box;
@@ -1897,12 +1898,13 @@
 	user-select: none;
 	transition: box-shadow var(--motion-fast) var(--ease), opacity var(--motion-fast) var(--ease),
 		transform 150ms var(--ease);
+	color: var(--clip-ink);
 }
 /* A halo ring set off by a gap in the panel colour: a border alone does not show on a
    card that is already solid colour. */
 .tlClipSel {
 	box-shadow: 0 0 0 2px var(--bg),
-		0 0 0 4px var(--clip);
+		0 0 0 4px var(--clip-selected);
 }
 /* A generated clip: the media behind an inserted word, which nobody shot. Amber on the box
    itself rather than a badge inside it, so it stays legible at the zoom levels where a clip
@@ -1944,8 +1946,8 @@
 	right: calc(100% + 6px);
 }
 .tlClipGenerated {
-	background: linear-gradient(180deg, color-mix(in oklab, var(--warn) 78%, white), var(--warn)) border-box;
-	box-shadow: 0 3px 10px color-mix(in oklab, var(--warn) var(--candy-glow), transparent);
+	--clip-ink: #0b1220;
+	background: var(--warn);
 }
 /* The clip being carried during a reorder drag — follows the pointer 1:1
    (no transition lag) while its siblings slide out of the way with the
@@ -1979,14 +1981,14 @@
 	stroke-linejoin: round;
 	vector-effect: non-scaling-stroke;
 }
-/* Inside an audio pill or on the clip card it is dark ink, like the label on the candy. */
+/* Follow the clip label contrast, including generated clips and audio pills. */
 .lanePill .tlWaveArea,
 .tlClip .tlWaveArea {
-	fill: rgb(11 18 32 / 0.16);
+	fill: color-mix(in srgb, currentColor 24%, transparent);
 }
 .lanePill .tlWaveLine,
 .tlClip .tlWaveLine {
-	stroke: rgb(11 18 32 / 0.5);
+	stroke: color-mix(in srgb, currentColor 74%, transparent);
 }
 .tlClipLabel {
 	position: absolute;
@@ -2017,15 +2019,14 @@
 		border-color var(--motion-fast) var(--ease);
 }
 .tlClipEdit:hover {
-	/* The clip is accent-filled: an accent-tinted hover vanishes into it. */
 	border-color: #fff;
 	background: #fff;
-	color: var(--accent);
+	color: #0a0a0a;
 }
 .tlClipDuration {
 	font: 500 12px/1.2 var(--font-body);
 	font-variant-numeric: tabular-nums;
-	color: #0b1220;
+	color: var(--clip-ink);
 	white-space: nowrap;
 	flex-shrink: 0;
 }
@@ -2085,9 +2086,8 @@
 	top: 0;
 	bottom: 0;
 	border-radius: 999px;
-	border: 1px solid transparent;
-	background: linear-gradient(180deg, color-mix(in oklab, var(--playhead) 72%, white), var(--playhead)) border-box;
-	box-shadow: 0 2px 6px color-mix(in oklab, var(--playhead) var(--candy-glow), transparent);
+	border: 1px solid var(--action-border);
+	background: var(--border-hi);
 	box-sizing: border-box;
 	cursor: grab;
 }
@@ -2097,7 +2097,8 @@
 /* Nothing zoomed: the same thumb, just toned down, so a full-width bar that does
    nothing yet is not the loudest thing on screen. */
 .tlNavWindow[data-full] {
-	filter: saturate(0.45);
+	background: var(--surface-3);
+	border-color: var(--border-hi);
 }
 /* Grips INSIDE the thumb's ends, a short notch each: they say "pull me" without the
    thumb growing handles that stick out of the bar. 10px each, so the
@@ -2190,7 +2191,7 @@
 	align-items: center;
 	gap: 14px;
 	padding: 12px 16px;
-	border-radius: 14px;
+	border-radius: var(--r-sm);
 	border: 1px solid var(--border);
 	background: var(--surface-1);
 	box-shadow: 0 18px 40px rgb(0 0 0 / 38%);
@@ -2217,7 +2218,7 @@
 	justify-content: center;
 	gap: 7px;
 	padding: 9px 14px;
-	border-radius: 10px;
+	border-radius: var(--r-pill);
 	border: 1px solid var(--border);
 	background: var(--bg-2, var(--surface-2));
 	color: var(--fg-1, var(--fg));

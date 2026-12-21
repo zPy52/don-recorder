@@ -4,11 +4,11 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DocumentService } from "./document-service";
 
-describe("Dawn project folders", () => {
+describe("Don Recorder project folders", () => {
 	let root: string;
 	let service: DocumentService;
 	beforeEach(async () => {
-		root = await fs.mkdtemp(path.join(os.tmpdir(), "dawn-projects-"));
+		root = await fs.mkdtemp(path.join(os.tmpdir(), "don-projects-"));
 		service = new DocumentService(root, path.join(root, "links"), undefined, undefined, true);
 	});
 	afterEach(async () => {

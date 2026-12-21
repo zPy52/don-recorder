@@ -1,17 +1,17 @@
 .picker { position:fixed; inset:0; cursor:crosshair; user-select:none; background:#00000002; color:white; }
 .box { position:absolute; border:1px solid white; box-shadow:0 0 0 200vmax #07091288; cursor:move; }
 .box i { position:absolute; transform:translate(-50%,-50%); width:10px; height:10px; background:white; border-radius:3px; box-shadow:0 1px 5px #0009; }
-.picker footer { position:absolute; display:flex; align-items:center; gap:5px; background:#18191df7; border:1px solid #ffffff24; box-shadow:0 6px 24px #0005; border-radius:14px; cursor:default; padding:7px; left:50%; transform:translateX(-50%); font-size:13px; white-space:nowrap; }
-.picker .dimensions { font-variant-numeric:tabular-nums; color:#f3f3f4; background:#ffffff0d; }
+.picker footer { position:absolute; display:flex; align-items:center; gap:5px; background:var(--recorder-bg); border:1px solid var(--recorder-line); box-shadow:0 6px 24px #0005; border-radius:var(--r-sm); cursor:default; padding:7px; left:50%; transform:translateX(-50%); font-size:13px; white-space:nowrap; }
+.picker .dimensions { font-family:var(--font-mono); font-variant-numeric:tabular-nums; color:#f3f3f4; background:#ffffff0d; }
 .dimensions::after { content: "⌄"; margin-left:6px; color:#bbb; }
 .box[data-full="true"] { cursor:crosshair; }
 .picker form, .picker label { display:flex; align-items:center; gap:6px; }
 .picker form { flex-wrap:wrap; justify-content:center; padding-left:5px; }
 .picker label { color:#ccc; }
-.picker input { width:64px; color:white; background:#ffffff0f; border-radius:6px; border:1px solid #ffffff20; padding:5px 4px; font-variant-numeric:tabular-nums; }
-.picker input:focus { outline:1px solid #ff9862; }
+.picker input { width:64px; color:white; background:#ffffff0f; border-radius:6px; border:1px solid #ffffff20; padding:5px 4px; font-family:var(--font-mono); font-variant-numeric:tabular-nums; }
+.picker input:focus { outline:1px solid var(--recorder-ink); }
 .picker [role="alert"] { color:#ffb27b; font-size:12px; }
 .picker footer:has(form) { top:50% !important; transform:translate(-50%, -50%); width:max-content; max-width:95vw; }
-.picker button { padding:7px 12px; border-radius:8px; cursor:pointer; }
+.picker button { padding:7px 12px; border-radius:var(--r-pill); cursor:pointer; }
 .picker button:hover { background:#ffffff22; }
-.picker button:last-child { background:#ff9862; color:#211008; font-weight:600; }
+.picker button:last-child { background:var(--recorder-ink); color:var(--recorder-bg); font-weight:500; }

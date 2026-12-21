@@ -464,7 +464,7 @@ export function runCli(command: CliCommand): void {
 							if (mcp.isBusy()) return false;
 							safeWrite(
 								process.stderr,
-								"Dawn Recorder is updating. Restart the MCP server after the app returns.\n",
+								"Don Recorder is updating. Restart the MCP server after the app returns.\n",
 							);
 							closeMcp();
 							return true;

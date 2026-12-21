@@ -69,8 +69,8 @@
 		"screens": "画面 ({{count}})",
 		"windows": "ウィンドウ ({{count}})",
 		"emptyTitle": "画面またはウィンドウが見つかりません",
-		"emptyDescription": "画面収録の権限を許可したばかりの場合は、このピッカーを再読み込みしてください。macOSではOpenScreenの再起動が必要な場合があります。",
-		"loadFailedDescription": "OpenScreenはキャプチャソースを読み込めませんでした。このピッカーを再読み込みしてもう一度お試しください。",
+		"emptyDescription": "画面収録の権限を許可したばかりの場合は、このピッカーを再読み込みしてください。macOSではDon Recorderの再起動が必要な場合があります。",
+		"loadFailedDescription": "Don Recorderはキャプチャソースを読み込めませんでした。このピッカーを再読み込みしてもう一度お試しください。",
 		"defaultSourceName": "画面"
 	},
 	"recording": {
@@ -84,13 +84,13 @@
 	"languageWithName": "言語：{{language}}",
 	"systemLanguagePrompt": {
 		"title": "システム言語を使用しますか？",
-		"description": "システム言語として{{language}}が検出されました。OpenScreenを{{language}}に切り替えますか？",
+		"description": "システム言語として{{language}}が検出されました。Don Recorderを{{language}}に切り替えますか？",
 		"switch": "{{language}}に切り替え",
 		"keepDefault": "現在の言語を保持"
 	},
 	"softwareEncoderFallback": {
 		"title": "ソフトウェアエンコードに切り替えました",
-		"description": "既定のGPUエンコーダーを開始できなかったため、OpenScreenはソフトウェアH.264エンコードに切り替えました。録画はそのまま続行されますが、CPU使用率が高くなる場合があります。",
+		"description": "既定のGPUエンコーダーを開始できなかったため、Don RecorderはソフトウェアH.264エンコードに切り替えました。録画はそのまま続行されますが、CPU使用率が高くなる場合があります。",
 		"dismiss": "OK",
 		"dontShowAgain": "今後表示しない"
 	},
@@ -107,7 +107,7 @@
 		"checkingForUpdates": "確認中…"
 	},
 	"permissions": {
-		"title": "Dawn Recorder にはいくつかの許可が必要です",
+		"title": "Don Recorder にはいくつかの許可が必要です",
 		"subtitle": "macOS ではそれぞれ一度だけ許可します。システム設定でいつでも変更できます。",
 		"level": {
 			"required": "必須",
@@ -144,17 +144,17 @@
 			"continue": "続ける",
 			"allow": "許可",
 			"openSettings": "設定を開く",
-			"restart": "Dawn Recorder を再起動",
+			"restart": "Don Recorder を再起動",
 			"start": "はじめる"
 		},
 		"help": {
-			"screenPrompt": "このあと macOS から、システム設定で Dawn Recorder をオンにするよう求められます。",
-			"screenSettings": "システム設定で Dawn Recorder をオンにしてください。macOS が終了して再度開くよう提案した場合は、そのまま進めてください。このウインドウが再び表示されます。",
-			"screenNotListed": "リストに Dawn Recorder がない場合は、＋をクリックして「アプリケーション」から Dawn Recorder を選んでください。",
-			"screenRestart": "許可済みです。使用するには Dawn Recorder の再起動が必要です。",
-			"screenRecurring": "最初の録画時に、macOS から Dawn Recorder がシステムのピッカーを使わずに画面へ直接アクセスしてよいか確認されます。「許可」をクリックしてください。macOS はときどき再確認します。これは正常な動作です。",
-			"systemAudioPrompt": "macOS から、Dawn Recorder に Mac のサウンドの録音を許可するか確認されます。",
-			"systemAudioRequested": "拒否した場合は、システム設定の「システムオーディオ録音のみ」で Dawn Recorder をオンにしてください。"
+			"screenPrompt": "このあと macOS から、システム設定で Don Recorder をオンにするよう求められます。",
+			"screenSettings": "システム設定で Don Recorder をオンにしてください。macOS が終了して再度開くよう提案した場合は、そのまま進めてください。このウインドウが再び表示されます。",
+			"screenNotListed": "リストに Don Recorder がない場合は、＋をクリックして「アプリケーション」から Don Recorder を選んでください。",
+			"screenRestart": "許可済みです。使用するには Don Recorder の再起動が必要です。",
+			"screenRecurring": "最初の録画時に、macOS から Don Recorder がシステムのピッカーを使わずに画面へ直接アクセスしてよいか確認されます。「許可」をクリックしてください。macOS はときどき再確認します。これは正常な動作です。",
+			"systemAudioPrompt": "macOS から、Don Recorder に Mac のサウンドの録音を許可するか確認されます。",
+			"systemAudioRequested": "拒否した場合は、システム設定の「システムオーディオ録音のみ」で Don Recorder をオンにしてください。"
 		},
 		"footer": {
 			"screenRequired": "録画には画面収録が必要です。",

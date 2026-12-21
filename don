@@ -4,7 +4,7 @@
 set -eu
 unset ELECTRON_RUN_AS_NODE
 if [ "$#" -eq 0 ]; then set -- help; fi
-if [ -n "${DAWN_EXECUTABLE:-}" ]; then exec "$DAWN_EXECUTABLE" "$@"; fi
+if [ -n "${DON_EXECUTABLE:-}" ]; then exec "$DON_EXECUTABLE" "$@"; fi
 root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 version=$(node -p 'require(process.argv[1]).version' "$root/package.json")
 arch=$(uname -m)
@@ -13,11 +13,11 @@ case "$arch" in
   aarch64) arch=arm64 ;;
 esac
 for target in "mac-$arch" mac mac-universal; do
-  binary="$root/release/$version/$target/Dawn Recorder.app/Contents/MacOS/Dawn Recorder"
+  binary="$root/release/$version/$target/Don Recorder.app/Contents/MacOS/Don Recorder"
   if [ -x "$binary" ]; then exec "$binary" "$@"; fi
 done
 if [ -f "$root/dist-electron/main.js" ] && [ -x "$root/node_modules/.bin/electron" ]; then
   exec "$root/node_modules/.bin/electron" "$root" "$@"
 fi
-echo 'Build Dawn Recorder first, or set DAWN_EXECUTABLE to its executable path.' >&2
+echo 'Build Don Recorder first, or set DON_EXECUTABLE to its executable path.' >&2
 exit 1

@@ -163,15 +163,15 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	getSources: async (opts: Electron.SourcesOptions) => {
 		return await ipcRenderer.invoke("get-sources", opts);
 	},
-	dawnEdit: (id: string, action: string, version?: string) =>
-		ipcRenderer.invoke("dawn:edit", id, action, version),
-	openArea: () => ipcRenderer.invoke("dawn:open-area"),
-	finishArea: (area?: Electron.Rectangle) => ipcRenderer.send("dawn:finish-area", area),
+	donEdit: (id: string, action: string, version?: string) =>
+		ipcRenderer.invoke("don:edit", id, action, version),
+	openArea: () => ipcRenderer.invoke("don:open-area"),
+	finishArea: (area?: Electron.Rectangle) => ipcRenderer.send("don:finish-area", area),
 	onRecordingReady: (callback: () => void) => {
 		const listener = () => callback();
-		ipcRenderer.on("dawn:recording-ready", listener);
+		ipcRenderer.on("don:recording-ready", listener);
 		return () => {
-			ipcRenderer.removeListener("dawn:recording-ready", listener);
+			ipcRenderer.removeListener("don:recording-ready", listener);
 		};
 	},
 	switchToEditor: (recordingReady = false) => {
@@ -473,7 +473,7 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	saveProjectFile: (projectData: unknown, suggestedName?: string, existingProjectPath?: string) => {
 		return ipcRenderer.invoke("save-project-file", projectData, suggestedName, existingProjectPath);
 	},
-	loadDawnExample: () => ipcRenderer.invoke("dawn:open-example"),
+	loadDonExample: () => ipcRenderer.invoke("don:open-example"),
 	loadProjectFile: (projectFolder?: string) => {
 		return ipcRenderer.invoke("load-project-file", projectFolder);
 	},

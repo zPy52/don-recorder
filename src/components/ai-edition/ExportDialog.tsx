@@ -342,7 +342,7 @@ export function ExportDialog({
 			return;
 		}
 
-		const safeName = (document.project.title || "Dawn Recorder")
+		const safeName = (document.project.title || "Don Recorder")
 			.replace(/[^a-z0-9-_]+/gi, "_")
 			.replace(/^_+|_+$/g, "")
 			.slice(0, 60);
@@ -531,7 +531,7 @@ export function ExportDialog({
 			event.preventDefault();
 			event.returnValue = "";
 			onBackgroundChange(null);
-			toast.info("Wait for the export to finish or cancel it before closing Dawn.", {
+			toast.info("Wait for the export to finish or cancel it before closing Don Recorder.", {
 				id: "export-close",
 			});
 		};

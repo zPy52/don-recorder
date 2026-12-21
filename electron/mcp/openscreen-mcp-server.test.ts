@@ -389,7 +389,7 @@ describe("the MCP tool surface", () => {
 		expect(instructions).toContain(
 			"startRecording, exportVideo, exportAudio, exportCaptions and createProject are refused too",
 		);
-		expect(instructions).toContain("all of them are lost when Dawn Recorder quits.");
+		expect(instructions).toContain("all of them are lost when Don Recorder quits.");
 		expect(instructions).toContain("turn on 'MCP edits' under MCP server in AI settings");
 		expect(instructions).not.toContain("Agent edits");
 		const { tools } = await mcp.listTools();
@@ -413,8 +413,8 @@ describe("the instructions, composed per transport", () => {
 		}
 		// stdio reaches the editor only through the app.
 		expect(stdio).not.toContain("Without a projectId they act");
-		expect(stdio).toContain("While the Dawn Recorder app runs, this server hands each call to it");
-		expect(stdio).toContain("in Dawn Recorder's memory while the app runs");
+		expect(stdio).toContain("While the Don Recorder app runs, this server hands each call to it");
+		expect(stdio).toContain("in Don Recorder's memory while the app runs");
 	});
 });
 
@@ -586,7 +586,7 @@ describe("checkpoints", () => {
 			arguments: { checkpointId: "cp_nope" },
 		});
 		expect(result.isError).toBe(true);
-		expect(resultText(result)).toContain("lost when Dawn Recorder quits");
+		expect(resultText(result)).toContain("lost when Don Recorder quits");
 		expect(editor.applied).toHaveLength(0);
 	});
 
@@ -759,7 +759,7 @@ describe("the project's name and media", () => {
 	it("names the image extensions when it refuses one, and reports a still it could not make", async () => {
 		const editor = new FakeEditor();
 		const makeStill = vi.fn(async () => {
-			throw new Error("Dawn Recorder found no ffmpeg to turn the image into a clip with.");
+			throw new Error("Don Recorder found no ffmpeg to turn the image into a clip with.");
 		});
 		const mcp = await connect(editor, { media: { makeStill } });
 		const gif = await mcp.callTool({
@@ -1119,8 +1119,8 @@ describe("a project open in another process's editor", () => {
 		theApp().markOpenInEditor("proj_2");
 		const result = await mcp.callTool({ name: "addTrim", arguments: addTrimArgs });
 		expect(result.isError).toBe(true);
-		expect(resultText(result)).toContain("open in the Dawn Recorder editor");
-		expect(resultText(result)).toContain("close the project in Dawn Recorder");
+		expect(resultText(result)).toContain("open in the Don Recorder editor");
+		expect(resultText(result)).toContain("close the project in Don Recorder");
 		expect((await projects.getProject("proj_2")).timeline.trimRanges).toHaveLength(0);
 	});
 

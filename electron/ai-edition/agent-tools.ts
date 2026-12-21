@@ -1430,7 +1430,7 @@ export function documentSnapshotForModel(
 			"Two zooms at most 1.5 s apart on screen, with no trim or clip junction between them, are CHAINED: " +
 			"no zoom-out and back in, the camera pans from the first (panToZoomId, panUntilSec: 1 s of screen " +
 			"time from its endSec, which can run into the next span) to the second (panFromZoomId). " +
-			"Dawn always holds the authored focus. A motion object disables chaining. Its inMs and outMs override the default transitionSec, from sets the starting focal point, and blur is 0 through 1.",
+			"Don Recorder always holds the authored focus. A motion object disables chaining. Its inMs and outMs override the default transitionSec, from sets the starting focal point, and blur is 0 through 1.",
 		annotationNote:
 			"Each annotation reports its box the way addAnnotation and setAnnotation take it: x/y its centre, width/height its size, in percent of `box`. box 'frame' is the output frame (text and arrows, which padding and zooms never move); box 'footage' is the recording's picture (a blur, which stays on what it hides when the picture moves). A text also reports its look (fontSize, color, background, bold, animation), an arrow (type 'figure') its figureData, a blur its blurData.",
 		project: { id: document.project.id, title: document.project.title },
@@ -1659,7 +1659,7 @@ function attachedEffectImage(
 	stored: ShaderEffectImageStored | undefined,
 ): { image: ShaderEffectImage } | { error: string } {
 	if (stored?.source !== source) {
-		return { error: "This Dawn Recorder cannot give an effect an image: leave `image` out." };
+		return { error: "This Don Recorder cannot give an effect an image: leave `image` out." };
 	}
 	return stored;
 }
@@ -2203,7 +2203,7 @@ export function executeAgentTool(
 						assetId: load.assetId,
 						note:
 							"Checked: this asset has no cursor-telemetry sidecar. That normally means it " +
-							"was imported rather than recorded with Dawn Recorder's cursor recorder. This is " +
+							"was imported rather than recorded with Don Recorder's cursor recorder. This is " +
 							"a fact about the asset, not a limit of yours.",
 					}),
 				};

@@ -738,7 +738,7 @@ export function createEditorWindow(query: Record<string, string> = {}): BrowserW
 		resizable: true,
 		alwaysOnTop: false,
 		skipTaskbar: false,
-		title: "Dawn Recorder",
+		title: "Don Recorder",
 		backgroundColor: "#09090b",
 		show: false, // show after the initial paint or page load
 		webPreferences: {
@@ -998,7 +998,7 @@ export function createPermissionsWindow(): BrowserWindow {
 		minimizable: false,
 		maximizable: false,
 		fullscreenable: false,
-		title: "Dawn Recorder",
+		title: "Don Recorder",
 		backgroundColor: "#0b0c0f",
 		show: false,
 		webPreferences: {
@@ -1047,7 +1047,7 @@ export function createCameraPreviewWindow(): BrowserWindow {
 	const win = new BrowserWindow({
 		...overlayWindowOptions(),
 		...initialBounds(),
-		title: "Dawn Recorder - Camera Preview",
+		title: "Don Recorder - Camera Preview",
 		hasShadow: false,
 		frame: false,
 		transparent: true,
@@ -1126,7 +1126,7 @@ export function createNotesWindow(): BrowserWindow {
 		minWidth: min.width,
 		minHeight: min.height,
 		...(wayland ? {} : { maxWidth: max.width, maxHeight: max.height }),
-		title: "Dawn Recorder - Notes",
+		title: "Don Recorder - Notes",
 		backgroundColor: "#09090b",
 		resizable: true,
 		alwaysOnTop: true,

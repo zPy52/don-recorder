@@ -1,12 +1,12 @@
 # AGENTS.md
 
-Dawn Recorder is a personal fork of OpenScreen. The desktop app uses Electron, React, TypeScript, a native Rust compositor and platform capture helpers. The engineering notes below describe the inherited codebase.
+Don Recorder is a personal fork of OpenScreen. The desktop app uses Electron, React, TypeScript, a native Rust compositor and platform capture helpers. The engineering notes below describe the inherited codebase.
 
-## Dawn editing workflow
+## Don Recorder editing workflow
 
-- For changes to a recording, read [Editing a Dawn recording](docs/dawn-editing.md) first. Use the live project path from the Library or `./dawn projects --active`. Check the project ID before writing. Preserve existing media, clip anchors, transcripts and unrelated edits. Run `./dawn frame /path/to/edit.json --at 3 -o /path/to/new.jpg --json` to check any ruler time in seconds.
-- Dawn treats the recorder and editor as independent windows. Keep the editor capturable in area mode. Leave zooms manual, including for footage that has cursor telemetry.
-- For a local Mac build use the build:dawn:mac npm script. It builds Whisper, ScreenCaptureKit and the compositor before packaging. The demo:dawn, test:workspace and test:effects npm scripts exercise synthetic media without recording a real desktop.
+- For changes to a recording, read [Editing a Don Recorder recording](docs/don-editing.md) first. Use the live project path from the Library or `./don projects --active`. Check the project ID before writing. Preserve existing media, clip anchors, transcripts and unrelated edits. Run `./don frame /path/to/edit.json --at 3 -o /path/to/new.jpg --json` to check any ruler time in seconds.
+- Don Recorder treats the recorder and editor as independent windows. Keep the editor capturable in area mode. Leave zooms manual, including for footage that has cursor telemetry.
+- For a local Mac build use the build:don:mac npm script. It builds Whisper, ScreenCaptureKit and the compositor before packaging. The demo:don, test:workspace and test:effects npm scripts exercise synthetic media without recording a real desktop.
 
 ## Setup commands
 

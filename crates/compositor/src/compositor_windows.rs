@@ -3472,8 +3472,8 @@ impl Compositor {
                             Ok((srv, w, h)) => {
                                 let entry = (srv, w, h, src.len());
                                 // Keep only a few sampled HTML textures resident while scrubbing.
-                                if key.starts_with("dawn-html-") && self.ann_img_cache.borrow().len() >= 8 {
-                                    self.ann_img_cache.borrow_mut().retain(|k, _| !k.starts_with("dawn-html-"));
+                                if key.starts_with("don-html-") && self.ann_img_cache.borrow().len() >= 8 {
+                                    self.ann_img_cache.borrow_mut().retain(|k, _| !k.starts_with("don-html-"));
                                 }
                                 self.ann_img_cache.borrow_mut().insert(key, entry.clone());
                                 Some(entry)

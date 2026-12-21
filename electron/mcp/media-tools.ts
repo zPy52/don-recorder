@@ -257,7 +257,7 @@ function frameQueryProblem(query: FrameQuery): string | null {
 const round = (value: number, digits: number) => Number(value.toFixed(digits));
 
 const NO_FRAME_HERE = "No frame here: the rendered video ends before it.";
-const NO_IMAGE_WORK = "This Dawn Recorder cannot crop frames or lay them out on a sheet.";
+const NO_IMAGE_WORK = "This Don Recorder cannot crop frames or lay them out on a sheet.";
 
 const REGION_SCHEMA: z.ZodType<FrameRegion> = z
 	.object({
@@ -386,15 +386,15 @@ const GIF_OPTIONS = ["gifFrameRate", "gifSize", "gifLoop"] as const;
 
 /** Where a take is made and where it lands, on each server. */
 const TAKE_NOTES: Record<McpTransport, string> = {
-	http: "Dawn Recorder uses its own pinned recording bar. The editor stays open during the take. After stopRecording, the editor opens the take as a new project. Each explicit edit can be undone.",
-	stdio: "These projects appear in Dawn Recorder's Library.",
+	http: "Don Recorder uses its own pinned recording bar. The editor stays open during the take. After stopRecording, the editor opens the take as a new project. Each explicit edit can be undone.",
+	stdio: "These projects appear in Don Recorder's Library.",
 };
 
 /** The media tools' capability block, placed before the projects-and-checkpoints rules
  *  (`mcpInstructions`) on the server that registers them. */
 export function mediaPreamble(transport: McpTransport): string {
 	return [
-		"Dawn Recorder captures a screen, saves each take as an editable project and exports video.",
+		"Don Recorder captures a screen, saves each take as an editable project and exports video.",
 		"A demo goes: listSources, then startRecording, then drive the app, then stopRecording. To observe a take the user controls on the in-app HTTP server, call waitForRecording while it is recording or saving; the user stops it. It returns the projectId and a checkpointId. Edit with the document tools, always passing that projectId: every edit is saved to the project straight away, and restoreCheckpoint with the checkpointId takes the project back to the raw take in one step. Then exportVideo, and getFrames with the projectId to check the export before you hand it over: it takes the same ruler seconds as the document tools, so a trim or a speed region never shifts what you look at. getContactSheet shows many moments as one image, to read the rhythm of the whole film or a transition frame by frame, getBeforeAfter shows what your edits changed since a checkpoint, and getAudioReport measures the sound, which no frame shows.",
 		"To edit a video you already have instead, createProject with its videoPath; importMedia adds a video, an audio file or an image to a project, an image as a silent clip of it.",
 		"Pointer data controls only the cursor. To author a zoom, call addZoom with a fixed focus and optional motion settings. Use addLayoutChange for the camera and setHtmlEffects for timed HTML, CSS and JavaScript. If the pointer never moved, setPointerTrack accepts an action log from a script.",
@@ -413,7 +413,7 @@ export interface MediaTools {
 }
 
 const START_RECORDING_NOTES: Record<McpTransport, string> = {
-	http: "Dawn uses the pinned recording bar and its countdown. The editor stays open. On Linux the portal asks what to record. On macOS, capturing a window or display by name needs Screen Recording permission. The bar restores the user's settings after the take.",
+	http: "Don Recorder uses the pinned recording bar and its countdown. The editor stays open. On Linux the portal asks what to record. On macOS, capturing a window or display by name needs Screen Recording permission. The bar restores the user's settings after the take.",
 	stdio: "On Linux the desktop's own picker asks the user which window to record.",
 };
 
@@ -424,8 +424,8 @@ const STOP_RECORDING_DESCRIPTIONS: Record<McpTransport, string> = {
 };
 
 const CREATE_PROJECT_NOTES: Record<McpTransport, string> = {
-	http: "The editor keeps the project it has open: the new one is in Dawn Recorder's project list, for the user to open.",
-	stdio: "It is in the Dawn Recorder app's project list, so the user can open it in its editor.",
+	http: "The editor keeps the project it has open: the new one is in Don Recorder's project list, for the user to open.",
+	stdio: "It is in the Don Recorder app's project list, so the user can open it in its editor.",
 };
 
 const EXPORT_PATH_DESCRIPTIONS: Record<McpTransport, string> = {
@@ -446,7 +446,7 @@ const CAPTIONS_PATH_DESCRIPTIONS: Record<McpTransport, string> = {
 		"Where to write the subtitles: an absolute path, or one relative to this server's working directory, ending in .srt or .vtt.",
 };
 
-const GATED_MESSAGE = `Nothing was recorded or exported: Dawn Recorder lets MCP clients record and export only while the user allows it. Ask the user to turn on ${MCP_EDITS_SETTING}.`;
+const GATED_MESSAGE = `Nothing was recorded or exported: Don Recorder lets MCP clients record and export only while the user allows it. Ask the user to turn on ${MCP_EDITS_SETTING}.`;
 
 /** A path a client passed, resolved; `null` for a relative one the in-app server cannot place. */
 function clientPath(transport: McpTransport, value: string): string | null {
@@ -920,7 +920,7 @@ export function createMediaTools(deps: MediaToolDeps): MediaTools {
 		server.registerTool(
 			"listSources",
 			{
-				description: `List the displays and windows Dawn Recorder can record, the microphones and the cameras. Pass startRecording a display's index or part of a window's title, and part of a microphone's or a camera's name. microphoneLabelsUnavailable or cameraLabelsUnavailable true means their names need a permission the user has not granted, so the list is empty: ask the user to allow it. ${HIDDEN_WINDOWS_NOTE}`,
+				description: `List the displays and windows Don Recorder can record, the microphones and the cameras. Pass startRecording a display's index or part of a window's title, and part of a microphone's or a camera's name. microphoneLabelsUnavailable or cameraLabelsUnavailable true means their names need a permission the user has not granted, so the list is empty: ask the user to allow it. ${HIDDEN_WINDOWS_NOTE}`,
 				inputSchema: z.object({}),
 				annotations: READ_ONLY,
 			},
@@ -970,7 +970,7 @@ export function createMediaTools(deps: MediaToolDeps): MediaTools {
 						.union([z.boolean(), z.string()])
 						.optional()
 						.describe(
-							"Also record the webcam: true for the camera the user picked in Dawn Recorder, or part of a camera's name.",
+							"Also record the webcam: true for the camera the user picked in Don Recorder, or part of a camera's name.",
 						),
 					cursor: z
 						.enum(["editable-overlay", "system"])
@@ -1022,7 +1022,7 @@ export function createMediaTools(deps: MediaToolDeps): MediaTools {
 			{
 				description: STOP_RECORDING_DESCRIPTIONS[transport],
 				inputSchema: z.object({
-					title: z.string().optional().describe("The project's title in Dawn Recorder."),
+					title: z.string().optional().describe("The project's title in Don Recorder."),
 				}),
 				annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
 			},
@@ -1049,7 +1049,7 @@ export function createMediaTools(deps: MediaToolDeps): MediaTools {
 			"waitForRecording",
 			{
 				description:
-					"Wait for the current recording in the Dawn Recorder app to finish and its project to be saved, including a take started by the user at the recording bar. Never starts or stops a recording. Binds to this take only, including while it saves; returns an error immediately if none is active. Returns the same recording fields as stopRecording. Timeout or request cancellation only ends the wait. Available on the in-app HTTP server; openscreen mcp cannot observe the app's recording bar.",
+					"Wait for the current recording in the Don Recorder app to finish and its project to be saved, including a take started by the user at the recording bar. Never starts or stops a recording. Binds to this take only, including while it saves; returns an error immediately if none is active. Returns the same recording fields as stopRecording. Timeout or request cancellation only ends the wait. Available on the in-app HTTP server; openscreen mcp cannot observe the app's recording bar.",
 				inputSchema: z.object({
 					timeoutSec: z
 						.number()
@@ -1092,7 +1092,7 @@ export function createMediaTools(deps: MediaToolDeps): MediaTools {
 			"setPointerTrack",
 			{
 				description: [
-					"Set a pointer track for a video driven by a script. Dawn stores <video>.cursor.json and preserves every authored zoom. A stopRecording take already has a start time. For a video given to createProject pass recordingStartedAt. Use restoreCheckpoint to undo the track.",
+					"Set a pointer track for a video driven by a script. Don Recorder stores <video>.cursor.json and preserves every authored zoom. A stopRecording take already has a start time. For a video given to createProject pass recordingStartedAt. Use restoreCheckpoint to undo the track.",
 					"events, one per action: `at` is Date.now() when your script did it (log it as it runs; the take's recordingStartedAt is on the same clock). `x` and `y` are fractions (0 to 1) of the recorded window. For a point (clientX, clientY) of a page shown in that window, from inside the page: border = (outerWidth - innerWidth) / 2; x = (border + clientX) / outerWidth; y = (outerHeight - innerHeight - border + clientY) / outerHeight.",
 				].join("\n"),
 				inputSchema: z.object({
@@ -1127,7 +1127,7 @@ export function createMediaTools(deps: MediaToolDeps): MediaTools {
 			"exportVideo",
 			{
 				description:
-					"Render a project to an MP4 (H.264) or a GIF with Dawn Recorder's compositor: the background, cursor, zooms, cuts, speed changes and annotations as edited. Returns the file's path; call getFrames with the projectId to check it at the ruler seconds you edited with. The video's shape follows the project's format (setAspectRatio). The options are the Export dialog's: quality and fps for an MP4; gifFrameRate, gifSize and gifLoop for a GIF.",
+					"Render a project to an MP4 (H.264) or a GIF with Don Recorder's compositor: the background, cursor, zooms, cuts, speed changes and annotations as edited. Returns the file's path; call getFrames with the projectId to check it at the ruler seconds you edited with. The video's shape follows the project's format (setAspectRatio). The options are the Export dialog's: quality and fps for an MP4; gifFrameRate, gifSize and gifLoop for a GIF.",
 				inputSchema: z.object({
 					projectId: z.string(),
 					path: z.string().describe(EXPORT_PATH_DESCRIPTIONS[transport]),
@@ -1617,7 +1617,7 @@ export function createMediaTools(deps: MediaToolDeps): MediaTools {
 					);
 					if (!rendered) {
 						return text(
-							"This Dawn Recorder cannot render a project's frames without exporting it, so it has no checkpoint to show.",
+							"This Don Recorder cannot render a project's frames without exporting it, so it has no checkpoint to show.",
 							true,
 						);
 					}
@@ -1727,7 +1727,7 @@ export function createMediaTools(deps: MediaToolDeps): MediaTools {
 						.string()
 						.optional()
 						.describe(
-							"The project's title in Dawn Recorder. Default: the video's file name, or Untitled Project.",
+							"The project's title in Don Recorder. Default: the video's file name, or Untitled Project.",
 						),
 					videoPath: z
 						.string()
@@ -1741,7 +1741,7 @@ export function createMediaTools(deps: MediaToolDeps): MediaTools {
 			async (args) => {
 				if (!deps.editsAllowed()) {
 					return text(
-						`No project was created: Dawn Recorder lets MCP clients create projects only while the user allows it. Ask the user to turn on ${MCP_EDITS_SETTING}.`,
+						`No project was created: Don Recorder lets MCP clients create projects only while the user allows it. Ask the user to turn on ${MCP_EDITS_SETTING}.`,
 						true,
 					);
 				}

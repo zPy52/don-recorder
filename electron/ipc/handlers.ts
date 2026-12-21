@@ -281,7 +281,7 @@ function withDeadline<T>(work: Promise<T>, ms: number, message: string): Promise
 const keepEffectImage: ShaderEffectImageStore = (file) =>
 	storeEffectImage(file, RECORDINGS_DIR, (image) => {
 		const ffmpeg = resolveFfmpeg();
-		if (!ffmpeg) throw new Error("Dawn Recorder found no ffmpeg to read the image with.");
+		if (!ffmpeg) throw new Error("Don Recorder found no ffmpeg to read the image with.");
 		return probeImageSize(ffmpeg, image);
 	});
 
@@ -767,7 +767,7 @@ export interface RecordingPrefs {
 	systemAudioEnabled: boolean;
 	cursorCaptureMode: CursorCaptureMode;
 	hideDesktopIcons: boolean;
-	/** Legacy settings field. Dawn never derives zooms from pointer telemetry. */
+	/** Legacy settings field. Don Recorder never derives zooms from pointer telemetry. */
 	autoZoomEnabled: boolean;
 }
 const defaultRecordingPrefs: RecordingPrefs = {
@@ -2343,7 +2343,7 @@ export function registerIpcHandlers(
 		const hud = getMainWindow();
 		if (hud && !hud.isDestroyed()) hud.showInactive();
 	}
-	ipcMain.handle("dawn:open-area", (event) => {
+	ipcMain.handle("don:open-area", (event) => {
 		if (
 			process.platform !== "darwin" ||
 			event.sender !== getMainWindow()?.webContents ||
@@ -2359,7 +2359,7 @@ export function registerIpcHandlers(
 			});
 		}
 	});
-	ipcMain.on("dawn:finish-area", (event, rect?: Area) => {
+	ipcMain.on("don:finish-area", (event, rect?: Area) => {
 		const win = BrowserWindow.fromWebContents(event.sender);
 		const display = win && pickers.get(win);
 		if (!display) return;
@@ -5273,13 +5273,13 @@ export function registerIpcHandlers(
 		}
 	}
 
-	ipcMain.handle("dawn:open-example", async (event) => {
+	ipcMain.handle("don:open-example", async (event) => {
 		if (!isEditorSender(event)) throw new Error("Editor only");
 		// Keep sample projects playable even after the app bundle is moved.
 		// The sample uses only two small illustrated clips, shared across imports.
 		const root = app.isPackaged ? process.resourcesPath : app.getAppPath();
 		const source = path.join(root, "examples", "first-light");
-		const local = path.join(app.getPath("userData"), "examples", "first-light-v1");
+		const local = path.join(app.getPath("userData"), "examples", "first-light-v2");
 		await fs.cp(source, local, { recursive: true, force: false });
 		return loadProjectFileFromPath(path.join(local, "edit.json"));
 	});
@@ -5298,7 +5298,7 @@ export function registerIpcHandlers(
 				path.basename(filePath) !== "edit.json" &&
 				path.extname(filePath).toLowerCase() !== `.${PROJECT_FILE_EXTENSION}`
 			) {
-				return { success: false, message: "Not a Dawn Recorder project file" };
+				return { success: false, message: "Not a Don Recorder project file" };
 			}
 			const stats = await fs.stat(filePath).catch(() => null);
 			if (!stats?.isFile()) {
@@ -5387,7 +5387,7 @@ export function registerIpcHandlers(
 	ipcMain.handle("set-current-recording-session", (event, session: RecordingSession | null) => {
 		if (session === null && pendingTakes?.next && isEditorSender(event)) {
 			const take = pendingTakes.consume();
-			if (pendingTakes.next) event.sender.send("dawn:recording-ready");
+			if (pendingTakes.next) event.sender.send("don:recording-ready");
 			if (take?.session.createdAt !== currentRecordingSession?.createdAt)
 				return { success: true, session: null };
 		}
@@ -5595,7 +5595,7 @@ export function registerIpcHandlers(
 		return new Set(projects.flatMap((doc) => doc.assets.map((asset) => asset.originalPath)));
 	});
 
-	ipcMain.handle("dawn:edit", async (event, id: string, action: string, version?: string) => {
+	ipcMain.handle("don:edit", async (event, id: string, action: string, version?: string) => {
 		if (!event.sender.getURL().includes("windowType=editor")) throw new Error("Editor only");
 		const file = aiEditionDocuments.filePathFor(id);
 		if (action === "reveal") return shell.showItemInFolder(file);
@@ -5612,7 +5612,7 @@ export function registerIpcHandlers(
 				snapshot.project.title
 					.replace(/[^\p{L}\p{N} _-]/gu, "")
 					.trim()
-					.slice(0, 65) || "Dawn";
+					.slice(0, 65) || "Don Recorder";
 			const folder = await fs.mkdtemp(path.join(result.filePaths[0], title + "-"));
 			try {
 				const { projectPath } = await packDocument(snapshot, folder);

@@ -2,14 +2,16 @@ import { useCallback, useEffect, useState } from "react";
 
 export type Theme = "light" | "dark";
 
-const STORAGE_KEY = "openscreen-theme";
+// The old editor stored "light" even when no preference had been chosen.
+// Use a fresh key for the dark default. Keep in sync with index.html.
+const STORAGE_KEY = "don-theme";
 
 function readStoredTheme(): Theme {
 	try {
 		const raw = localStorage.getItem(STORAGE_KEY);
-		return raw === "dark" ? "dark" : "light";
+		return raw === "light" ? "light" : "dark";
 	} catch {
-		return "light";
+		return "dark";
 	}
 }
 

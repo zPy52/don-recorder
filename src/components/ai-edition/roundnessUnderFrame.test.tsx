@@ -16,7 +16,7 @@ afterEach(() => {
 });
 describe("Full-bleed video", () => {
 	it("starts with a flat frame and no surrounding artwork", () => {
-		const doc = createEmptyDocument({ title: "Dawn", projectId: "abc" });
+		const doc = createEmptyDocument({ title: "Don Recorder", projectId: "abc" });
 		expect(getEditorSettings(doc)).toMatchObject({
 			padding: 0,
 			borderRadius: 0,
@@ -27,7 +27,7 @@ describe("Full-bleed video", () => {
 		"none",
 		"laptop",
 	])("keeps the editor minimal and preserves imported frame %s until removed", async (frame) => {
-		const doc = createEmptyDocument({ title: "Dawn", projectId: "abc" });
+		const doc = createEmptyDocument({ title: "Don Recorder", projectId: "abc" });
 		const legacyEditor = { borderRadius: 32, frame, padding: 12 };
 		useProjectStore.setState({ document: { ...doc, legacyEditor } });
 		render(

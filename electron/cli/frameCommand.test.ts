@@ -8,13 +8,13 @@ import { type CliFrameCommand, parseCliArgs } from "./args";
 import { renderProjectFrame } from "./frameCommand";
 
 const projectPath = path.resolve("examples/first-light/edit.json");
-const parse = (...args: string[]) => parseCliArgs(["dawn", "frame", ...args], 1);
+const parse = (...args: string[]) => parseCliArgs(["don", "frame", ...args], 1);
 
-describe("dawn frame", () => {
+describe("don frame", () => {
 	let command: CliFrameCommand;
 	let dir: string;
 	beforeEach(async () => {
-		dir = await fs.mkdtemp(path.join(os.tmpdir(), "dawn-frame-"));
+		dir = await fs.mkdtemp(path.join(os.tmpdir(), "don-frame-"));
 		command = {
 			kind: "frame",
 			projectPath,
@@ -92,7 +92,7 @@ describe("dawn frame", () => {
 			{ index: 75, width: 800, height: 450, jpeg: Buffer.from("JPEG") },
 		]);
 		const result = await renderProjectFrame(command, { renderFrames });
-		expect(result).toMatchObject({ frame: 75, atSec: 3, outputSec: 2.5, projectId: "dawn_demo" });
+		expect(result).toMatchObject({ frame: 75, atSec: 3, outputSec: 2.5, projectId: "don_demo" });
 		expect(renderFrames).toHaveBeenCalledWith(
 			expect.arrayContaining([
 				expect.objectContaining({

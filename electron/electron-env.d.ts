@@ -52,7 +52,7 @@ interface Window {
 
 		getSources: (opts: Electron.SourcesOptions) => Promise<ProcessedDesktopSource[]>;
 		switchToEditor: (recordingReady?: boolean) => Promise<void>;
-		dawnEdit?: {
+		donEdit?: {
 			(id: string, action: "path"): Promise<string>;
 			(id: string, action: "reveal"): Promise<void>;
 			(id: string, action: "pack"): Promise<string | null>;
@@ -463,7 +463,7 @@ interface Window {
 			canceled?: boolean;
 			error?: string;
 		}>;
-		loadDawnExample?: () => Promise<{
+		loadDonExample?: () => Promise<{
 			success: boolean;
 			project?: unknown;
 			storedProjectId?: string;

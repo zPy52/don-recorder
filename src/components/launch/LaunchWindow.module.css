@@ -45,11 +45,10 @@
 .hudBar {
 	pointer-events: auto;
 	display: flex;
-	border-radius: 17px;
-	border: 1px solid #242932;
-	background: #14171c;
+	border-radius: var(--r-pill);
+	border: 1px solid var(--recorder-line);
+	background: var(--recorder-bg);
 	box-shadow: 0 2px 6px -2px rgba(0, 0, 0, 0.35);
-	backdrop-filter: blur(24px) saturate(140%);
 }
 
 .hudBarHorizontal {
@@ -74,10 +73,10 @@
 .hudPopover,
 .hudModal,
 .hudNotice {
-	border-radius: 15px;
+	border-radius: var(--r-sm);
 	border: 1px solid rgba(255, 255, 255, 0.1);
-	background: #1a1e25;
-	box-shadow: 0 20px 44px -14px rgba(0, 0, 0, 0.6), 0 4px 12px rgba(0, 0, 0, 0.4);
+	background: var(--recorder-card);
+	box-shadow: 0 8px 24px rgb(0 0 0 / 0.32);
 }
 
 /* Shared shell for every floating HUD menu (language list, device pickers), so
@@ -111,26 +110,24 @@
 }
 
 .hudScrollbar::-webkit-scrollbar-thumb {
-	background: linear-gradient(180deg, rgba(255, 255, 255, 0.35), rgba(255, 255, 255, 0.2));
+	background: var(--recorder-line);
 	border-radius: 999px;
 	border: 1px solid rgba(255, 255, 255, 0.15);
 }
 
 .hudScrollbar::-webkit-scrollbar-thumb:hover {
-	background: linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.3));
+	background: var(--recorder-muted);
 }
 
-/* The mic and camera toggles plus the gear that configures them read as one
-   unit: tighter spacing than the bar's 5px, inside a hairline outline.
-   Deliberately an outline rather than the tinted pill the design rules out. */
+/* A hairline groups the mic and camera toggles with device settings. */
 .hudControlGroup {
 	display: flex;
 	align-items: center;
 	gap: 2px;
 	margin: 0 1px;
 	padding: 2px;
-	border-radius: 12px;
-	box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
+	border-radius: var(--r-pill);
+	box-shadow: inset 0 0 0 1px var(--recorder-active);
 }
 
 .hudControlGroupVertical {
@@ -181,9 +178,10 @@
 }
 
 .hudModalTitle {
-	font-size: 14px;
-	font-weight: 600;
-	color: #f5f7fa;
+	font-size: 15px;
+	font-weight: 400;
+	letter-spacing: -0.02em;
+	color: var(--recorder-ink);
 }
 
 .hudModalClose {
@@ -193,7 +191,7 @@
 	align-items: center;
 	justify-content: center;
 	border: 0;
-	border-radius: 10px;
+	border-radius: var(--r-sm);
 	background: transparent;
 	color: rgba(255, 255, 255, 0.55);
 	cursor: pointer;
@@ -208,7 +206,7 @@
 .hudModalEmpty {
 	padding: 8px 10px;
 	font-size: 12px;
-	color: rgba(255, 255, 255, 0.6);
+	color: var(--recorder-muted);
 }
 
 .hudModalMeterRow {
@@ -220,14 +218,14 @@
 
 .hudModalMeterLabel {
 	font-size: 12px;
-	color: rgba(255, 255, 255, 0.6);
+	color: var(--recorder-muted);
 	white-space: nowrap;
 }
 
 .hudModalHint {
 	padding: 0 10px 6px;
 	font-size: 12px;
-	color: rgba(255, 255, 255, 0.6);
+	color: var(--recorder-muted);
 }
 
 /* About block at the foot of the settings panel: version on the left, the update check on
@@ -243,7 +241,7 @@
 .hudModalVersion {
 	font-family: var(--font-mono, ui-monospace, monospace);
 	font-size: 12px;
-	color: rgba(255, 255, 255, 0.6);
+	color: var(--recorder-muted);
 }
 
 .hudModalAboutAction {
@@ -286,7 +284,7 @@
 }
 
 .levelSegmentOn {
-	background: #10b981;
+	background: var(--recorder-ink);
 }
 
 .cameraPreview {
@@ -296,8 +294,8 @@
 	margin-top: 6px;
 	align-items: center;
 	justify-content: center;
-	border-radius: 10px;
-	background: #0d1014;
+	border-radius: var(--r-sm);
+	background: var(--recorder-bg);
 	object-fit: cover;
 	/* The preview is a mirror of the user, so flip it like every other self-view. */
 	transform: scaleX(-1);
@@ -305,7 +303,7 @@
 
 .cameraPreviewFallback {
 	font-size: 12px;
-	color: rgba(255, 255, 255, 0.6);
+	color: var(--recorder-muted);
 	transform: scaleX(-1);
 }
 
@@ -375,25 +373,27 @@
 }
 
 .languageMenuItemActive {
-	background: rgba(16, 185, 129, 0.14);
+	background: var(--recorder-active);
 	color: #ffffff;
 }
 
-/* The popovers' own buttons: a mint ring for keyboard focus, like the bar's. Inset,
+/* The popovers' own buttons: a white ring for keyboard focus, like the bar's. Inset,
    so a scrolling panel's overflow cannot clip it. */
 .hudModalClose:focus-visible,
 .hudModalAboutAction:focus-visible,
 .languageMenuItem:focus-visible {
 	outline: none;
-	box-shadow: inset 0 0 0 2px rgba(16, 185, 129, 0.7);
+	box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.7);
 }
 
 /* Device-picker popovers (microphone / camera) reuse the language menu's
    panel/item/checkmark shell; this is the one extra piece they need. */
 .hudMenuSectionLabel {
 	padding: 6px 10px 4px;
-	font: 600 12px/1.3 var(--font-body);
-	color: rgba(255, 255, 255, 0.6);
+	font: var(--caption-font);
+	letter-spacing: var(--caption-tracking);
+	text-transform: uppercase;
+	color: var(--recorder-muted);
 }
 
 /* Thin separators between HUD toolbar control groups. */

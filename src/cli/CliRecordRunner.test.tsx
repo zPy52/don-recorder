@@ -75,7 +75,7 @@ describe("CliRecordRunner", () => {
 		} as unknown as typeof window.electronAPI;
 	});
 
-	it("returns a Dawn document after the recorder finishes saving to edit.json", async () => {
+	it("returns a Don Recorder document after the recorder finishes saving to edit.json", async () => {
 		vi.mocked(window.electronAPI.cliGetRequest).mockResolvedValueOnce({
 			...request,
 			projectOut: "/take/edit.json",

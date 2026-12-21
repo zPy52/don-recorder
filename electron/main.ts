@@ -1,3 +1,5 @@
+import "./userData";
+
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
@@ -90,7 +92,7 @@ import { isWindowsUpdatePending } from "./windows-update";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-// CLI mode: `openscreen export|record|info|help ...` runs headless without
+// CLI mode: `don export|record|info|help ...` runs headless without
 // HUD/tray/menu. Parsed before any GUI side effects; see electron/cli/.
 const cliCommand = parseCliArgs(process.argv, app.isPackaged ? 1 : 2);
 
@@ -99,7 +101,7 @@ if (process.platform === "linux" && cliCommand?.kind === "record") {
 	app.commandLine.removeSwitch("display");
 }
 
-// CLI runs skip the single-instance lock so `openscreen export/record` works
+// CLI runs skip the single-instance lock so `don export/record` works
 // while the GUI app is open. They share its userData, but not its Chromium
 // profile: runCli gives each run its own sessionData (see cli/sessionData.ts).
 const hasSingleInstanceLock = cliCommand ? false : app.requestSingleInstanceLock();
@@ -204,7 +206,7 @@ const isMac = process.platform === "darwin";
 const trayIconSize = isMac ? 16 : 24;
 
 // Tray Icons
-const defaultTrayIcon = getTrayIcon(isMac ? "trayTemplate.png" : "openscreen.png", trayIconSize);
+const defaultTrayIcon = getTrayIcon(isMac ? "trayTemplate.png" : "don.png", trayIconSize);
 if (isMac) defaultTrayIcon.setTemplateImage(true);
 const recordingTrayIcon = getTrayIcon("rec-button.png", trayIconSize);
 
@@ -279,7 +281,7 @@ function setupApplicationMenu() {
 			submenu: [
 				{
 					role: "about",
-					label: mainT("common", "actions.about") || "About Dawn Recorder",
+					label: mainT("common", "actions.about") || "About Don Recorder",
 				},
 				{
 					label: mainT("common", "actions.permissions") || "Permissions…",
@@ -316,7 +318,7 @@ function setupApplicationMenu() {
 				{ type: "separator" },
 				{
 					role: "hide",
-					label: mainT("common", "actions.hide") || "Hide Dawn Recorder",
+					label: mainT("common", "actions.hide") || "Hide Don Recorder",
 				},
 				{
 					role: "hideOthers",
@@ -452,7 +454,7 @@ function setupApplicationMenu() {
 						]
 					: []),
 				{
-					label: mainT("common", "actions.about") || "About Dawn Recorder",
+					label: mainT("common", "actions.about") || "About Don Recorder",
 					click: runAboutDialog,
 				},
 				{ type: "separator" as const },
@@ -591,7 +593,7 @@ async function presentAboutDialog() {
 	const heading = `${PRODUCT_NAME} ${facts.version}`;
 	const choice = await showMessageBox({
 		type: "info",
-		title: mainT("common", "actions.about") || "About Dawn Recorder",
+		title: mainT("common", "actions.about") || "About Don Recorder",
 		message: heading,
 		detail,
 		buttons: [
@@ -1027,10 +1029,10 @@ function updateTrayMenu(recording: boolean = false) {
 				isMac
 					? {
 							role: "about" as const,
-							label: mainT("common", "actions.about") || "About Dawn Recorder",
+							label: mainT("common", "actions.about") || "About Don Recorder",
 						}
 					: {
-							label: mainT("common", "actions.about") || "About Dawn Recorder",
+							label: mainT("common", "actions.about") || "About Don Recorder",
 							click: runAboutDialog,
 						},
 				// Right next to About, and reachable without opening any window: this is the
@@ -1094,7 +1096,7 @@ function forceCloseEditorWindow(windowToClose: BrowserWindow | null) {
 function createEditorWindowWrapper(recordingReady = false) {
 	if (editorWindow && !editorWindow.isDestroyed()) {
 		bringToFront(editorWindow);
-		if (recordingReady) editorWindow.webContents.send("dawn:recording-ready");
+		if (recordingReady) editorWindow.webContents.send("don:recording-ready");
 		return;
 	}
 	editorWindow = createEditorWindow();
@@ -1544,12 +1546,12 @@ appReady?.then(async () => {
 	// Off unless the user turned it on in Settings → AI. Started here rather than
 	// in registerIpcHandlers so neither the headless CLI nor a bench run binds it.
 	void mcpController.startIfEnabled();
-	// Always on, unlike the in-app server: `openscreen mcp` forwards its document calls here
+	// Always on, unlike the in-app server: `don mcp` forwards its document calls here
 	// so the app stays the one writer of its projects (app-channel.ts). Without it, that
 	// server works on the files and refuses the project the editor holds.
 	serveAppChannel({ userDataDir: app.getPath("userData"), ...mcpAppChannel })
 		.then((channel) => app.once("will-quit", () => channel.close()))
-		.catch((error) => console.warn("[mcp] could not open the channel for openscreen mcp:", error));
+		.catch((error) => console.warn("[mcp] could not open the channel for don mcp:", error));
 	void showPermissionsWindowIfNeeded().catch((error) =>
 		console.warn("[permissions] could not read the permissions at launch:", error),
 	);

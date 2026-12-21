@@ -1,4 +1,4 @@
-// Pure argv parser for the Dawn Recorder CLI. No Electron imports so it can be
+// Pure argv parser for the Don Recorder CLI. No Electron imports so it can be
 // unit-tested under plain vitest.
 
 import path from "node:path";
@@ -100,23 +100,23 @@ const SUBCOMMANDS = new Set([
 	"-h",
 ]);
 
-export const CLI_USAGE = `Dawn Recorder CLI
+export const CLI_USAGE = `Don Recorder CLI
 
-Use the Dawn Recorder executable as dawn. Legacy .openscreen files are supported.
+Use the Don Recorder executable as don. Legacy .openscreen files are supported.
 
 Usage:
-  dawn export <edit.json> [options]   Render a project to MP4/GIF, or its audio to WAV/M4A
-  dawn frame <edit.json> --at <seconds> -o <new.jpg> [--fps 24|30|60] [--width 1280] [--json]
-                                      Render one frame at an editor ruler time
-  dawn record [options]                        Record the screen headlessly
-  dawn sources [--json] [-o <file>]            List displays, windows, microphones and cameras
-  dawn projects [--active] [--json]  List the library or print the open edit path
-  dawn pack <edit.json> --out <dir>   Save project + media in a new or empty folder
-  dawn captions <edit.json>           Transcribe (on-device Whisper) and turn captions on
-                     [--min-words <1-12>] [--max-words <1-12>]
-  dawn info <edit.json> [--json]                 Inspect media and the editable timeline
-  dawn mcp                                     Serve the agent tools over MCP on stdio
-  dawn help                                    Show this help
+  don export <edit.json> [options]          Render a project to MP4/GIF, or its audio to WAV/M4A
+  don frame <edit.json> --at <seconds> -o <new.jpg> [--fps 24|30|60] [--width 1280] [--json]
+                                            Render one frame at an editor ruler time
+  don record [options]                      Record the screen headlessly
+  don sources [--json] [-o <file>]          List displays, windows, microphones and cameras
+  don projects [--active] [--json]          List the library or print the open edit path
+  don pack <edit.json> --out <dir>          Save project + media in a new or empty folder
+  don captions <edit.json>                  Transcribe (on-device Whisper) and turn captions on
+                        [--min-words <1-12>] [--max-words <1-12>]
+  don info <edit.json> [--json]             Inspect media and the editable timeline
+  don mcp                                   Serve the agent tools over MCP on stdio
+  don help                                  Show this help
 
 Export options:
   -o, --out <path>          Output file (.mp4, .gif, .wav or .m4a). Default: next to the project file
@@ -148,7 +148,7 @@ Record options (recording is saved into the app's recordings directory):
   --cursor <editable-overlay|system>
                             Cursor capture mode (default editable-overlay)
   --duration <seconds>      Stop automatically after this long
-  --project <edit.json>     Create a Dawn edit file beside your work. Use .openscreen for legacy output.
+  --project <edit.json>     Create a Don Recorder edit file beside your work. Use .openscreen for legacy output.
   --json                    NDJSON events on stdout
 
 Stopping a recording: send SIGINT/SIGTERM, type "stop" + Enter on stdin,
@@ -351,7 +351,9 @@ function parseExport(args: string[], cwd: string): CliCommand {
 				break;
 			}
 			case "--auto-zoom":
-				throw new Error("Dawn uses authored zooms. Add zoomRanges to edit.json before exporting.");
+				throw new Error(
+					"Don Recorder uses authored zooms. Add zoomRanges to edit.json before exporting.",
+				);
 			case "--audio": {
 				const [value, next] = takeValue(args, i, arg);
 				request.audioPath = resolvePath(value, cwd);

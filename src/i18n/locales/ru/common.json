@@ -41,9 +41,9 @@
 		"zoomOut": "Уменьшить",
 		"toggleFullScreen": "Полноэкранный режим",
 		"recordingStatus": "Запись: {{source}}",
-		"about": "О Dawn Recorder",
+		"about": "О Don Recorder",
 		"services": "Сервисы",
-		"hide": "Скрыть Dawn Recorder",
+		"hide": "Скрыть Don Recorder",
 		"hideOthers": "Скрыть остальные",
 		"unhide": "Показать все",
 		"saveDiagnostics": "Сохранить диагностику",
@@ -52,16 +52,16 @@
 		"closeNotification": "Закрыть уведомление"
 	},
 	"updates": {
-		"available": "Доступен Dawn Recorder {{latestVersion}}. Установлена версия {{currentVersion}}.",
-		"current": "Установлена последняя версия Dawn Recorder ({{currentVersion}}).",
-		"readyToInstall": "Dawn Recorder {{latestVersion}} загружен. Перезапустите, чтобы завершить установку.",
+		"available": "Доступен Don Recorder {{latestVersion}}. Установлена версия {{currentVersion}}.",
+		"current": "Установлена последняя версия Don Recorder ({{currentVersion}}).",
+		"readyToInstall": "Don Recorder {{latestVersion}} загружен. Перезапустите, чтобы завершить установку.",
 		"blockedRecording": "Завершите запись перед установкой обновления.",
-		"blockedLocation": "Переместите Dawn Recorder в папку «Программы» перед обновлением.",
+		"blockedLocation": "Переместите Don Recorder в папку «Программы» перед обновлением.",
 		"failed": "Не удалось проверить наличие обновлений.",
 		"downloadFailed": "Не удалось загрузить обновление."
 	},
 	"usagePing": {
-		"notSaved": "Dawn Recorder не удалось сохранить этот выбор, поэтому он не изменился."
+		"notSaved": "Don Recorder не удалось сохранить этот выбор, поэтому он не изменился."
 	},
 	"units": {
 		"pixelsPerSecond": "{{value}} пикс/с",

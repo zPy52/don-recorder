@@ -1,9 +1,9 @@
 // @see - https://www.electron.build/configuration/configuration
 {
   "$schema": "https://raw.githubusercontent.com/electron-userland/electron-builder/master/packages/app-builder-lib/scheme.json",
-  "appId": "com.zpy52.dawnrecorder",
+  "appId": "com.zpy52.donrecorder",
   "asar": true,
-  "productName": "Dawn Recorder",
+  "productName": "Don Recorder",
   // There is deliberately no `electronVersion` here. electron-builder needs an EXACT
   // version because it downloads the binaries for one release, and it takes that from
   // package.json's `electron` devDependency, which is pinned without a caret for this
@@ -39,7 +39,7 @@
     {
       "provider": "github",
       "owner": "zPy52",
-      "repo": "dawn-recorder"
+      "repo": "don-recorder"
     }
   ],
   // Fails the build when compositor_view.node is older than the crates/ Rust sources. Plain
@@ -216,7 +216,7 @@
       }
     ],
     "icon": "icons/icons/mac/icon.icns",
-    "artifactName": "${productName}-Mac-${arch}-${version}-Installer.${ext}",
+    "artifactName": "Don-Recorder-Mac-${arch}-${version}-Installer.${ext}",
     "extraResources": [
       {
         "from": "electron/native/bin",
@@ -225,10 +225,10 @@
       }
     ],
     "extendInfo": {
-      "NSAudioCaptureUsageDescription": "Dawn Recorder needs audio capture permission to record system audio.",
-      "NSMicrophoneUsageDescription": "Dawn Recorder needs microphone access to record voice audio.",
-      "NSCameraUsageDescription": "Dawn Recorder needs camera access to record webcam video.",
-      "NSScreenCaptureUsageDescription": "Dawn Recorder needs screen recording permission to detect and capture windows.",
+      "NSAudioCaptureUsageDescription": "Don Recorder needs audio capture permission to record system audio.",
+      "NSMicrophoneUsageDescription": "Don Recorder needs microphone access to record voice audio.",
+      "NSCameraUsageDescription": "Don Recorder needs camera access to record webcam video.",
+      "NSScreenCaptureUsageDescription": "Don Recorder needs screen recording permission to detect and capture windows.",
       "NSCameraUseContinuityCameraDeviceType": true
     }
   },
@@ -245,7 +245,7 @@
       "rpm"
     ],
     "icon": "icons/icons/png",
-    "artifactName": "${productName}-Linux-${version}.${ext}",
+    "artifactName": "Don-Recorder-Linux-${version}.${ext}",
     "maintainer": "Etienne Lescot <etiennelescot@gmail.com>",
     "category": "AudioVideo",
     "extraResources": [
@@ -423,7 +423,7 @@
       "nsis"
     ],
     "icon": "icons/icons/win/icon.ico",
-    "artifactName": "${productName}.Setup.${version}-${arch}.${ext}",
+    "artifactName": "Don-Recorder.Setup.${version}-${arch}.${ext}",
     "extraResources": [
       {
         "from": "electron/native/bin",
@@ -458,16 +458,16 @@
     "oneClick": false,
     "allowToChangeInstallationDirectory": true
   },
-  // Dawn identifiers for local packages. Publishing needs an assigned Store identity.
+  // Don Recorder identifiers for local packages. Publishing needs an assigned Store identity.
   "appx": {
-    "identityName": "zPy52.DawnRecorder",
+    "identityName": "zPy52.DonRecorder",
     "publisherDisplayName": "zPy52",
-    "applicationId": "DawnRecorder",
-    "displayName": "Dawn Recorder",
+    "applicationId": "DonRecorder",
+    "displayName": "Don Recorder",
     "backgroundColor": "transparent",
     "capabilities": ["runFullTrust", "microphone", "webcam"],
-    // `dawn-recorder` on the PATH (%LOCALAPPDATA%\Microsoft\WindowsApps), so the CLI and
-    // `dawn-recorder mcp` have a path that survives Store updates: the package's own folder
+    // `don-recorder` on the PATH (%LOCALAPPDATA%\Microsoft\WindowsApps), so the CLI and
+    // `don-recorder mcp` have a path that survives Store updates: the package's own folder
     // is versioned. An execution alias needs Windows 10 1709 (16299); the app needs 1903.
     "customExtensionsPath": "build/appx-extensions.xml",
     "minVersion": "10.0.18362.0",

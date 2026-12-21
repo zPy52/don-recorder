@@ -41,9 +41,9 @@
 		"zoomOut": "تصغير",
 		"toggleFullScreen": "ملء الشاشة",
 		"recordingStatus": "جاري التسجيل: {{source}}",
-		"about": "حول Dawn Recorder",
+		"about": "حول Don Recorder",
 		"services": "خدمات",
-		"hide": "إخفاء Dawn Recorder",
+		"hide": "إخفاء Don Recorder",
 		"hideOthers": "إخفاء الآخرين",
 		"unhide": "إظهار الكل",
 		"saveDiagnostics": "حفظ التشخيصات",
@@ -52,16 +52,16 @@
 		"closeNotification": "إغلاق الإشعار"
 	},
 	"updates": {
-		"available": "يتوفر Dawn Recorder {{latestVersion}}. الإصدار المثبت هو {{currentVersion}}.",
-		"current": "Dawn Recorder محدّث ({{currentVersion}}).",
-		"readyToInstall": "تم تنزيل Dawn Recorder {{latestVersion}}. أعد التشغيل لإكمال التثبيت.",
+		"available": "يتوفر Don Recorder {{latestVersion}}. الإصدار المثبت هو {{currentVersion}}.",
+		"current": "Don Recorder محدّث ({{currentVersion}}).",
+		"readyToInstall": "تم تنزيل Don Recorder {{latestVersion}}. أعد التشغيل لإكمال التثبيت.",
 		"blockedRecording": "أنهِ التسجيل قبل تثبيت التحديث.",
-		"blockedLocation": "انقل Dawn Recorder إلى مجلد التطبيقات قبل التحديث.",
+		"blockedLocation": "انقل Don Recorder إلى مجلد التطبيقات قبل التحديث.",
 		"failed": "تعذّر التحقق من وجود تحديثات.",
 		"downloadFailed": "تعذّر تنزيل التحديث."
 	},
 	"usagePing": {
-		"notSaved": "تعذّر على Dawn Recorder حفظ هذا الاختيار، لذا لم يتغيّر."
+		"notSaved": "تعذّر على Don Recorder حفظ هذا الاختيار، لذا لم يتغيّر."
 	},
 	"units": {
 		"pixelsPerSecond": "{{value}} بكسل/ثانية",

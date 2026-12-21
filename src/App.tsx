@@ -177,7 +177,7 @@ export default function App() {
 				return (
 					<div>
 						<div className="w-full h-full bg-background text-foreground">
-							<h1>Dawn Recorder</h1>
+							<h1>Don Recorder</h1>
 						</div>
 					</div>
 				);

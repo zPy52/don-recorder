@@ -1,12 +1,12 @@
 // Render two original, synthetic sources. The actual camera moves, cuts,
-// animated list and zoom are all applied by Dawn from edit.json.
+// animated list and zoom are all applied by Don Recorder from edit.json.
 const { app, BrowserWindow } = require("electron");
 const fs = require("node:fs");
 const path = require("node:path");
 const dir = process.argv[2];
 const icon =
 	"data:image/svg+xml;base64," +
-	fs.readFileSync(path.join(__dirname, "../public/dawn.svg")).toString("base64");
+	fs.readFileSync(path.join(__dirname, "../public/don.svg")).toString("base64");
 app.on("window-all-closed", () => undefined);
 app
 	.whenReady()
@@ -49,7 +49,7 @@ app
 		pre{font:24px/1.53 Menlo,monospace;margin:26px 34px 32px;color:#dad6e6}b{color:#83dbc2;font-weight:500}
 		footer{color:#b8b2c7;font:17px Menlo,monospace;border-top:1px solid #ffffff20}
 		</style>
-		<header><img src="${icon}">Dawn Recorder<small>First light &nbsp; / &nbsp; 01</small></header>
+		<header><img src="${icon}">Don Recorder<small>First light &nbsp; / &nbsp; 01</small></header>
 		<main><span>THE WORKFLOW</span>Cut with code.<br><strong>See it live.</strong></main>
 		<aside><div><i></i>edit.json</div><pre>{
   <em>"id"</em>: <b>"intro"</b>,

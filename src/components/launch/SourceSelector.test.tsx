@@ -47,6 +47,26 @@ describe("SourceSelector", () => {
 		expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
 	});
 
+	it("keeps a source selectable when its thumbnail is unavailable", async () => {
+		const source = {
+			id: "screen:1:0",
+			name: "Display 1",
+			thumbnail: null,
+			display_id: "1",
+			appIcon: null,
+		};
+		window.electronAPI.getSources = vi.fn().mockResolvedValue([source]);
+
+		render(<SourceSelector />);
+
+		const card = await screen.findByRole("button", { name: "Display 1" });
+		expect(card.querySelector("img")).toBeNull();
+		expect(card.querySelector("svg")).toBeInTheDocument();
+		fireEvent.click(card);
+		fireEvent.click(screen.getByRole("button", { name: "Share" }));
+		expect(window.electronAPI.selectSource).toHaveBeenCalledWith(source);
+	});
+
 	it("reloads capture sources from the empty state", async () => {
 		const getSources = vi
 			.fn()

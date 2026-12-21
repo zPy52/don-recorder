@@ -1612,7 +1612,7 @@ export function buildSceneDescription(
 			),
 			focusX: region.focus.cx,
 			focusY: region.focus.cy,
-			// Stored OpenScreen focus modes remain readable, but never steer a Dawn camera.
+			// Stored OpenScreen focus modes remain readable, but never steer a Don Recorder camera.
 			focusMode: "manual",
 			...(region.motion ? { motion: region.motion } : {}),
 			rotation: region.rotationPreset ?? null,

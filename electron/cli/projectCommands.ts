@@ -62,7 +62,7 @@ export async function runProjectsCommand(
 	const id = await service.projectOpenInEditor();
 	const activeProjectPath = id ? service.filePathFor(id) : null;
 	if (activeOnly) {
-		if (!activeProjectPath) throw new Error("No project is open in the Dawn editor.");
+		if (!activeProjectPath) throw new Error("No project is open in the Don Recorder editor.");
 		out((json ? JSON.stringify({ id, projectPath: activeProjectPath }) : activeProjectPath) + "\n");
 		return 0;
 	}
@@ -303,7 +303,7 @@ export async function runInfoCommand(
 	return summary.screenVideoPath && !mediaExists ? 1 : 0;
 }
 
-/** What `dawn info` reports, read off either shape of project file. */
+/** What `don info` reports, read off either shape of project file. */
 interface ProjectInfoFields {
 	/** The v2 `version`, or a document's `schemaVersion`. */
 	version: number | null;

@@ -6,6 +6,7 @@ import styles from "./FloatingCameraPreview.module.css";
 
 export function FloatingCameraPreview() {
 	const t = useScopedT("launch");
+	const editorT = useScopedT("editor");
 	const image = useRef<HTMLImageElement>(null);
 	const [ready, setReady] = useState(false);
 	const [sizeIndex, setSizeIndex] = useState(1);
@@ -27,7 +28,7 @@ export function FloatingCameraPreview() {
 	return (
 		<div className={styles.preview} data-testid="floating-camera-preview">
 			<img ref={image} alt={t("floatingCamera.title")} hidden={!ready} draggable={false} />
-			{!ready && <span>{t("deviceSettings.previewUnavailable")}</span>}
+			{!ready && <span>{editorT("rec.startingCamera")}</span>}
 			<button
 				type="button"
 				className={styles.hide}

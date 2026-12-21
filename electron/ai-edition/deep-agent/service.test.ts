@@ -786,7 +786,7 @@ describe("what the descriptions say about a zoom's focus", () => {
 	});
 });
 
-describe("Dawn HTML effects", () => {
+describe("Don Recorder HTML effects", () => {
 	it("stores an authored overlay through the agent write path", async () => {
 		const effect = { id: "intro", startMs: 0, endMs: 2000, html: "<p>Intro</p>", animateMs: 0 };
 		const result = await runDocumentTool(

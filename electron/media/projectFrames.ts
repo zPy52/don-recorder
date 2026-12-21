@@ -5,7 +5,7 @@ import {
 } from "../../src/lib/ai-edition/document/timeline";
 import type { AxcutDocument } from "../../src/lib/ai-edition/schema";
 
-/** The same default grid for headless exports, Dawn frame and MCP frame previews. */
+/** The same default grid for headless exports, Don Recorder frame and MCP frame previews. */
 export const EXPORT_FPS = 60;
 
 /** Project ruler seconds through cuts and playback speed to the exported movie clock. */

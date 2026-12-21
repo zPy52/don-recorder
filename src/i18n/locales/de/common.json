@@ -41,9 +41,9 @@
 		"zoomOut": "Verkleinern",
 		"toggleFullScreen": "Vollbild ein-/ausschalten",
 		"recordingStatus": "Aufnahme: {{source}}",
-		"about": "Über Dawn Recorder",
+		"about": "Über Don Recorder",
 		"services": "Dienste",
-		"hide": "Dawn Recorder ausblenden",
+		"hide": "Don Recorder ausblenden",
 		"hideOthers": "Andere ausblenden",
 		"unhide": "Alle einblenden",
 		"saveDiagnostics": "Diagnosedaten speichern",
@@ -52,16 +52,16 @@
 		"closeNotification": "Benachrichtigung schließen"
 	},
 	"updates": {
-		"available": "Dawn Recorder {{latestVersion}} ist verfügbar. Du verwendest {{currentVersion}}.",
-		"current": "Dawn Recorder ist auf dem neuesten Stand ({{currentVersion}}).",
-		"readyToInstall": "Dawn Recorder {{latestVersion}} wurde heruntergeladen. Starte neu, um die Installation abzuschließen.",
+		"available": "Don Recorder {{latestVersion}} ist verfügbar. Du verwendest {{currentVersion}}.",
+		"current": "Don Recorder ist auf dem neuesten Stand ({{currentVersion}}).",
+		"readyToInstall": "Don Recorder {{latestVersion}} wurde heruntergeladen. Starte neu, um die Installation abzuschließen.",
 		"blockedRecording": "Beende deine Aufnahme, bevor du das Update installierst.",
-		"blockedLocation": "Verschiebe Dawn Recorder in deinen Programme-Ordner, bevor du aktualisierst.",
+		"blockedLocation": "Verschiebe Don Recorder in deinen Programme-Ordner, bevor du aktualisierst.",
 		"failed": "Nach Updates konnte nicht gesucht werden.",
 		"downloadFailed": "Das Update konnte nicht heruntergeladen werden."
 	},
 	"usagePing": {
-		"notSaved": "Dawn Recorder konnte diese Auswahl nicht speichern, sie bleibt unverändert."
+		"notSaved": "Don Recorder konnte diese Auswahl nicht speichern, sie bleibt unverändert."
 	},
 	"units": {
 		"pixelsPerSecond": "{{value}} px/s",

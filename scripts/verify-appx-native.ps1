@@ -38,7 +38,7 @@ The .appx to verify.
 Leave the package registered afterwards, to click through the app by hand.
 
 .EXAMPLE
-powershell -File scripts/verify-appx-native.ps1 -Appx release/1.9.1/Openscreen.Setup.1.9.1.appx
+powershell -File scripts/verify-appx-native.ps1 -Appx release/1.9.1/Don-Recorder.Setup.1.9.1.appx
 
 .NOTES
 Loose registration needs Developer Mode (Settings > System > For developers).
@@ -203,7 +203,7 @@ try {
 		throw "Add-AppxPackage -Register failed: $($_.Exception.Message)`n`nLoose registration needs Developer Mode (Settings > System > For developers)."
 	}
 
-	$pkg = Get-AppxPackage -Name "EtienneLescot.OpenScreen"
+	$pkg = Get-AppxPackage -Name "zPy52.DonRecorder"
 	if (-not $pkg) { throw "the package registered but cannot be found by name" }
 	$registered = $pkg.PackageFullName
 	Write-Host "Registered $($pkg.PackageFullName)"
@@ -214,7 +214,7 @@ try {
 	$childArgs = "-NoProfile -ExecutionPolicy Bypass -File `"$PSCommandPath`" -InPackage -PackageRoot `"$extracted`" -ReportPath `"$report`""
 	Invoke-CommandInDesktopPackage `
 		-PackageFamilyName $pkg.PackageFamilyName `
-		-AppId "Openscreen" `
+		-AppId "DonRecorder" `
 		-Command "powershell.exe" `
 		-Args $childArgs `
 		-ErrorAction Stop

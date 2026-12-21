@@ -213,7 +213,7 @@ export async function ensureStillClip(
 	recordingsDir: string,
 ): Promise<StillClip> {
 	const ffmpeg = resolveFfmpeg();
-	if (!ffmpeg) throw new Error("Dawn Recorder found no ffmpeg to turn the image into a clip with.");
+	if (!ffmpeg) throw new Error("Don Recorder found no ffmpeg to turn the image into a clip with.");
 	const absolute = path.resolve(imagePath);
 	const image = await stat(absolute);
 	const size = await probeImageSize(ffmpeg, absolute);

@@ -4,7 +4,7 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { Library } from "./Library";
 
-vi.mock("@/lib/ai-edition/store/dawnFiles", () => ({ flushProject: vi.fn() }));
+vi.mock("@/lib/ai-edition/store/donFiles", () => ({ flushProject: vi.fn() }));
 
 function setup() {
 	const items = ["Intro", "Screen", "Outro"].map((title) => ({
@@ -34,7 +34,7 @@ function setup() {
 	};
 }
 
-describe("Dawn library", () => {
+describe("Don Recorder library", () => {
 	it("keeps the previous project one click away in compact mode", () => {
 		const view = setup();
 		view.show("Outro");

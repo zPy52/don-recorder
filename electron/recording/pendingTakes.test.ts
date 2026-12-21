@@ -7,7 +7,7 @@ import { PendingTakes } from "./pendingTakes";
 describe("pending takes", () => {
 	let dir: string;
 	beforeEach(() => {
-		dir = mkdtempSync(path.join(tmpdir(), "dawn-queue-"));
+		dir = mkdtempSync(path.join(tmpdir(), "don-queue-"));
 	});
 	afterEach(() => {
 		vi.restoreAllMocks();
@@ -90,7 +90,7 @@ describe("pending takes", () => {
 		vi.spyOn(console, "warn").mockImplementation(() => undefined);
 		queue.add(take, "Early stop");
 		expect(queue.next?.warning).toContain("Early stop");
-		expect(queue.next?.warning).toContain("Keep Dawn open");
+		expect(queue.next?.warning).toContain("Keep Don Recorder open");
 		expect(queue.consume()?.session).toEqual(take);
 	});
 

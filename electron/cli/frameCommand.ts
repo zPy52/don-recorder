@@ -14,7 +14,9 @@ export async function renderProjectFrame(
 	const { projectPath, outPath, atSec, fps } = command;
 	const raw: unknown = JSON.parse(await fs.readFile(projectPath, "utf8"));
 	if (!isAxcutDocumentFile(raw))
-		throw new Error("Open this legacy project in Dawn first and use its live edit.json path.");
+		throw new Error(
+			"Open this legacy project in Don Recorder first and use its live edit.json path.",
+		);
 	const doc = resolveDocumentMedia(parseDocumentFile(raw), projectPath);
 	const end = Math.max(0, ...doc.timeline.clips.map((clip) => clip.timelineEndSec));
 	const clips = buildNativeClipList(doc);

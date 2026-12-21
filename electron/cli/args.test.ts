@@ -171,7 +171,7 @@ describe("parseCliArgs", () => {
 		});
 	});
 
-	it("records directly into a Dawn edit file", () => {
+	it("records directly into a Don Recorder edit file", () => {
 		expect(parse(["record", "--project", "take 1/edit.json"])).toMatchObject({
 			kind: "record",
 			projectOut: inCwd("take 1/edit.json"),

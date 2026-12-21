@@ -1,10 +1,10 @@
 {
-	"name": "dawn-recorder",
-	"productName": "Dawn Recorder",
+	"name": "don-recorder",
+	"productName": "Don Recorder",
 	"private": true,
 	"version": "2.5.0",
 	"description": "Record your screen and edit video with a live JSON timeline",
-	"homepage": "https://github.com/zPy52/dawn-recorder",
+	"homepage": "https://github.com/zPy52/don-recorder",
 	"license": "MIT",
 	"type": "module",
 	"packageManager": "npm@10.9.4",
@@ -18,7 +18,7 @@
 	},
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/zPy52/dawn-recorder.git"
+		"url": "git+https://github.com/zPy52/don-recorder.git"
 	},
 	"contributors": [
 		{
@@ -40,6 +40,7 @@
 		"format": "biome format --write .",
 		"i18n:check": "node scripts/i18n-check.mjs",
 		"docs:check": "node scripts/check-docs.mjs",
+		"assets:icons": "electron scripts/don-icons.cjs && npm run assets:appx",
 		"assets:appx": "node scripts/generate-appx-assets.mjs",
 		"licenses:generate": "node scripts/generate-third-party-licenses.mjs",
 		"preview": "vite preview",
@@ -59,10 +60,10 @@
 		"build:native:win:arm64": "node scripts/build-windows-wgc-helper.mjs --arch arm64",
 		"build:win:arm64": "npm run build:native:win:arm64 && npm run fetch:ffmpeg && npm run fetch:onnxruntime && npm run stage:vcomp && npm run build:native:compositor && tsc && vite build && npm run licenses:generate && electron-builder --win --arm64 --config.npmRebuild=false",
 		"test": "vitest --run",
-		"build:dawn:mac": "npm run build:whisper-binaries && npm run build:mac -- --dir --publish never --config.npmRebuild=false",
-		"demo:dawn": "node scripts/dawn-demo.mjs",
-		"test:workspace": "node scripts/test-dawn-workspace.mjs",
-		"test:effects": "esbuild scripts/test-dawn-effects.ts --bundle --platform=node --format=cjs --external:electron --external:quickjs-emscripten --outfile=.vite-cache/test-dawn.cjs && electron .vite-cache/test-dawn.cjs",
+		"build:don:mac": "npm run build:whisper-binaries && npm run build:mac -- --dir --publish never --config.npmRebuild=false --config.mac.identity=- && node scripts/verify-don-mac.mjs",
+		"demo:don": "node scripts/don-demo.mjs",
+		"test:workspace": "node scripts/test-don-workspace.mjs",
+		"test:effects": "esbuild scripts/test-don-effects.ts --bundle --platform=node --format=cjs --external:electron --external:quickjs-emscripten --outfile=.vite-cache/test-don.cjs && electron .vite-cache/test-don.cjs",
 		"test:changed": "vitest --run --changed",
 		"wb": "vitest --run --config vitest.workbench.config.ts",
 		"wb:l0": "vitest --run --config vitest.workbench.config.ts workbench/l0",

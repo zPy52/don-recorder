@@ -108,6 +108,27 @@ describe("useScreenRecorder on a machine without a camera (#967)", () => {
 		expect(setRecordingPrefs).not.toHaveBeenCalled();
 	});
 
+	it.each([
+		["NotReadableError", "rec.cameraAccessError"],
+		["NotAllowedError", "recording.cameraBlocked"],
+	])("does not report a listed camera as missing on %s", async (name, message) => {
+		vi.spyOn(console, "warn").mockImplementation(() => undefined);
+		enumerateDevices = vi.fn(async () => [CAMERA]);
+		getUserMedia = vi.fn().mockRejectedValue(new DOMException("Cannot start video", name));
+		stub({ ...prefs(false), camDeviceId: CAMERA.deviceId, camDeviceName: CAMERA.label });
+		const view = renderHook(() => useScreenRecorder());
+		await waitFor(() => expect(view.result.current.recordingPrefsLoaded).toBe(true));
+
+		await act(async () => {
+			await view.result.current.setWebcamEnabled(true);
+		});
+
+		await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message));
+		expect(toast.error).not.toHaveBeenCalledWith("recording.cameraNotFound");
+		expect(view.result.current.webcamEnabled).toBe(false);
+		expect(view.result.current.webcamDeviceId).toBe(CAMERA.deviceId);
+	});
+
 	it("stores the camera as off when a stored 'on' cannot open it", async () => {
 		vi.spyOn(console, "warn").mockImplementation(() => undefined);
 		stub(prefs(true));

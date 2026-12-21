@@ -33,10 +33,10 @@ import styles from "./EditorShellV4.module.css";
 
 const ASSET_MIME = "application/x-axcut-asset";
 const THUMB_GRADIENTS = [
-	"linear-gradient(135deg, #fb7185, #f97316)",
-	"linear-gradient(135deg, #10b981, #0d986a)",
-	"linear-gradient(135deg, #fbbf24, #f59e0b)",
-	"linear-gradient(135deg, #38bdf8, #6366f1)",
+	"linear-gradient(135deg, #363a3f, #191919)",
+	"linear-gradient(135deg, #364659, #0d1726)",
+	"linear-gradient(135deg, #5d4434, #191919)",
+	"linear-gradient(135deg, #433e56, #191919)",
 ];
 
 function basename(path: string): string {
@@ -314,7 +314,7 @@ export function MediaStage({
 									justifyContent: "center",
 									gap: 7,
 									marginBottom: 16,
-									borderRadius: 9,
+									borderRadius: "var(--r-pill)",
 									border: "1px solid var(--accent)",
 									background: "var(--accent)",
 									color: "var(--accent-on)",

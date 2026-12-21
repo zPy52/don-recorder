@@ -9,7 +9,7 @@
 	"tooltips": {
 		"hideHUD": "Opnamebalk verbergen",
 		"hideHUDTip": "Verberg de opnamebalk. Toon hem opnieuw via het tray-pictogram.",
-		"closeApp": "Dawn Recorder afsluiten",
+		"closeApp": "Don Recorder afsluiten",
 		"restartRecording": "Deze opname verwijderen en een nieuwe starten",
 		"cancelRecording": "Deze opname stoppen en verwijderen",
 		"pauseRecording": "Opname pauzeren",
@@ -69,8 +69,8 @@
 		"screens": "Schermen ({{count}})",
 		"windows": "Vensters ({{count}})",
 		"emptyTitle": "Geen schermen of vensters gevonden",
-		"emptyDescription": "Als je zonet toestemming voor schermopname hebt gegeven, laad deze kiezer dan opnieuw. Op macOS moet je Dawn Recorder mogelijk opnieuw openen.",
-		"loadFailedDescription": "Dawn Recorder kon je schermen en vensters niet laden. Laad deze kiezer opnieuw en probeer het nogmaals.",
+		"emptyDescription": "Als je zonet toestemming voor schermopname hebt gegeven, laad deze kiezer dan opnieuw. Op macOS moet je Don Recorder mogelijk opnieuw openen.",
+		"loadFailedDescription": "Don Recorder kon je schermen en vensters niet laden. Laad deze kiezer opnieuw en probeer het nogmaals.",
 		"defaultSourceName": "Scherm"
 	},
 	"recording": {
@@ -84,13 +84,13 @@
 	"languageWithName": "Taal: {{language}}",
 	"systemLanguagePrompt": {
 		"title": "Je systeemtaal gebruiken?",
-		"description": "We hebben {{language}} gedetecteerd als je systeemtaal. Wil je Dawn Recorder overschakelen naar {{language}}?",
+		"description": "We hebben {{language}} gedetecteerd als je systeemtaal. Wil je Don Recorder overschakelen naar {{language}}?",
 		"switch": "Overschakelen naar {{language}}",
 		"keepDefault": "Huidige taal behouden"
 	},
 	"softwareEncoderFallback": {
 		"title": "Overgeschakeld op een back-upencoder",
-		"description": "De encoder van je grafische kaart is niet gestart, dus Dawn Recorder is overgeschakeld op een back-up. Je opname is in orde, al kan je computer iets harder werken.",
+		"description": "De encoder van je grafische kaart is niet gestart, dus Don Recorder is overgeschakeld op een back-up. Je opname is in orde, al kan je computer iets harder werken.",
 		"dismiss": "Begrepen",
 		"dontShowAgain": "Niet meer tonen"
 	},
@@ -107,7 +107,7 @@
 		"checkingForUpdates": "Controleren…"
 	},
 	"permissions": {
-		"title": "Dawn Recorder heeft enkele machtigingen nodig",
+		"title": "Don Recorder heeft enkele machtigingen nodig",
 		"subtitle": "macOS vraagt je om elke machtiging één keer te verlenen. Je kunt ze op elk moment wijzigen in Systeeminstellingen.",
 		"level": {
 			"required": "Vereist",
@@ -144,17 +144,17 @@
 			"continue": "Doorgaan",
 			"allow": "Toestaan",
 			"openSettings": "Instellingen openen",
-			"restart": "Dawn Recorder herstarten",
+			"restart": "Don Recorder herstarten",
 			"start": "Aan de slag"
 		},
 		"help": {
-			"screenPrompt": "macOS vraagt je daarna om Dawn Recorder in te schakelen in Systeeminstellingen.",
-			"screenSettings": "Schakel Dawn Recorder in via Systeeminstellingen. Als macOS aanbiedt om de app af te sluiten en opnieuw te openen, ga dan akkoord: dit venster komt terug.",
-			"screenNotListed": "Staat Dawn Recorder niet in de lijst? Klik op + en kies Dawn Recorder in Programma’s.",
-			"screenRestart": "Toegestaan. Dawn Recorder moet herstarten voordat het dit kan gebruiken.",
-			"screenRecurring": "Bij je eerste opname vraagt macOS of Dawn Recorder rechtstreeks toegang mag krijgen tot je scherm, zonder de systeemkiezer. Klik op Toestaan. macOS vraagt dit af en toe opnieuw. Dat is normaal.",
-			"systemAudioPrompt": "macOS vraagt je om Dawn Recorder toe te staan het geluid op te nemen dat je Mac afspeelt.",
-			"systemAudioRequested": "Als je nee hebt gezegd, schakel Dawn Recorder dan in onder “Alleen systeemaudio opnemen” in Systeeminstellingen."
+			"screenPrompt": "macOS vraagt je daarna om Don Recorder in te schakelen in Systeeminstellingen.",
+			"screenSettings": "Schakel Don Recorder in via Systeeminstellingen. Als macOS aanbiedt om de app af te sluiten en opnieuw te openen, ga dan akkoord: dit venster komt terug.",
+			"screenNotListed": "Staat Don Recorder niet in de lijst? Klik op + en kies Don Recorder in Programma’s.",
+			"screenRestart": "Toegestaan. Don Recorder moet herstarten voordat het dit kan gebruiken.",
+			"screenRecurring": "Bij je eerste opname vraagt macOS of Don Recorder rechtstreeks toegang mag krijgen tot je scherm, zonder de systeemkiezer. Klik op Toestaan. macOS vraagt dit af en toe opnieuw. Dat is normaal.",
+			"systemAudioPrompt": "macOS vraagt je om Don Recorder toe te staan het geluid op te nemen dat je Mac afspeelt.",
+			"systemAudioRequested": "Als je nee hebt gezegd, schakel Don Recorder dan in onder “Alleen systeemaudio opnemen” in Systeeminstellingen."
 		},
 		"footer": {
 			"screenRequired": "Schermopname is nodig om op te nemen.",

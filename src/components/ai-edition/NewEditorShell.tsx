@@ -28,7 +28,7 @@ import type {
 	AxcutShaderEffectRange,
 } from "@/lib/ai-edition/schema";
 import { withPastedShaderEffect } from "@/lib/ai-edition/shaderEffects";
-import { flushProject, useDawnFile } from "@/lib/ai-edition/store/dawnFiles";
+import { flushProject, useDonFile } from "@/lib/ai-edition/store/donFiles";
 import { useMcpDocumentHost } from "@/lib/ai-edition/store/mcpDocumentHost";
 import { saveWithDeadline, useProjectStore } from "@/lib/ai-edition/store/projectStore";
 import {
@@ -234,8 +234,10 @@ export function NewEditorShell() {
 	// v4 shell: three modes (Media / Edit / Rec), a collapsible agent (chat)
 	// column, and a floating facet inspector over the stage.
 	const [mode, setMode] = useState<EditorMode>("edit");
-	const fileError = useDawnFile(projectId);
-	const [collapsed, setCollapsed] = useState(() => localStorage.getItem("dawn:compact") === "true");
+	const fileError = useDonFile(projectId);
+	const [collapsed, setCollapsed] = useState(
+		() => (localStorage.getItem("don:compact") ?? localStorage.getItem("dawn:compact")) === "true",
+	);
 	const positions = useRef(new Map<string, number>());
 	const [chatOpen, setChatOpen] = useState(false);
 	const pendingChatPrompt = useChatPromptBus((s) => s.pending);
@@ -956,7 +958,7 @@ export function NewEditorShell() {
 		async (example = false) => {
 			try {
 				const result = example
-					? await window.electronAPI?.loadDawnExample?.()
+					? await window.electronAPI?.loadDonExample?.()
 					: await window.electronAPI?.loadProjectFile();
 				if (example && (!result?.success || !result.project))
 					throw new Error(result?.error ?? "The bundled example could not be opened.");
@@ -1918,7 +1920,7 @@ export function NewEditorShell() {
 						error={fileError}
 						collapsed={collapsed}
 						onToggle={() => {
-							localStorage.setItem("dawn:compact", String(!collapsed));
+							localStorage.setItem("don:compact", String(!collapsed));
 							setCollapsed(!collapsed);
 						}}
 						onNew={() => void requestProjectDialog("new")}
@@ -2104,7 +2106,7 @@ export function NewEditorShell() {
 				loadRecordings={nativeBridgeClient.aiEdition.recordings}
 				onBrowse={() => void handleBrowseProject()}
 				onExample={
-					window.electronAPI?.loadDawnExample ? () => void handleBrowseProject(true) : undefined
+					window.electronAPI?.loadDonExample ? () => void handleBrowseProject(true) : undefined
 				}
 			/>
 			<ManageRecordingsModal

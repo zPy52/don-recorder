@@ -128,7 +128,7 @@ jobs:
         run: |
           test -f "$(find release -name latest.yml | head -1)" \
             || { echo "::error::latest.yml missing — electron-updater has no feed to read"; exit 1; }
-          EXE="$(find release -name 'Openscreen.Setup.*-${{ matrix.arch }}.exe' | head -1)"
+          EXE="$(find release -name 'Don-Recorder.Setup.*-${{ matrix.arch }}.exe' | head -1)"
           test -f "$EXE" \
             || { echo "::error::no ${{ matrix.arch }} installer under release/"; exit 1; }
           VERSION="$(node -p "require('./package.json').version")"
@@ -138,12 +138,12 @@ jobs:
       - name: Upload Windows installer
         uses: actions/upload-artifact@v7
         with:
-          name: openscreen-windows-${{ matrix.arch }}
+          name: don-recorder-windows-${{ matrix.arch }}
           # The sidecar becomes latest.yml in publish-release; the .blockmap is what lets
           # electron-updater download a delta instead of the full ~243 MB installer.
           path: |
-            release/**/Openscreen.Setup.*.exe
-            release/**/Openscreen.Setup.*.exe.blockmap
+            release/**/Don-Recorder.Setup.*.exe
+            release/**/Don-Recorder.Setup.*.exe.blockmap
             release/**/update-info-win-*.json
           if-no-files-found: error
           retention-days: 30
@@ -154,7 +154,7 @@ jobs:
       - name: Verify the blockmap was produced
         shell: bash
         run: |
-          test -f "$(find release -name 'Openscreen.Setup.*.exe.blockmap' | head -1)" \
+          test -f "$(find release -name 'Don-Recorder.Setup.*.exe.blockmap' | head -1)" \
             || { echo "::error::blockmap missing — differential updates would silently degrade"; exit 1; }
 
   build-windows-store:
@@ -280,8 +280,8 @@ jobs:
       - name: Upload Windows Store package
         uses: actions/upload-artifact@v7
         with:
-          name: openscreen-windows-store
-          path: release/**/Openscreen.Setup.*.appx
+          name: don-recorder-windows-store
+          path: release/**/Don-Recorder.Setup.*.appx
           if-no-files-found: error
           retention-days: 30
 
@@ -495,7 +495,7 @@ jobs:
       # slow enough to be unusable, so a mislabelled DMG is a real user harm.
       - name: Verify .app architecture matches the job
         run: |
-          BIN="${{ steps.find_app.outputs.app_bundle }}/Contents/MacOS/Openscreen"
+          BIN="${{ steps.find_app.outputs.app_bundle }}/Contents/MacOS/Don Recorder"
           if [[ "${{ matrix.arch }}" == "arm64" ]]; then EXPECTED="arm64"; else EXPECTED="x86_64"; fi
           ACTUAL="$(lipo -archs "$BIN")"
           echo "job arch=${{ matrix.arch }}  expected=${EXPECTED}  actual=${ACTUAL}"
@@ -581,7 +581,7 @@ jobs:
           RELEASE_DIR="release/${VERSION}"
           # The instruction set, NOT the marketing name used for the DMG: electron-updater picks
           # the file for an Apple Silicon client by matching the literal substring "arm64".
-          ZIP="${RELEASE_DIR}/Openscreen-Mac-${{ matrix.arch }}-${VERSION}.zip"
+          ZIP="${RELEASE_DIR}/Don-Recorder-Mac-${{ matrix.arch }}-${VERSION}.zip"
           ditto -c -k --sequesterRsrc --keepParent "$APP" "$ZIP"
           node scripts/mac-update-feed.mjs describe "$ZIP" "$VERSION" \
             "${RELEASE_DIR}/update-info-${{ matrix.arch }}.json"
@@ -593,8 +593,8 @@ jobs:
       - name: Verify update ZIP
         run: |
           ZIP="${{ steps.update_zip.outputs.zip_path }}"
-          unzip -l "$ZIP" | grep -q "Openscreen.app/Contents/MacOS/" \
-            || { echo "::error::${ZIP} does not contain Openscreen.app/Contents/MacOS — ditto lost the bundle root"; exit 1; }
+          unzip -l "$ZIP" | grep -q "Don Recorder.app/Contents/MacOS/" \
+            || { echo "::error::${ZIP} does not contain Don Recorder.app/Contents/MacOS — ditto lost the bundle root"; exit 1; }
           if [ "${{ matrix.arch }}" = "arm64" ]; then
             case "$ZIP" in
               *arm64*) ;;
@@ -617,7 +617,7 @@ jobs:
             x64)   ARCH_LABEL="Intel" ;;
             *)     ARCH_LABEL="$ARCH" ;;
           esac
-          DMG_NAME="Openscreen-macOS-${ARCH_LABEL}-${VERSION}.dmg"
+          DMG_NAME="Don-Recorder-macOS-${ARCH_LABEL}-${VERSION}.dmg"
           RELEASE_DIR="release/${VERSION}"
           DMG_OUTPUT="${RELEASE_DIR}/${DMG_NAME}"
           STAGING="${RELEASE_DIR}/dmg-staging"
@@ -630,7 +630,7 @@ jobs:
 
           hdiutil create \
             -srcfolder "$STAGING" \
-            -volname "Openscreen" \
+            -volname "Don Recorder" \
             -fs HFS+ \
             -fsargs "-c c=64,a=16,e=16" \
             -format UDBZ \
@@ -708,7 +708,7 @@ jobs:
       - name: Upload macOS DMG
         uses: actions/upload-artifact@v7
         with:
-          name: openscreen-mac-${{ matrix.arch }}
+          name: don-recorder-mac-${{ matrix.arch }}
           # The DMG is what a new user downloads; the ZIP is what an existing install updates
           # from. The JSON sidecar is folded into a single latest-mac.yml in publish-release —
           # each arch is built on a different runner, so neither job can write the feed alone.
@@ -813,7 +813,7 @@ jobs:
       - name: Verify AppImage update information and sidecars
         run: |
           VERSION="$(node -p 'require("./package.json").version')"
-          EXPECTED='gh-releases-zsync|getopenscreen|openscreen|latest|Openscreen-Linux-*.AppImage.zsync'
+          EXPECTED='gh-releases-zsync|zPy52|don-recorder|latest|Don-Recorder-Linux-*.AppImage.zsync'
           # Helper-only prereleases can be selected by AppImageUpdate's latest-all channel.
           # RCs keep using electron-updater; their .zsync is available by its explicit URL.
           if [[ "$VERSION" == *-* ]]; then EXPECTED=''; fi
@@ -861,7 +861,7 @@ jobs:
       - name: Upload Linux packages
         uses: actions/upload-artifact@v7
         with:
-          name: openscreen-linux
+          name: don-recorder-linux
           path: |
             release/**/*.AppImage
             release/**/*.AppImage.zsync
@@ -963,37 +963,37 @@ jobs:
           echo "prerelease_flag=$PRERELEASE_FLAG" >> "$GITHUB_OUTPUT"
           echo "notes_start_tag=$NOTES_START_TAG" >> "$GITHUB_OUTPUT"
 
-      # By name, not `pattern: openscreen-windows-*`: that pattern also matches
-      # openscreen-windows-store, and publish-release does not wait for the Store job, so
+      # By name, not `pattern: don-recorder-windows-*`: that pattern also matches
+      # don-recorder-windows-store, and publish-release does not wait for the Store job, so
       # whether its .appx reached the GitHub release depended on which job finished first.
       - name: Download Windows x64 installer
         uses: actions/download-artifact@v8
         with:
-          name: openscreen-windows-x64
+          name: don-recorder-windows-x64
           path: artifacts/windows-x64
 
       - name: Download Windows arm64 installer
         uses: actions/download-artifact@v8
         with:
-          name: openscreen-windows-arm64
+          name: don-recorder-windows-arm64
           path: artifacts/windows-arm64
 
       - name: Download macOS arm64 DMG
         uses: actions/download-artifact@v8
         with:
-          name: openscreen-mac-arm64
+          name: don-recorder-mac-arm64
           path: artifacts/mac-arm64
 
       - name: Download macOS x64 DMG
         uses: actions/download-artifact@v8
         with:
-          name: openscreen-mac-x64
+          name: don-recorder-mac-x64
           path: artifacts/mac-x64
 
       - name: Download Linux packages
         uses: actions/download-artifact@v8
         with:
-          name: openscreen-linux
+          name: don-recorder-linux
           path: artifacts/linux
 
       # The two arches are built on different runners, so neither macOS job can write the feed:
@@ -1100,7 +1100,7 @@ jobs:
               # Not on an RC: an RC goes to people who already follow the repo, and
               # its body comes from --notes-file above, where a --notes would be a
               # conflicting second source rather than a prefix.
-              STAR_LINE="If OpenScreen saves you time, a star on the repo helps others find it."
+              STAR_LINE="If Don Recorder saves you time, a star on the repo helps others find it."
               if [[ -n "$NOTES_START_TAG" ]]; then
                 NOTES_ARGS=(--generate-notes --notes-start-tag "$NOTES_START_TAG" --notes "$STAR_LINE")
               else
@@ -1277,7 +1277,7 @@ jobs:
         if: steps.store.outputs.enabled == 'true'
         uses: actions/download-artifact@v4
         with:
-          name: openscreen-windows-store
+          name: don-recorder-windows-store
           path: artifacts/store
 
       - name: Configure Microsoft Store CLI
@@ -1319,7 +1319,7 @@ jobs:
           # The positional argument is the project root, NOT the package — passing
           # the .appx there is what failed the first real run of this job on
           # v1.9.5: "We could not find a project publisher for the project at
-          # ...Openscreen.Setup.1.9.5.appx". The package goes through the option
+          # ...Don-Recorder.Setup.1.9.5.appx". The package goes through the option
           # below, which takes the DIRECTORY holding it — the CLI's own usage
           # says `-i, --inputDirectory`, and rejects the `--inputFile` that
           # Microsoft Learn documents. The binary wins.

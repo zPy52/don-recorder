@@ -33,7 +33,7 @@ describe("stable release notes", () => {
 	it("prepends the star line to every stable release", () => {
 		const { stable } = releaseNotesArms();
 		expect(stable).toContain(
-			'STAR_LINE="If OpenScreen saves you time, a star on the repo helps others find it."',
+			'STAR_LINE="If Don Recorder saves you time, a star on the repo helps others find it."',
 		);
 		// Both branches of the notes-start-tag choice, not just the one that happens to come
 		// first: a release cut with no previous tag is exactly when nobody is watching.
