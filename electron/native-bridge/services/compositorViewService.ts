@@ -20,6 +20,7 @@ import type {
 	CompositorSharedFrameMeta,
 	CompositorSharedFrameReceipt,
 } from "../../../src/native/contracts";
+import { withHtmlEffects } from "../../ai-edition/effect-renderer";
 import type { ExportJob } from "../../ipc/exportJobs";
 import type {
 	ClipInput,
@@ -845,12 +846,47 @@ export class CompositorViewService {
 		addon.presentTime(id, seconds);
 	}
 
-	setScene(id: number, sceneJson: string): void {
+	private readonly latestScene = new Map<number, symbol>();
+	async setScene(id: number, sceneJson: string): Promise<void> {
 		const addon = this.ensureAddon();
 		if (!addon) {
 			return;
 		}
-		addon.setScene(id, resolveSceneAssetPaths(sceneJson));
+		const token = Symbol();
+		this.latestScene.set(id, token);
+		const publish = (scene: string) => {
+			if (this.latestScene.get(id) === token) addon.setScene(id, resolveSceneAssetPaths(scene));
+		};
+		if (!sceneJson.includes('"htmlEffects"')) {
+			publish(sceneJson);
+			return;
+		}
+		// A cold overlay can take several seconds to render. Do not leave the
+		// previous project's camera, subtitles or cuts on a newly opened take.
+		let showingBase = false;
+		const showBase = () => {
+			if (showingBase || this.latestScene.get(id) !== token) return;
+			const base = JSON.parse(sceneJson);
+			delete base.htmlEffects;
+			publish(JSON.stringify(base));
+			showingBase = true;
+		};
+		const timer = setTimeout(() => {
+			try {
+				showBase();
+			} catch (error) {
+				console.warn("Could not display base scene", error);
+			}
+		}, 160);
+		try {
+			publish(await withHtmlEffects(sceneJson));
+		} catch (error) {
+			if (this.latestScene.get(id) !== token) return;
+			showBase();
+			throw error;
+		} finally {
+			clearTimeout(timer);
+		}
 	}
 
 	setActiveClip(
@@ -869,6 +905,7 @@ export class CompositorViewService {
 	}
 
 	destroyView(id: number): void {
+		this.latestScene.delete(id);
 		const addon = this.ensureAddon();
 		this.rects.delete(id);
 		this.sharedViews.delete(id);
@@ -900,7 +937,7 @@ export class CompositorViewService {
 		return addon.exportMulti(
 			clips,
 			target,
-			sceneJson ? resolveSceneAssetPaths(sceneJson) : undefined,
+			sceneJson ? resolveSceneAssetPaths(await withHtmlEffects(sceneJson)) : undefined,
 			params,
 			onProgress,
 			control,
@@ -918,7 +955,13 @@ export class CompositorViewService {
 	): Promise<Array<{ index: number; width: number; height: number; jpeg: Buffer }> | null> {
 		const addon = this.ensureAddon();
 		if (!addon || typeof addon.renderFrames !== "function") return null;
-		return addon.renderFrames(clips, resolveSceneAssetPaths(sceneJson), fps, frames, maxWidth);
+		return addon.renderFrames(
+			clips,
+			resolveSceneAssetPaths(await withHtmlEffects(sceneJson)),
+			fps,
+			frames,
+			maxWidth,
+		);
 	}
 
 	/** `startGifExport` for MP4, except that an addon built before MP4 cancellation still
@@ -969,7 +1012,7 @@ export class CompositorViewService {
 		return addon.exportGif(
 			clips,
 			target,
-			sceneJson ? resolveSceneAssetPaths(sceneJson) : undefined,
+			sceneJson ? resolveSceneAssetPaths(await withHtmlEffects(sceneJson)) : undefined,
 			params,
 			onProgress,
 			control,

@@ -112,7 +112,9 @@ export function EditorEmptyState({
 			setIsDraggingOver(false);
 			const files = Array.from(e.dataTransfer.files);
 			if (files.length === 0) return;
-			const projectFile = files.find((f) => f.name.endsWith(".openscreen"));
+			const projectFile = files.find(
+				(f) => f.name.endsWith(".openscreen") || f.name === "edit.json",
+			);
 			if (!projectFile) {
 				setDropError("unsupported-format");
 				return;

@@ -45,6 +45,23 @@ describe("importProjectFile", () => {
 		expect((await service.getProject(projectId)).project.title).toBe("Edited over MCP");
 	});
 
+	it("imports backups and duplicates into independent projects", async () => {
+		const original = await service.createProject("Current edit");
+		const backup = { ...original, project: { ...original.project, title: "Backup" } };
+		const first = await importProjectFile(backup);
+		const second = await importProjectFile(backup);
+		expect(new Set([original.project.id, first.projectId, second.projectId]).size).toBe(3);
+		expect((await service.getProject(original.project.id)).project.title).toBe("Current edit");
+		expect((await service.getProject(first.projectId)).project.title).toBe("Backup");
+		expect((await service.getProject(second.projectId)).project.title).toBe("Backup");
+	});
+
+	it("rejects mismatched IDs when reopening managed files", async () => {
+		const original = await service.createProject("Current edit");
+		await expect(importProjectFile(original, "other")).rejects.toThrow(/project ID/);
+		expect(await service.listProjects()).toHaveLength(1);
+	});
+
 	it("saves a file from outside the projects folder as a project", async () => {
 		const doc = createEmptyDocument({ projectId: "proj_imported", title: "Imported" });
 		const file = path.join(otherDir, "proj_imported.openscreen");

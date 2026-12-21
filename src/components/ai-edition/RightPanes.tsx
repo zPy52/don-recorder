@@ -50,11 +50,7 @@ import {
 import { toast } from "sonner";
 import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import { toFileUrl } from "@/components/video-editor/projectPersistence";
-import {
-	WALLPAPER_MOTIONS,
-	type WallpaperMotion,
-	type WebcamBackgroundMode,
-} from "@/components/video-editor/types";
+import { type WebcamBackgroundMode } from "@/components/video-editor/types";
 import { useI18n, useScopedT } from "@/contexts/I18nContext";
 import { resolveCaptionLane } from "@/lib/ai-edition/captions/settings";
 import {
@@ -126,6 +122,7 @@ import {
 import { gradientSeedColor, oneColorGradient } from "@/lib/gradientBuilder";
 import {
 	DEFAULT_WEBCAM_ROUNDNESS,
+	EDGE_TO_EDGE_FRAME,
 	FRAME_THEMES,
 	type FrameTheme,
 	RECORDING_FRAMES,
@@ -151,8 +148,7 @@ import {
 	SEGMENTATION_WIDTH,
 	segmentCameraFrame,
 } from "@/native/compositorViewClient";
-import { ROUNDNESS_SLIDER_MAX_PX } from "@/native/paramUnits";
-import { wallpaperAcceptsMotion } from "@/native/sceneDescription";
+
 import { ASPECT_RATIO_PRESETS, type AspectRatio } from "@/utils/aspectRatioUtils";
 import { useClickSound } from "../../hooks/useClickSound";
 import { useCanSegmentCamera } from "../../native/hooks/useSegmentationSupport";
@@ -163,6 +159,7 @@ import styles from "./NewEditorShell.module.css";
 import { useRecordedCursorTypes } from "./recordedCursorTypes";
 import { useTranscriptionLabel } from "./TranscriptionStatus";
 import { transcriptionBusyLabel } from "./transcriptionBusyLabel";
+import { HtmlEffects } from "./v4/HtmlEffects";
 import { LayoutPicker } from "./v4/LayoutPicker";
 
 interface PaneProps {
@@ -382,84 +379,6 @@ function useWallpaperFileInput(onPicked: (dataUrl: string) => void): {
 			/>
 		),
 	};
-}
-
-const WALLPAPER_MOTION_LABEL_KEYS: Record<WallpaperMotion, string> = {
-	none: "background.motionNone",
-	drift: "background.motionDrift",
-	aurora: "background.motionAurora",
-	waves: "background.motionWaves",
-};
-
-// Wallpaper picker — image / solid color / gradient tabs.
-//
-// Wallpapers round-trip through the legacyEditor envelope exactly as they did
-// in the v2 editor: gradient strings stay as-is, colors as `#hex`, and image
-// paths are restricted to `/wallpapers/...` or the user's own data: URLs from
-// the upload custom flow.
-function BackgroundSection() {
-	const ts = useScopedT("settings");
-	const { settings, set, setLive, commit, hasDocument } = useEditorSettings();
-	const { pick: handlePickFile, input: fileInput } = useWallpaperFileInput((dataUrl) =>
-		set({ wallpaper: dataUrl }),
-	);
-
-	return (
-		<>
-			<div className={styles.sectionLabel}>{ts("background.title")}</div>
-			{/* Inline, the way Screen Studio sets it: the choice sits on the pane at a glance
-			    instead of behind a trigger. Small swatches, eight to a row, are what keep it
-			    from pushing the rest of the pane below the fold. */}
-			<WallpaperPicker
-				value={settings.wallpaper}
-				hasDocument={hasDocument}
-				onChange={(url) => void set({ wallpaper: url })}
-				onLiveChange={(url) => setLive({ wallpaper: url })}
-				onCommit={commit}
-				onPickFile={handlePickFile}
-			/>
-			{fileInput}
-			{/* Only a gradient or an image can move, so the row comes with one instead of sitting
-			    greyed out under a solid colour. The stored choice is kept and comes back with the
-			    next wallpaper that moves. */}
-			{wallpaperAcceptsMotion(settings.wallpaper) ? (
-				<div className={`${styles.field} ${styles.fieldStack}`}>
-					<span className={styles.fieldLabel}>{ts("background.motion")}</span>
-					<ChoiceRow<WallpaperMotion>
-						label={ts("background.motion")}
-						options={WALLPAPER_MOTIONS.map((motion) => ({
-							value: motion,
-							label: ts(WALLPAPER_MOTION_LABEL_KEYS[motion]),
-						}))}
-						value={settings.wallpaperMotion}
-						disabled={!hasDocument}
-						onChange={(motion) => void set({ wallpaperMotion: motion })}
-					/>
-				</div>
-			) : null}
-			{/* Reads in the order it acts: pick a background, then blur it. Lived under
-			    "Effects" while that was a separate facet, which is how a control named
-			    "Blur BG" ended up in the tab that doesn't say background. */}
-			<div className={styles.sliderGrid}>
-				<SliderCell
-					label={ts("effects.blurBg")}
-					value={settings.backgroundBlur * 100}
-					min={0}
-					max={100}
-					defaultValue={DEFAULT_EDITOR_SETTINGS.backgroundBlur * 100}
-					suffix="%"
-					disabled={!hasDocument}
-					onChange={(v) => {
-						setLive({ backgroundBlur: v / 100 });
-						if (isNativeCompositorActive()) {
-							setNativeParam("backgroundBlur", v / 100);
-						}
-					}}
-					onCommit={() => void commit()}
-				/>
-			</div>
-		</>
-	);
 }
 
 // keep the user's last data: URL after they switch tabs so the Image
@@ -2363,19 +2282,7 @@ const FRAME_THEME_LABEL_KEYS: Record<FrameTheme, string> = {
 	dark: "effects.frameThemeDark",
 };
 
-/**
- * One pane for everything that shapes the composition.
- *
- * Background and Effects used to be two facets, and four of Effects' five controls were
- * background controls in disguise: the blur blurs the background, the shadow falls ON the
- * background, and roundness and padding exist only to let it show through. So a user who
- * wanted no background at all opened "Background", found nothing but wallpapers, and filed
- * #84. The split had no seam to sit on — it just hid the answer in the tab that doesn't say
- * "background".
- *
- * Merged, the sections read as what they are: pick a background, decide how the recording
- * sits on it, then the one control that is about neither.
- */
+/** Output shape, motion, and timed HTML effects. */
 export function VideoEffectsPane() {
 	const ts = useScopedT("settings");
 	const { settings, set, setLive, commit, hasDocument } = useEditorSettings();
@@ -2406,44 +2313,30 @@ export function VideoEffectsPane() {
 		[document],
 	);
 	const fillActive = settings.formatFollowCursor === true && fillAvailability === "available";
-	// Filling is the default for a format picked from now on; a project that already had one
-	// keeps showing its recording whole until the user says otherwise.
-	const fillDefault = settings.formatFollowCursor === null ? { formatFollowCursor: true } : {};
-	// The padding a drag started from, held until its release: the Roundness row follows it and
-	// not the live value. Added or dropped mid-drag, the row reflowed the pane under the pointer
-	// dragging the slider: a clamped scroll on the way to 0, a scrollbar appearing on the way
-	// out of it.
-	const [scrubStartPadding, setScrubStartPadding] = useState<number | null>(null);
+	// Changing aspect ratio never opts a project into cursor tracking.
+	const hasFraming = (Object.keys(EDGE_TO_EDGE_FRAME) as (keyof typeof EDGE_TO_EDGE_FRAME)[]).some(
+		(key) => settings[key] !== EDGE_TO_EDGE_FRAME[key],
+	);
 	const { locale } = useI18n();
 	const clipCountLabel = (count: number) => ts(pluralKey(locale, count), { count });
 
-	// Le rayon natif = rayon de base de la fixture (~24px @1920) × cette échelle. Diviser la
-	// valeur px de l'UI par ce même rayon de base fait que le coin natif ≈ les px affichés
-	// (au lieu de plafonner à ~24px comme avec /64).
-	const NATIVE_SCREEN_BASE_RADIUS_PX = 24;
-	// Sous un cadre, Roundness se lit en % de la course propre au cadre (cf. le slider).
-	const framed = settings.frame !== "none";
-	const roundnessScale = framed ? 100 / ROUNDNESS_SLIDER_MAX_PX : 1;
 	// La synchro initiale de ces params vit dans NativeCompositorOverlay
 	// (`pushAllNativeParams`) : l'inspecteur n'affiche qu'un panneau a la fois, donc
 	// un effet de montage ici ne poussait rien tant que ce panneau precis n'avait pas
 	// ete ouvert. Les handlers par controle ci-dessous poussent toujours leurs diffs.
 
 	return (
-		<Pane
-			title={ts("effects.title")}
-			icon={<Sliders size={16} />}
-			// Two complete sentences, one per merged half, rather than a third string to
-			// translate 13 times — both already exist in every locale and neither is a
-			// fragment of the other, so joining them survives translation and RTL alike.
-			helpText={`${ts("background.help")} ${ts("effects.help")}`}
-		>
-			<BackgroundSection />
-			{/* #84, "how do I turn the background off", has no button of its own: Padding at 0
-			    under Auto or an Original format frames the recording alone, and without a frame
-			    the corners go square with it (see `roundnessFrac`). A "Fit" action did the same
-			    in one click, but it rewrote four settings while naming none, and its menu
-			    repeated the Original row. */}
+		<Pane title={ts("effects.title")} icon={<Sliders size={16} />} helpText={ts("effects.help")}>
+			<HtmlEffects />
+			{hasFraming && (
+				<button
+					type="button"
+					className="rounded-lg border border-[var(--border)] px-3 py-2 text-xs hover:bg-[var(--surface-2)]"
+					onClick={() => void set(EDGE_TO_EDGE_FRAME)}
+				>
+					Remove framing
+				</button>
+			)}
 			<div className={styles.sectionLabel}>{ts("effects.frame")}</div>
 			{/* The output shape moved here from the timeline toolbar. It is the one setting the
 			    other three depend on — padding, roundness and shadow only mean anything against
@@ -2484,9 +2377,7 @@ export function VideoEffectsPane() {
 					value={settings.aspectRatio}
 					disabled={!hasDocument}
 					describedBy={settings.aspectRatio === "auto" && !autoAvailable ? autoStateId : undefined}
-					onChange={(aspectRatio) =>
-						void set(aspectRatio === "auto" ? { aspectRatio } : { aspectRatio, ...fillDefault })
-					}
+					onChange={(aspectRatio) => void set({ aspectRatio })}
 				/>
 				{/* The timeline's own shapes. Token first, then the pixel size: here a button names
 				    an output FORMAT, so the ratio is the identity. */}
@@ -2509,7 +2400,7 @@ export function VideoEffectsPane() {
 							})}
 							value={settings.aspectRatio}
 							disabled={!hasDocument}
-							onChange={(aspectRatio) => void set({ aspectRatio, ...fillDefault })}
+							onChange={(aspectRatio) => void set({ aspectRatio })}
 						/>
 					</>
 				) : null}
@@ -2578,68 +2469,6 @@ export function VideoEffectsPane() {
 					/>
 				</div>
 			) : null}
-			{namedLevelRow(
-				ts("effects.shadow"),
-				SHADOW_LEVELS.map((level) => ({ value: level.value, label: ts(level.labelKey) })),
-				settings.shadowIntensity,
-				!hasDocument,
-				(shadowIntensity) => {
-					void set({ shadowIntensity });
-					if (isNativeCompositorActive()) setNativeParam("shadow", shadowIntensity);
-				},
-			)}
-			<div className={styles.sliderGrid}>
-				<SliderCell
-					label={ts("effects.padding")}
-					value={settings.padding}
-					min={0}
-					max={100}
-					defaultValue={DEFAULT_EDITOR_SETTINGS.padding}
-					suffix="%"
-					disabled={!hasDocument}
-					onChange={(v) => {
-						setScrubStartPadding((start) => start ?? settings.padding);
-						// Roundness is left as stored: at 0 the scene squares the corners, and the
-						// value is back when the padding is (`buildSceneDescription`).
-						setLive({ padding: v });
-						if (isNativeCompositorActive()) {
-							setNativeParam("padding", v / 100);
-						}
-					}}
-					onCommit={() => {
-						setScrubStartPadding(null);
-						void commit();
-					}}
-				/>
-				{/* At 0% padding the corners only go square without a frame (`roundnessFrac`): under
-				    one, the frame meets the edges and the footage keeps the corners this sets. */}
-				{(scrubStartPadding ?? settings.padding) > 0 || framed ? (
-					<>
-						{/* Under a frame the slider spans 0 → the most that frame wears well (the native
-				    `frame_roundness_cap`), so its travel reads as a share of that range, not as
-				    pixels it no longer draws. The stored value stays in pixels either way. */}
-						<SliderCell
-							label={ts("effects.roundness")}
-							hint={framed ? ts("effects.roundnessFrameHelp") : undefined}
-							value={settings.borderRadius * roundnessScale}
-							min={0}
-							max={ROUNDNESS_SLIDER_MAX_PX * roundnessScale}
-							defaultValue={DEFAULT_EDITOR_SETTINGS.borderRadius * roundnessScale}
-							step={framed ? 1 : 0.5}
-							suffix={framed ? "%" : "px"}
-							disabled={!hasDocument}
-							onChange={(v) => {
-								const px = v / roundnessScale;
-								setLive({ borderRadius: px });
-								if (isNativeCompositorActive()) {
-									setNativeParam("roundness", px / NATIVE_SCREEN_BASE_RADIUS_PX);
-								}
-							}}
-							onCommit={() => void commit()}
-						/>
-					</>
-				) : null}
-			</div>
 			{/* Alone in its section, and correctly so: this blurs the RECORDING as it moves
 			    (zooms, layout changes) — see `effects.motion_blur` driving the tap count in
 			    frame_geometry.rs. It is the one control here that never touches the

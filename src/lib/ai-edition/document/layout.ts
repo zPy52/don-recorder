@@ -173,7 +173,10 @@ export function sampleLayoutRegionsAt(
 			? regions.find((r) => r.clipId === region.clipId && Math.abs(r.endMs - region.startMs) < 1)
 			: undefined;
 	const duration = region
-		? Math.min(LAYOUT_TRANSITION_SECONDS * 1000, (region.endMs - region.startMs) / 2)
+		? Math.min(
+				region.transitionMs ?? LAYOUT_TRANSITION_SECONDS * 1000,
+				(region.endMs - region.startMs) / 2,
+			)
 		: 0;
 	const linear =
 		region && previous && !previous.legacyCamera && duration > 0
@@ -181,6 +184,8 @@ export function sampleLayoutRegionsAt(
 			: 1;
 	return {
 		preset,
+		anchor: region?.anchor,
+		fromAnchor: previous?.anchor,
 		fromPreset: previous?.legacyCamera ? undefined : previous?.preset,
 		progress: linear * linear * (3 - 2 * linear),
 	};
@@ -193,7 +198,12 @@ function writeRuns(document: AxcutDocument, runs: LayoutRegion[]): AxcutDocument
 	);
 	const next = { ...document, legacyEditor: legacy, layoutRegions: anchored };
 	const merged = layoutRuns(next);
-	if (merged.length === 1 && !merged[0].member.legacyCamera) {
+	if (
+		merged.length === 1 &&
+		!merged[0].member.anchor &&
+		merged[0].member.transitionMs === undefined &&
+		!merged[0].member.legacyCamera
+	) {
 		return {
 			...next,
 			layoutRegions: [],
@@ -209,6 +219,8 @@ function asRegion(run: ReturnType<typeof layoutRuns>[number]): LayoutRegion {
 		startMs: run.start * 1000,
 		endMs: run.end * 1000,
 		preset: run.member.preset,
+		...(run.member.anchor ? { anchor: run.member.anchor } : {}),
+		...(run.member.transitionMs !== undefined ? { transitionMs: run.member.transitionMs } : {}),
 		...(run.member.legacyCamera ? { legacyCamera: run.member.legacyCamera } : {}),
 	};
 }
@@ -218,16 +230,30 @@ export function addLayoutChange(
 	document: AxcutDocument,
 	timeSec: number,
 	preset: LayoutPreset,
+	anchor?: LayoutRegion["anchor"],
+	transitionMs?: number,
 ): AxcutDocument {
 	if (!Number.isFinite(timeSec)) return document;
 	const runs = layoutRuns(document);
 	const active = runs.findIndex((r) => timeSec >= r.start && timeSec < r.end);
-	if (active < 0 || (runs[active].member.preset === preset && !runs[active].member.legacyCamera))
+	if (
+		active < 0 ||
+		(runs[active].member.preset === preset &&
+			runs[active].member.anchor === anchor &&
+			!runs[active].member.legacyCamera)
+	)
 		return document;
 	const regions = runs.map(asRegion);
 	const old = { ...regions[active], legacyCamera: undefined };
 	const startMs = Math.max(old.startMs, Math.round(timeSec * 1000));
-	const replacement = { id: createId("layout"), startMs, endMs: old.endMs, preset };
+	const replacement = {
+		id: createId("layout"),
+		startMs,
+		endMs: old.endMs,
+		preset,
+		...(anchor ? { anchor } : {}),
+		...(transitionMs === undefined ? {} : { transitionMs }),
+	};
 	regions.splice(
 		active,
 		1,
@@ -265,15 +291,31 @@ export function setLayoutPreset(
 	document: AxcutDocument,
 	id: string,
 	preset: LayoutPreset,
+	anchor?: LayoutRegion["anchor"],
+	transitionMs?: number,
 ): AxcutDocument {
 	const runs = layoutRuns(document);
 	const existing = runs.find((r) => r.ids.includes(id));
-	if (!existing || (existing.member.preset === preset && !existing.member.legacyCamera))
+	if (
+		!existing ||
+		(existing.member.preset === preset &&
+			existing.member.anchor === anchor &&
+			(transitionMs === undefined || transitionMs === existing.member.transitionMs) &&
+			!existing.member.legacyCamera)
+	)
 		return document;
 	return writeRuns(
 		document,
 		runs.map((r) =>
-			r.ids.includes(id) ? { ...asRegion(r), preset, legacyCamera: undefined } : asRegion(r),
+			r.ids.includes(id)
+				? {
+						...asRegion(r),
+						preset,
+						anchor,
+						...(transitionMs === undefined ? {} : { transitionMs }),
+						legacyCamera: undefined,
+					}
+				: asRegion(r),
 		),
 	);
 }

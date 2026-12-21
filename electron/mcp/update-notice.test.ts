@@ -33,7 +33,7 @@ function release(tag: string) {
 		status: 200,
 		json: async () => ({
 			tag_name: tag,
-			html_url: `https://github.com/getopenscreen/openscreen/releases/tag/${tag}`,
+			html_url: `https://github.com/zPy52/dawn-recorder/releases/tag/${tag}`,
 			draft: false,
 			prerelease: false,
 		}),
@@ -54,9 +54,9 @@ describe("updateNotice", () => {
 	// The user updates, not the agent: the line hands them the news and keeps the agent off it.
 	it("names both versions and leaves the update to the user", () => {
 		const notice = updateNotice("2.1.2", { latestVersion: "2.2.0", checkedAt: 0 });
-		expect(notice).toContain("OpenScreen 2.2.0 is available; this is 2.1.2.");
-		expect(notice).toContain("the OpenScreen app shows an update button");
-		expect(notice).toContain("Never update OpenScreen yourself.");
+		expect(notice).toContain("Dawn Recorder 2.2.0 is available; this is 2.1.2.");
+		expect(notice).toContain("the Dawn Recorder app shows an update button");
+		expect(notice).toContain("Never update Dawn Recorder yourself.");
 	});
 
 	// Through the server itself, as a client receives it in the initialize answer: a dropped

@@ -43,7 +43,7 @@ export const DEFAULT_RECORDING_PREFERENCES: RecordingPreferences = {
 	systemAudioEnabled: false,
 	cursorCaptureMode: "editable-overlay",
 	hideDesktopIcons: false,
-	autoZoomEnabled: true,
+	autoZoomEnabled: false,
 };
 
 export interface RecordingSourceDescriptor {

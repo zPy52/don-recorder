@@ -51,7 +51,23 @@ interface Window {
 		) => Promise<{ success: boolean }>;
 
 		getSources: (opts: Electron.SourcesOptions) => Promise<ProcessedDesktopSource[]>;
-		switchToEditor: () => Promise<void>;
+		switchToEditor: (recordingReady?: boolean) => Promise<void>;
+		dawnEdit?: {
+			(id: string, action: "path"): Promise<string>;
+			(id: string, action: "reveal"): Promise<void>;
+			(id: string, action: "pack"): Promise<string | null>;
+			(
+				id: string,
+				action: "check",
+			): Promise<{
+				version: string;
+				document: import("../src/lib/ai-edition/schema").AxcutDocument;
+			} | null>;
+			(id: string, action: "accept", version: string): Promise<boolean>;
+		};
+		openArea?: () => Promise<void>;
+		finishArea?: (area?: import("../src/lib/captureArea").Area) => void;
+		onRecordingReady?: (callback: () => void) => () => void;
 		switchToHud: () => Promise<void>;
 		startNewRecording: () => Promise<{ success: boolean; error?: string }>;
 		openSourceSelector: () => Promise<{

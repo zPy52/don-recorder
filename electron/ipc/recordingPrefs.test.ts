@@ -23,7 +23,7 @@ const defaults: RecordingPrefs = {
 	systemAudioEnabled: false,
 	cursorCaptureMode: "editable-overlay",
 	hideDesktopIcons: false,
-	autoZoomEnabled: true,
+	autoZoomEnabled: false,
 };
 let dir: string;
 beforeEach(() => {

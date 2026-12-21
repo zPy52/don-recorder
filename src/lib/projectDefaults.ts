@@ -233,29 +233,32 @@ export interface ProjectAppearanceDefaults {
 	autoFocusAll: boolean;
 }
 
-/** The factory appearance every new project starts from. */
-export const DEFAULT_PROJECT_APPEARANCE: ProjectAppearanceDefaults = {
-	wallpaper: "/wallpapers/wallpaper11.jpg",
+/** Also used to remove old project framing without resetting the camera or cursor. */
+export const EDGE_TO_EDGE_FRAME = {
+	wallpaper: "#000000",
 	wallpaperMotion: "none",
 	frame: "none",
+	shadowIntensity: 0,
+	backgroundBlur: 0,
+	borderRadius: 0,
+	padding: 0,
+} as const;
+
+/** The factory appearance every new project starts from. */
+export const DEFAULT_PROJECT_APPEARANCE: ProjectAppearanceDefaults = {
+	...EDGE_TO_EDGE_FRAME,
 	frameTheme: "light",
 	// Auto: the frame follows the recording, its crop, the camera layout and the padding.
 	// Documents from before it stored no ratio and read 16:9; the v8 upgrader pins that.
 	aspectRatio: "auto",
-	// 0.2 peaked at 9% opacity: a shadow nobody could see. 0.6 is 27%, the card lifts off the
-	// wallpaper without a halo.
-	shadowIntensity: 0.6,
-	backgroundBlur: 0,
 	motionBlurAmount: 0.2,
 	// On: it only acts on tilted zooms, where the blur already scales with the real angle.
 	depthOfField: true,
-	borderRadius: 40,
-	padding: 50,
 	webcamLayoutPreset: "picture-in-picture",
 	webcamMaskShape: "square",
 	webcamRoundness: DEFAULT_WEBCAM_ROUNDNESS.square,
 	webcamMirrored: false,
-	webcamReactiveZoom: true,
+	webcamReactiveZoom: false,
 	webcamSizePreset: 40,
 	webcamShadowIntensity: 0.6,
 	webcamAnchor: "bottom-right",

@@ -70,7 +70,7 @@ let shimRecordingPrefs: ShimRecordingPrefs = {
 	camDeviceName: null,
 	systemAudioEnabled: false,
 	cursorCaptureMode: "editable-overlay",
-	autoZoomEnabled: true,
+	autoZoomEnabled: false,
 };
 const shimRecordingPrefsListeners = new Set<(prefs: ShimRecordingPrefs) => void>();
 const shimSelectedSourceListeners = new Set<(source: ShimDesktopSource | null) => void>();

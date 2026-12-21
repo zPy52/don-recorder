@@ -2353,6 +2353,10 @@ impl Compositor {
                         match self.load_image_texture(src) {
                             Ok((tex, w, h)) => {
                                 let e = (tex, w, h, src.len());
+                                // Keep only a few sampled HTML textures resident while scrubbing.
+                                if a.id.starts_with("dawn-html-") && self.ann_img_cache.borrow().len() >= 8 {
+                                    self.ann_img_cache.borrow_mut().retain(|k, _| !k.starts_with("dawn-html-"));
+                                }
                                 self.ann_img_cache.borrow_mut().insert(a.id.clone(), e.clone());
                                 Some(e)
                             }

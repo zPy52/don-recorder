@@ -18,12 +18,13 @@ import { z } from "zod";
 // vite-plugin-electron builds it without the root resolve.alias.
 import { toAspectRatioToken } from "../../../utils/aspectRatioUtils";
 import { LAYOUT_PRESETS } from "../../layoutTypes";
-import { clampToBound } from "../../projectDefaults";
+import { clampToBound, WEBCAM_ANCHORS } from "../../projectDefaults";
+import { createId } from "../document/ids";
+import { materializeLayouts } from "../document/layout";
 // Cycle-safe: `document/ids` only pulls `uuid`, and `timeline/timelineMap`'s
 // transitive value-imports (region-ventilation, virtual-preview) import from this
 // module TYPE-ONLY, so requiring them here never re-enters schema at runtime.
-import { createId } from "../document/ids";
-import { materializeLayouts } from "../document/layout";
+import { htmlEffectsSchema } from "../htmlEffects";
 import { anchorRegionsWithDerivedMs } from "../timeline/timelineMap";
 
 //   4. v5 — modifiers (zoom / annotation / speed / cameraFullscreen) become
@@ -498,6 +499,15 @@ export const annotationRegionSchema = endGteStart(
 	{ message: "position must be at least 0", path: ["position"] },
 );
 
+export const zoomMotionSchema = z
+	.object({
+		from: z.object({ cx: z.number().min(0).max(1), cy: z.number().min(0).max(1) }).optional(),
+		inMs: z.number().min(0).max(10000).optional(),
+		outMs: z.number().min(0).max(10000).optional(),
+		blur: z.number().min(0).max(1).optional(),
+	})
+	.strict();
+
 export const zoomRegionSchema = endGteStart(
 	z.object({
 		id: z.string().min(1),
@@ -516,6 +526,7 @@ export const zoomRegionSchema = endGteStart(
 			cx: z.number().min(0).max(1),
 			cy: z.number().min(0).max(1),
 		}),
+		motion: zoomMotionSchema.optional(),
 		focusMode: z.enum(["manual", "auto"]).optional(),
 		/** The zoom's 3D camera (`Rotation3DPreset` in `components/video-editor/types.ts` — same
 		 *  literal list, duplicated here): a fixed angle, or the camera that orbits the screen
@@ -758,6 +769,8 @@ export const layoutRegionSchema = endGteStart(
 		endMs: z.number().nonnegative(),
 		...clipAnchorShape,
 		preset: z.enum(LAYOUT_PRESETS),
+		anchor: z.enum(WEBCAM_ANCHORS).optional(),
+		transitionMs: z.number().min(0).max(10000).optional(),
 		legacyCamera: z
 			.object({
 				basePreset: z.enum(LAYOUT_PRESETS),
@@ -806,6 +819,7 @@ const documentSchemaShape = z.object({
 	// Agent-written shader effects (docs/shader-effects.md). Optional rather than defaulted, like
 	// `vocabulary`: a document without effects carries no trace of them, and every reader treats
 	// an absent list as empty. An older build drops both keys when it saves.
+	htmlEffects: htmlEffectsSchema.optional(),
 	shaderEffects: z.array(shaderEffectSchema).optional(),
 	shaderEffectRanges: z.array(shaderEffectRangeSchema).optional(),
 	// Imported audio tracks (issue #350). Defaulted so every document written

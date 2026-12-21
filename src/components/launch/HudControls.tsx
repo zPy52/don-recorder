@@ -5,6 +5,7 @@ import {
 	EyeOff,
 	Languages,
 	NotepadText,
+	Scan,
 	Settings,
 } from "lucide-react";
 import {
@@ -528,6 +529,22 @@ export const HudRecordButton = memo(function HudRecordButton({
 		</HudTooltip>
 	);
 });
+
+export function AreaButton({ disabled }: { disabled: boolean }) {
+	return (
+		<HudTooltip content="Select recording area">
+			<button
+				type="button"
+				aria-label="Select recording area"
+				className={hudIconBtnClasses}
+				disabled={disabled}
+				onClick={() => void window.electronAPI.openArea?.()}
+			>
+				<Scan size={18} />
+			</button>
+		</HudTooltip>
+	);
+}
 
 export const HudStudioButton = memo(function HudStudioButton({
 	disabled,

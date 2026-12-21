@@ -44,6 +44,7 @@ interface PreviewProps {
 	selectedZoomRegionId?: string | null;
 	onZoomFocusChange?: (id: string, focus: ZoomFocus) => void;
 	onZoomFocusCommit?: () => void;
+	onMoveCamera?: (anchor: import("@/lib/projectDefaults").WebcamAnchor, timeSec: number) => void;
 	annotationRegions?: AxcutAnnotationRegion[];
 	selectedAnnotationId?: string | null;
 	onSelectAnnotation?: (id: string) => void;
@@ -81,6 +82,7 @@ export function Preview({
 	selectedZoomRegionId,
 	onZoomFocusChange,
 	onZoomFocusCommit,
+	onMoveCamera,
 	annotationRegions,
 	selectedAnnotationId,
 	onSelectAnnotation,
@@ -226,6 +228,7 @@ export function Preview({
 						selectedZoomRegionId={selectedZoomRegionId}
 						onZoomFocusChange={onZoomFocusChange}
 						onZoomFocusCommit={onZoomFocusCommit}
+						onMoveCamera={onMoveCamera}
 						annotationRegions={annotationRegions}
 						selectedAnnotationId={selectedAnnotationId}
 						onSelectAnnotation={onSelectAnnotation}

@@ -422,10 +422,10 @@ describe("fresh-recording auto-zoom", () => {
 		});
 	});
 
-	it("marks a successful import as waiting when the document is not ready yet", async () => {
+	it("never queues cursor zooms while a recording loads", async () => {
 		stubElectronApi("C:\\recordings\\recording-1.mp4");
 		await importPendingRecording();
-		expect(consumeFreshRecordingAutoZoomPending()).toBe(true);
+		expect(consumeFreshRecordingAutoZoomPending()).toBe(false);
 	});
 
 	it("does not mark when nothing is waiting", async () => {
@@ -443,10 +443,10 @@ describe("fresh-recording auto-zoom", () => {
 		expect(consumeFreshRecordingAutoZoomPending()).toBe(false);
 	});
 
-	it("still marks an editable-cursor take from the same import path", async () => {
+	it("leaves an editable-cursor take free of automatic zooms", async () => {
 		stubElectronApi("C:\\recordings\\recording-1.mp4", "editable-overlay");
 		await importPendingRecording();
-		expect(consumeFreshRecordingAutoZoomPending()).toBe(true);
+		expect(consumeFreshRecordingAutoZoomPending()).toBe(false);
 	});
 
 	it("applies click zooms once, after duration is known", async () => {

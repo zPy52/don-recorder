@@ -75,10 +75,10 @@ describe("recording state routing", () => {
 		);
 	});
 
-	it("a take's outcome is accepted from the main window only, before anything else", () => {
+	it("a take's outcome is accepted only from the HUD or editor, before anything else", () => {
 		const body = handlerBody("recording-outcome");
 		const guard = body.indexOf(
-			"if (event.sender !== getMainWindow()?.webContents) return { success: false };",
+			"event.sender !== getMainWindow()?.webContents && !isEditorSender(event)",
 		);
 		expect(guard).toBeGreaterThan(-1);
 		expect(guard).toBeLessThan(body.indexOf("recordingOutcomeSchema"));

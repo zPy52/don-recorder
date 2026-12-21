@@ -31,6 +31,7 @@ import type { WebcamQualityId } from "../../hooks/webcamCaptureTarget";
 import { requestCameraAccess } from "../../lib/requestCameraAccess";
 import { Toaster } from "../ui/sonner";
 import {
+	AreaButton,
 	HudCameraButton,
 	HudCameraPreviewButton,
 	HudCursorButton,
@@ -1449,6 +1450,7 @@ export function LaunchWindow({ isCompactHud = false }: { isCompactHud?: boolean 
 								onClick={openSourceSelector}
 							/>
 						)}
+						{getPlatform() === "darwin" && <AreaButton disabled={controlsLocked} />}
 
 						<HudDivider vertical={isVertical} />
 

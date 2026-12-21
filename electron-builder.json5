@@ -1,9 +1,9 @@
 // @see - https://www.electron.build/configuration/configuration
 {
   "$schema": "https://raw.githubusercontent.com/electron-userland/electron-builder/master/packages/app-builder-lib/scheme.json",
-  "appId": "com.etiennelescot.openscreen",
+  "appId": "com.zpy52.dawnrecorder",
   "asar": true,
-  "productName": "Openscreen",
+  "productName": "Dawn Recorder",
   // There is deliberately no `electronVersion` here. electron-builder needs an EXACT
   // version because it downloads the binaries for one release, and it takes that from
   // package.json's `electron` devDependency, which is pinned without a caret for this
@@ -38,8 +38,8 @@
   "publish": [
     {
       "provider": "github",
-      "owner": "getopenscreen",
-      "repo": "openscreen"
+      "owner": "zPy52",
+      "repo": "dawn-recorder"
     }
   ],
   // Fails the build when compositor_view.node is older than the crates/ Rust sources. Plain
@@ -113,6 +113,9 @@
     "!dist/fonts/**",
     // Exclude dead-weight node_modules: all frontend and electron code is pre-bundled by Vite (saves ~238 MB)
     "!node_modules/**",
+    // The isolated effect VM loads its WebAssembly next to its host module.
+    "node_modules/quickjs-emscripten*/**",
+    "node_modules/@jitl/quickjs-*/**",
     "!*.png",
     "!preview*.png",
     "!*.md",
@@ -218,10 +221,10 @@
       }
     ],
     "extendInfo": {
-      "NSAudioCaptureUsageDescription": "OpenScreen needs audio capture permission to record system audio.",
-      "NSMicrophoneUsageDescription": "OpenScreen needs microphone access to record voice audio.",
-      "NSCameraUsageDescription": "OpenScreen needs camera access to record webcam video.",
-      "NSScreenCaptureUsageDescription": "OpenScreen needs screen recording permission to detect and capture windows.",
+      "NSAudioCaptureUsageDescription": "Dawn Recorder needs audio capture permission to record system audio.",
+      "NSMicrophoneUsageDescription": "Dawn Recorder needs microphone access to record voice audio.",
+      "NSCameraUsageDescription": "Dawn Recorder needs camera access to record webcam video.",
+      "NSScreenCaptureUsageDescription": "Dawn Recorder needs screen recording permission to detect and capture windows.",
       "NSCameraUseContinuityCameraDeviceType": true
     }
   },
@@ -451,18 +454,16 @@
     "oneClick": false,
     "allowToChangeInstallationDirectory": true
   },
-  // Microsoft Store packaging identity, from Partner Center's "Product identity" page
-  // (Applications et jeux > OpenScreen > Product identity).
+  // Dawn identifiers for local packages. Publishing needs an assigned Store identity.
   "appx": {
-    "identityName": "EtienneLescot.OpenScreen",
-    "publisher": "CN=03B0FC8C-2067-45D9-BE82-9F15CE264B4A",
-    "publisherDisplayName": "Etienne Lescot",
-    "applicationId": "Openscreen",
-    "displayName": "OpenScreen",
+    "identityName": "zPy52.DawnRecorder",
+    "publisherDisplayName": "zPy52",
+    "applicationId": "DawnRecorder",
+    "displayName": "Dawn Recorder",
     "backgroundColor": "transparent",
     "capabilities": ["runFullTrust", "microphone", "webcam"],
-    // `openscreen` on the PATH (%LOCALAPPDATA%\Microsoft\WindowsApps), so the CLI and
-    // `openscreen mcp` have a path that survives Store updates: the package's own folder
+    // `dawn-recorder` on the PATH (%LOCALAPPDATA%\Microsoft\WindowsApps), so the CLI and
+    // `dawn-recorder mcp` have a path that survives Store updates: the package's own folder
     // is versioned. An execution alias needs Windows 10 1709 (16299); the app needs 1903.
     "customExtensionsPath": "build/appx-extensions.xml",
     "minVersion": "10.0.18362.0",

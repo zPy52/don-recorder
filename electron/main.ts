@@ -75,14 +75,7 @@ import { RecordingsDirManager } from "./recording/recordingsDirManager";
 import { offersStarPrompt, REPO_URL, storeReviewUrl } from "./star-prompt";
 import { registerSttIpc, shutdownStt } from "./stt";
 import { checkLatestRelease } from "./update-checker";
-import {
-	doNotTrack,
-	loadUsagePingState,
-	recordFirstEditorExport,
-	sendUsagePing,
-	setUsagePingEnabled,
-	USAGE_PING_INTERVAL_MS,
-} from "./usage-ping";
+import { recordFirstEditorExport } from "./usage-ping";
 import { configureWaylandSupport } from "./wayland";
 import {
 	createCountdownOverlayWindow,
@@ -197,7 +190,10 @@ process.env.VITE_PUBLIC = VITE_DEV_SERVER_URL
 	: RENDERER_DIST;
 
 // Window references
+// The HUD owns capture for the lifetime of the app. It must keep its webContents,
+// including in-flight recorder refs, when the editor opens or closes.
 let mainWindow: BrowserWindow | null = null;
+let editorWindow: BrowserWindow | null = null;
 let sourceSelectorWindow: BrowserWindow | null = null;
 let countdownOverlayWindow: BrowserWindow | null = null;
 let notesWindow: BrowserWindow | null = null;
@@ -246,11 +242,11 @@ function isEditorWindow(window: BrowserWindow) {
 function sendEditorMenuAction(
 	channel: "menu-load-project" | "menu-save-project" | "menu-save-project-as" | "menu-new-project",
 ) {
-	let targetWindow = BrowserWindow.getFocusedWindow() ?? mainWindow;
+	let targetWindow = editorWindow;
 
 	if (!targetWindow || targetWindow.isDestroyed() || !isEditorWindow(targetWindow)) {
 		createEditorWindowWrapper();
-		targetWindow = mainWindow;
+		targetWindow = editorWindow;
 		if (!targetWindow || targetWindow.isDestroyed()) return;
 
 		targetWindow.webContents.once("did-finish-load", () => {
@@ -282,7 +278,7 @@ function setupApplicationMenu() {
 			submenu: [
 				{
 					role: "about",
-					label: mainT("common", "actions.about") || "About OpenScreen",
+					label: mainT("common", "actions.about") || "About Dawn Recorder",
 				},
 				{
 					label: mainT("common", "actions.permissions") || "Permissions…",
@@ -319,7 +315,7 @@ function setupApplicationMenu() {
 				{ type: "separator" },
 				{
 					role: "hide",
-					label: mainT("common", "actions.hide") || "Hide OpenScreen",
+					label: mainT("common", "actions.hide") || "Hide Dawn Recorder",
 				},
 				{
 					role: "hideOthers",
@@ -455,7 +451,7 @@ function setupApplicationMenu() {
 						]
 					: []),
 				{
-					label: mainT("common", "actions.about") || "About OpenScreen",
+					label: mainT("common", "actions.about") || "About Dawn Recorder",
 					click: runAboutDialog,
 				},
 				{ type: "separator" as const },
@@ -594,7 +590,7 @@ async function presentAboutDialog() {
 	const heading = `${PRODUCT_NAME} ${facts.version}`;
 	const choice = await showMessageBox({
 		type: "info",
-		title: mainT("common", "actions.about") || "About OpenScreen",
+		title: mainT("common", "actions.about") || "About Dawn Recorder",
 		message: heading,
 		detail,
 		buttons: [
@@ -733,46 +729,6 @@ async function installWhenReady() {
 		return blocked === null;
 	});
 	if (blocked) await showBlockedInstall(blocked);
-}
-
-let usagePingEnabled = true;
-
-/** Hidden where the ping never runs anyway: a dev build, or DO_NOT_TRACK set. */
-function showUsagePingToggle(): boolean {
-	return getInstallChannel() !== "dev" && !doNotTrack(process.env);
-}
-
-/** The box shows a choice once it is stored: one the disk refused leaves it as it was. */
-async function persistUsagePingEnabled(enabled: boolean) {
-	const userData = app.getPath("userData");
-	while (!setUsagePingEnabled(userData, enabled)) {
-		const choice = await showMessageBox({
-			type: "warning",
-			title: PRODUCT_NAME,
-			message:
-				mainT("common", "usagePing.notSaved") ||
-				"OpenScreen could not save this choice, so it is unchanged.",
-			buttons: [
-				mainT("common", "actions.tryAgain") || "Try Again",
-				mainT("common", "actions.cancel") || "Cancel",
-			],
-			defaultId: 0,
-			cancelId: 1,
-		});
-		if (choice.response !== 0) break;
-	}
-	usagePingEnabled = loadUsagePingState(userData).enabled;
-	updateTrayMenu(isRecording);
-}
-
-function runUsagePing() {
-	void sendUsagePing(app.getPath("userData"), {
-		version: app.getVersion(),
-		os: process.platform,
-		arch: process.arch,
-		channel: getInstallChannel(),
-		surface: "app",
-	});
 }
 
 async function downloadAndInstall(latestVersion: string) {
@@ -1062,21 +1018,6 @@ function updateTrayMenu(recording: boolean = false) {
 							},
 						]
 					: []),
-				...(showUsagePingToggle()
-					? [
-							{
-								label: mainT("common", "actions.usagePing") || "Send Anonymous Usage Count",
-								type: "checkbox" as const,
-								checked: usagePingEnabled,
-								click: (item: Electron.MenuItem) => {
-									// Electron ticks the box before this runs: it shows the stored choice
-									// until the new one is stored.
-									item.checked = usagePingEnabled;
-									void persistUsagePingEnabled(!usagePingEnabled);
-								},
-							},
-						]
-					: []),
 				// The About box's other homes are menu-bar items, and no window this app creates
 				// shows a menu bar: the HUD is frameless (electron/windows.ts), and the editor and
 				// notes windows call setAutoHideMenuBar(true) on Windows and Linux. Without this
@@ -1085,10 +1026,10 @@ function updateTrayMenu(recording: boolean = false) {
 				isMac
 					? {
 							role: "about" as const,
-							label: mainT("common", "actions.about") || "About OpenScreen",
+							label: mainT("common", "actions.about") || "About Dawn Recorder",
 						}
 					: {
-							label: mainT("common", "actions.about") || "About OpenScreen",
+							label: mainT("common", "actions.about") || "About Dawn Recorder",
 							click: runAboutDialog,
 						},
 				// Right next to About, and reachable without opening any window: this is the
@@ -1149,23 +1090,26 @@ function forceCloseEditorWindow(windowToClose: BrowserWindow | null) {
 	});
 }
 
-function createEditorWindowWrapper() {
-	if (mainWindow) {
-		isForceClosing = true;
-		mainWindow.close();
-		isForceClosing = false;
-		mainWindow = null;
+function createEditorWindowWrapper(recordingReady = false) {
+	if (editorWindow && !editorWindow.isDestroyed()) {
+		bringToFront(editorWindow);
+		if (recordingReady) editorWindow.webContents.send("dawn:recording-ready");
+		return;
 	}
-	mainWindow = createEditorWindow();
+	editorWindow = createEditorWindow();
 	editorHasUnsavedChanges = false;
-
-	mainWindow.on("close", (event) => {
+	editorWindow.once("closed", () => {
+		editorWindow = null;
+		isCloseConfirmInFlight = false;
+		editorHasUnsavedChanges = false;
+	});
+	editorWindow.on("close", (event) => {
 		if (isForceClosing || !editorHasUnsavedChanges || isCloseConfirmInFlight) return;
 
 		event.preventDefault();
 		isCloseConfirmInFlight = true;
 
-		const windowToClose = mainWindow;
+		const windowToClose = editorWindow;
 		if (!windowToClose || windowToClose.isDestroyed()) return;
 
 		// Ask renderer to show the in-app close dialog.
@@ -1537,25 +1481,15 @@ appReady?.then(async () => {
 	// startup time and the channels that cannot use it must not pay for it at
 	// all (see auto-updater.ts getUpdater) — every real update path applies
 	// its settings lazily on first use.
-	usagePingEnabled = loadUsagePingState(app.getPath("userData")).enabled;
 	createTray();
 	updateTrayMenu();
 	startBackgroundUpdateTimer();
-	runUsagePing();
-	setInterval(runUsagePing, USAGE_PING_INTERVAL_MS).unref();
 	configureAboutPanel();
 	setupApplicationMenu();
 	await ensureRecordingsDir();
 
 	function switchToHudWrapper() {
-		if (isWindowsUpdatePending()) return;
-		if (mainWindow) {
-			isForceClosing = true;
-			mainWindow.close();
-			isForceClosing = false;
-			mainWindow = null;
-		}
-		showMainWindow();
+		if (!isWindowsUpdatePending()) showMainWindow();
 	}
 
 	const { mcpController, mcpAppChannel } = registerIpcHandlers(

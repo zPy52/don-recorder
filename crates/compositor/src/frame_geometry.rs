@@ -3420,16 +3420,6 @@ pub fn plan_frame(input: &FrameGeometryInput) -> FrameGeometry {
                 pp.webcam.dst = [0.0; 4];
             }
         }
-        // Motion blur écran : quand la scène (contrat de l'app) est posée, c'est elle qui pilote
-        // (parité inspector : 1.0 + motion_blur*15 taps), sinon on retombe sur `cfg.mblur_n`
-        // (le bench fixture continue d'utiliser ses taps explicites).
-        let mb_taps = scene
-            .map(|s| 1.0 + s.effects.motion_blur.clamp(0.0, 1.0) * 15.0)
-            .unwrap_or(cfg.mblur_n as f32);
-        let mb_amount = scene
-            .map(|s| s.effects.motion_blur.clamp(0.0, 1.0))
-            .unwrap_or(if cfg.mblur_n > 1 { 1.0 } else { 0.0 });
-
         // Zoom regions + Full Camera : filtrées en amont pour le clip actif et échantillonnées
         // dans le même référentiel source que le PTS du décodeur écran.
         let empty_zoom: Vec<crate::scene::SceneZoomRegion> = Vec::new();
@@ -3447,6 +3437,11 @@ pub fn plan_frame(input: &FrameGeometryInput) -> FrameGeometry {
         let clock = scene
             .map(|s| crate::regions::ScreenClock::new(&s.speed_regions, s.active_clip_index))
             .unwrap_or_default();
+        let mb_amount = scene
+            .map(|s| crate::regions::zoom_blur(zoom_regions, source_t, &clock)
+                .unwrap_or(s.effects.motion_blur).clamp(0.0, 1.0))
+            .unwrap_or(if cfg.mblur_n > 1 { 1.0 } else { 0.0 });
+        let mb_taps = if scene.is_some() { 1.0 + mb_amount * 15.0 } else { cfg.mblur_n as f32 };
         // Bornée au début du clip : la frame qui précède la première d'un clip n'est pas dans ce
         // clip, elle tombe dans le trou d'un trim ou dans le clip d'avant. Les régions y valent
         // ce qu'elles valent hors du clip (Full Camera coupée par un trim : 0), et le flou de

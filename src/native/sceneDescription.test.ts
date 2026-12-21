@@ -872,7 +872,7 @@ describe("buildSceneDescription.zoomRegions with an earlier trim", () => {
 				scale: ZOOM_DEPTH_SCALES[3],
 				focusX: 0.5,
 				focusY: 0.5,
-				focusMode: null,
+				focusMode: "manual",
 				rotation: null,
 				clipIndex: 1,
 			},
@@ -914,7 +914,7 @@ describe("buildSceneDescription.zoomRegions with an earlier trim", () => {
 				scale: ZOOM_DEPTH_SCALES[3],
 				focusX: 0.5,
 				focusY: 0.5,
-				focusMode: null,
+				focusMode: "manual",
 				rotation: null,
 				clipIndex: 0,
 				underTrim: true,
@@ -1282,7 +1282,7 @@ describe("buildSceneDescription.settings mapping", () => {
 		// The contract carries no pixel counts: the compositor rasterises the preview
 		// smaller than the export, so a pixel means two different things across the
 		// boundary. Absolute values crossing it is what drew the PiP circle as a blob.
-		const doc = makeDoc({ legacyEditor: { borderRadius: 12 } });
+		const doc = makeDoc({ legacyEditor: { padding: 10, borderRadius: 12 } });
 		const scene = buildSceneDescription(doc);
 		expect(scene.effects.roundnessFrac).toBeCloseTo(12 / 1080, 10);
 	});
@@ -1323,7 +1323,7 @@ describe("buildSceneDescription.settings mapping", () => {
 						timelineEndSec: 5,
 					}),
 				],
-				legacyEditor: { borderRadius: 24 },
+				legacyEditor: { padding: 10, borderRadius: 24 },
 			});
 			return buildSceneDescription(doc).effects.roundnessFrac;
 		};

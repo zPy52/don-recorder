@@ -738,7 +738,7 @@ export function createEditorWindow(query: Record<string, string> = {}): BrowserW
 		resizable: true,
 		alwaysOnTop: false,
 		skipTaskbar: false,
-		title: "OpenScreen",
+		title: "Dawn Recorder",
 		backgroundColor: "#09090b",
 		show: false, // show after the initial paint or page load
 		webPreferences: {
@@ -852,6 +852,37 @@ export function createEditorWindow(query: Record<string, string> = {}): BrowserW
  * Floating source-selector window for picking a screen or window to record.
  * Frameless, transparent, and follows the user across macOS Spaces.
  */
+export function createAreaWindow(bounds: Electron.Rectangle) {
+	const win = new BrowserWindow({
+		...bounds,
+		frame: false,
+		resizable: false,
+		movable: false,
+		enableLargerThanScreen: true,
+		alwaysOnTop: true,
+		skipTaskbar: true,
+		transparent: true,
+		backgroundColor: "#00000000",
+		hasShadow: false,
+		show: false,
+		webPreferences: {
+			preload: path.join(__dirname, "preload.mjs"),
+			additionalArguments: [ASSET_BASE_URL_ARG],
+			contextIsolation: true,
+			nodeIntegration: false,
+		},
+	});
+	win.setAlwaysOnTop(true, "screen-saver");
+	followAcrossSpaces(win);
+	win.once("ready-to-show", () => {
+		if (!win.isDestroyed()) win.show();
+	});
+	const query = { windowType: "area-picker" };
+	if (VITE_DEV_SERVER_URL) void win.loadURL(VITE_DEV_SERVER_URL + "?windowType=area-picker");
+	else void win.loadFile(path.join(RENDERER_DIST, "index.html"), { query });
+	return win;
+}
+
 export function createSourceSelectorWindow(): BrowserWindow {
 	const { width, height } = screen.getPrimaryDisplay().workAreaSize;
 
@@ -967,7 +998,7 @@ export function createPermissionsWindow(): BrowserWindow {
 		minimizable: false,
 		maximizable: false,
 		fullscreenable: false,
-		title: "OpenScreen",
+		title: "Dawn Recorder",
 		backgroundColor: "#0b0c0f",
 		show: false,
 		webPreferences: {
@@ -1016,7 +1047,7 @@ export function createCameraPreviewWindow(): BrowserWindow {
 	const win = new BrowserWindow({
 		...overlayWindowOptions(),
 		...initialBounds(),
-		title: "OpenScreen - Camera Preview",
+		title: "Dawn Recorder - Camera Preview",
 		hasShadow: false,
 		frame: false,
 		transparent: true,
@@ -1095,7 +1126,7 @@ export function createNotesWindow(): BrowserWindow {
 		minWidth: min.width,
 		minHeight: min.height,
 		...(wayland ? {} : { maxWidth: max.width, maxHeight: max.height }),
-		title: "OpenScreen - Notes",
+		title: "Dawn Recorder - Notes",
 		backgroundColor: "#09090b",
 		resizable: true,
 		alwaysOnTop: true,

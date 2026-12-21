@@ -1,16 +1,8 @@
-// DocumentService — main-process owner of v3 AxcutDocument projects.
-// Persists one .openscreen JSON per project under userData/projects/ (the file
-// carries its own `schemaVersion`, so migration keys off the content, not the
-// extension). Older builds wrote these same documents as `.axcut`; those are
-// renamed to `.openscreen` on first access. Slim port of
-// axcut's apps/server/src/services/document-service.ts (no separate paths.ts —
-// uses app.getPath("userData") directly; no Python probe_media — assets carry
-// only path metadata, duration is filled in by the renderer).
-//
-// ponytail: Phase 1 surface area is intentionally narrow (list / get / create
-// / save / addAsset / removeAsset). ops/history/agent runtime land in Phase 6.
+// Dawn projects live in userData/projects/<id>/edit.json. Existing .openscreen
+// projects remain readable in place. Migration uses the document's schemaVersion.
 
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import fs, { type FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { createId } from "../../src/lib/ai-edition/document/ids";
@@ -27,6 +19,7 @@ import {
 	type StylePresetAppearance,
 	stylePresetLegacyEditor,
 } from "../../src/lib/ai-edition/stylePresets";
+import { EDGE_TO_EDGE_FRAME } from "../../src/lib/projectDefaults";
 import { renameSyncWithFallback, renameWithRetry } from "../atomic-rename";
 import { ensureDocumentExtensions } from "../media/extensionClip";
 import { relinkProjectMedia } from "../media/projectMediaRelinker";
@@ -240,8 +233,15 @@ function parseLoadedDocument(raw: string): AxcutDocument {
 	return documentSchema.parse(migrateRawDocumentToCurrent(JSON.parse(raw)));
 }
 
+function digest(raw: string) {
+	return createHash("sha256").update(raw).digest("hex");
+}
+
 export class DocumentService {
 	private readonly projectsRoot: string;
+	// Background reads and listings must never mask a concurrent file edit.
+	private readonly acknowledged = new Map<string, string>();
+	private readonly checked = new Map<string, string>();
 	private readonly mediaRegistryDir: string;
 	private legacyMigrationDone = false;
 	/** Tail of the in-flight read and save chain per project id — see writeProject. */
@@ -268,6 +268,7 @@ export class DocumentService {
 		mediaRegistryDir: string,
 		onProjectRead?: (document: AxcutDocument) => void,
 		newProjectPreset?: () => Promise<StylePresetAppearance | null>,
+		private readonly projectFolders = false,
 	) {
 		this.projectsRoot = projectsRoot;
 		this.mediaRegistryDir = mediaRegistryDir;
@@ -315,7 +316,10 @@ export class DocumentService {
 
 	private fileFor(projectId: string): string {
 		const safe = safeProjectId(projectId);
-		return path.join(this.projectsRoot, `${safe}${PROJECT_FILE_EXTENSION}`);
+		const flat = path.join(this.projectsRoot, safe + PROJECT_FILE_EXTENSION);
+		return this.projectFolders && !existsSync(flat)
+			? path.join(this.projectsRoot, safe, "edit.json")
+			: flat;
 	}
 
 	/** The project's own file, for a reader that takes a path (the export runner). */
@@ -393,17 +397,37 @@ export class DocumentService {
 	 * `readAllProjects`, plus the project files it skipped. A caller deciding whether no project
 	 * uses a file needs those: a project that does not parse may still be using it.
 	 */
-	async readAllProjectsReport(): Promise<{ documents: AxcutDocument[]; unreadable: string[] }> {
-		await this.ensureProjectsDir();
+	async readAllProjectsReport(
+		options: { readOnly?: boolean } = {},
+	): Promise<{ documents: AxcutDocument[]; unreadable: string[] }> {
+		if (options.readOnly) {
+			// A CLI inventory must not create a library or migrate any project files.
+			if (!existsSync(this.projectsRoot)) return { documents: [], unreadable: [] };
+		} else await this.ensureProjectsDir();
 		const entries = await fs.readdir(this.projectsRoot);
-		// ensureProjectsDir (above) already migrated any legacy `.axcut` files.
+		// Only normal opens migrate legacy .axcut files.
 		const projectFiles = entries.filter((name) => name.endsWith(PROJECT_FILE_EXTENSION));
+		if (this.projectFolders) {
+			for (const entry of await fs.readdir(this.projectsRoot, { withFileTypes: true })) {
+				if (!entry.isDirectory() || !/^[A-Za-z0-9_-]+$/.test(entry.name)) continue;
+				const relative = path.join(entry.name, "edit.json");
+				if (existsSync(path.join(this.projectsRoot, relative))) projectFiles.push(relative);
+			}
+		}
 		const documents: AxcutDocument[] = [];
 		const unreadable: string[] = [];
 		for (const name of projectFiles) {
 			const filePath = path.join(this.projectsRoot, name);
 			try {
-				documents.push(parseLoadedDocument(await fs.readFile(filePath, "utf8")));
+				const doc = parseLoadedDocument(await fs.readFile(filePath, "utf8"));
+				if (
+					this.projectFolders &&
+					name.endsWith(path.sep + "edit.json") &&
+					path.dirname(name) !== doc.project.id
+				) {
+					throw new Error("The project ID does not match its folder.");
+				}
+				documents.push(doc);
 			} catch (error) {
 				// ponytail: skip unreadable files rather than failing the whole list.
 				// A future migration pass can recover them.
@@ -430,11 +454,59 @@ export class DocumentService {
 			null,
 		);
 		const look = lookFromLegacyEditor(latest?.legacyEditor);
-		return Object.keys(look).length > 0 ? look : null;
+		if (!Object.keys(look).length) return null;
+		// An imported OpenScreen project retains its own backdrop. New Dawn
+		// recordings stay edge-to-edge unless the user chose an explicit preset.
+		return this.projectFolders
+			? { ...look, ...EDGE_TO_EDGE_FRAME, webcamReactiveZoom: false }
+			: look;
 	}
 
 	async getProject(projectId: string): Promise<AxcutDocument> {
 		return (await this.getProjectForUpdate(projectId)).document;
+	}
+
+	async openForEditor(id: string) {
+		return this.enqueue(id, async () => {
+			const raw = await this.readProjectFile(id);
+			const document = await this.parseProjectFile(raw);
+			if (document.project.id !== id) throw new Error("The project ID does not match its folder.");
+			if (this.projectFolders) {
+				this.acknowledged.set(id, digest(raw));
+				this.checked.delete(id);
+			}
+			return document;
+		});
+	}
+
+	// Editors often replace the file by rename. Poll identity and read only when it changes.
+	async checkEdit(id: string) {
+		return this.enqueue(id, async () => {
+			const file = this.fileFor(id);
+			const stat = await fs.stat(file);
+			const key = [stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join(":");
+			if (this.checked.get(id) === key) return null;
+			const raw = await this.readProjectFile(id);
+			const version = digest(raw);
+			if (version === this.acknowledged.get(id)) {
+				this.checked.set(id, key);
+				return null;
+			}
+			const document = await this.parseProjectFile(raw);
+			if (document.project.id !== id) throw new Error("Keep project.id unchanged.");
+			return { version, document };
+		});
+	}
+
+	async acceptEdit(id: string, version: string) {
+		return this.enqueue(id, async () => {
+			const raw = await this.readProjectFile(id);
+			if (digest(raw) !== version) return false;
+			this.acknowledged.set(id, version);
+			this.checked.delete(id);
+			this.touch(id);
+			return true;
+		});
 	}
 
 	/** `getProject`, plus the version to hand `saveProjectIfUnchanged`. */
@@ -477,6 +549,10 @@ export class DocumentService {
 	 */
 	storedProjectId(filePath: string): string | undefined {
 		const resolved = path.resolve(filePath);
+		if (this.projectFolders && path.basename(resolved) === "edit.json") {
+			const id = path.relative(this.projectsRoot, path.dirname(resolved));
+			return /^[A-Za-z0-9_-]+$/.test(id) ? id : undefined;
+		}
 		if (path.relative(path.resolve(this.projectsRoot), path.dirname(resolved)) !== "") {
 			return undefined;
 		}
@@ -575,6 +651,8 @@ export class DocumentService {
 	}
 
 	async deleteProject(projectId: string): Promise<void> {
+		this.acknowledged.delete(projectId);
+		this.checked.delete(projectId);
 		// Remove the canonical file and any lingering legacy `.axcut` for this id.
 		for (const filePath of [this.fileFor(projectId), this.legacyFileFor(projectId)]) {
 			try {
@@ -691,6 +769,7 @@ export class DocumentService {
 	private async writeProjectNow(doc: AxcutDocument): Promise<void> {
 		await this.ensureProjectsDir();
 		const filePath = this.fileFor(doc.project.id);
+		if (this.projectFolders) await fs.mkdir(path.dirname(filePath), { recursive: true });
 		// The suffix goes AFTER the extension on purpose: listProjects matches on a
 		// trailing `.openscreen`, so an interrupted write's leftover is invisible to
 		// it rather than showing up as a corrupt project. Unique per write, so two
@@ -716,7 +795,16 @@ export class DocumentService {
 		await handle.close();
 
 		try {
+			const id = doc.project.id;
+			const expected = this.acknowledged.get(id);
+			if (expected && digest(await fs.readFile(filePath, "utf8")) !== expected) {
+				throw new Error("edit.json changed outside Dawn. Review the file before saving.");
+			}
 			await renameWithRetry(tempPath, filePath);
+			if (this.projectFolders) {
+				this.acknowledged.set(id, digest(json));
+				this.checked.delete(id);
+			}
 		} catch (error) {
 			await fs.unlink(tempPath).catch(() => undefined);
 			throw new ProjectFileError(

@@ -1,6 +1,4 @@
-// `openscreen mcp` sends the GUI's anonymous usage ping: an install driven only by an agent
-// counts as active. runCli runs for real here; only Electron and the heavy services around
-// the MCP server are stubbed.
+// Exercise the real CLI startup with Electron and peripheral services stubbed.
 
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -118,16 +116,10 @@ async function runMcp() {
 	await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-describe("openscreen mcp usage ping", () => {
-	it("pings once, as the mcp surface, and writes nothing to stdout", async () => {
+describe("Dawn MCP privacy", () => {
+	it("starts without sending upstream usage data or writing to stdout", async () => {
 		await runMcp();
-		expect(fetchMock).toHaveBeenCalledTimes(1);
-		const body = JSON.parse(String(fetchMock.mock.calls[0][1].body));
-		expect(body.properties).toMatchObject({
-			version: "2.1.0",
-			channel: "nsis",
-			surface: "mcp",
-		});
+		expect(fetchMock).not.toHaveBeenCalled();
 		expect(stdoutWrite).not.toHaveBeenCalled();
 	});
 
@@ -211,7 +203,7 @@ describe("openscreen mcp update notice", () => {
 		cacheLookup("9.9.9");
 		await runMcp();
 		expect(mocks.serve.mock.calls[0][0].updateNotice).toContain(
-			"OpenScreen 9.9.9 is available; this is 2.1.0.",
+			"Dawn Recorder 9.9.9 is available; this is 2.1.0.",
 		);
 		// The cache is fresh, so the background lookup did not go out.
 		expect(mocks.netFetch).not.toHaveBeenCalled();

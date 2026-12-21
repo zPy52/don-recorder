@@ -427,17 +427,33 @@ fn zoom_region_strength(region: &SceneZoomRegion, t: f32, clock: &ScreenClock) -
         return if t >= start && t < end { 1.0 } else { 0.0 };
     }
     let (start, end, t) = (clock.at(start), clock.at(end), clock.at(t));
-    let window = zoom_transition_s(region.scale);
-    if t < start - window || t > end + window {
+    let (enter, leave) = zoom_windows(region);
+    if t < start - enter || t > end + leave || (leave == 0.0 && t >= end) {
         return 0.0;
     }
     if t < start {
-        return ease_spring((t - (start - window)) / window);
+        return ease_spring((t - (start - enter)) / enter);
     }
     if t <= end {
         return 1.0;
     }
-    1.0 - ease_spring((t - end) / window)
+    1.0 - ease_spring((t - end) / leave)
+}
+
+fn zoom_windows(region: &SceneZoomRegion) -> (f32, f32) {
+    if region.under_trim { return (0.0, 0.0); }
+    let duration = |ms: Option<f32>| ms.map(|v| v.clamp(0.0, 10000.0) / 1000.0)
+        .unwrap_or_else(|| zoom_transition_s(region.scale));
+    let motion = region.motion.as_ref();
+    (duration(motion.and_then(|m| m.in_ms)), duration(motion.and_then(|m| m.out_ms)))
+}
+
+pub fn zoom_blur(regions: &[SceneZoomRegion], t: f32, clock: &ScreenClock) -> Option<f32> {
+    regions.iter().filter(|r| r.motion.is_some())
+        .map(|r| (r, zoom_region_strength(r, t, clock)))
+        .filter(|(_, s)| *s > 0.0)
+        .max_by(|(a, x), (b, y)| x.total_cmp(y).then(a.start_sec.total_cmp(&b.start_sec)))
+        .and_then(|(r, _)| r.motion.as_ref()?.blur)
 }
 
 /// Facteur d'opacité du curseur (0.0..1.0) induit par les régions de zoom ayant `hide_cursor = true`.
@@ -826,6 +842,8 @@ fn connected_pairs(
     let mut pairs = Vec::new();
     for w in order.windows(2) {
         let (ci, ni) = (w[0], w[1]);
+        // An explicitly timed move owns both ramps, even next to another zoom.
+        if regions[ci].motion.is_some() || regions[ni].motion.is_some() { continue; }
         let transition_start = clock.at(regions[ci].end_sec as f32);
         let gap = clock.at(regions[ni].start_sec as f32) - transition_start;
         if gap <= CHAINED_ZOOM_PAN_GAP_S {
@@ -852,8 +870,8 @@ pub fn zoom_continues_since(
     if regions.is_empty() || t < since { return false; }
     let (since, t) = (clock.at(since), clock.at(t));
     let mut spans: Vec<(f32, f32)> = regions.iter().map(|r| {
-        let window = if r.under_trim { 0.0 } else { zoom_transition_s(r.scale) };
-        (clock.at(r.start_sec as f32) - window, clock.at(r.end_sec as f32) + window)
+        let (enter, leave) = zoom_windows(r);
+        (clock.at(r.start_sec as f32) - enter, clock.at(r.end_sec as f32) + leave)
     }).collect();
     spans.extend(connected_pairs(regions, clock).into_iter().map(|(_, ni, start, end)|
         (start, end.max(clock.at(regions[ni].start_sec as f32)))));
@@ -1019,7 +1037,15 @@ pub fn zoom_state_in(
     match best {
         Some((i, strength)) => {
             let r = &regions[i];
-            let focus = resolve_focus(r, t, cursor, frame.crop, clock);
+            let mut focus = resolve_focus(r, t, cursor, frame.crop, clock);
+            if let Some(from) = r.motion.as_ref().and_then(|m| m.from.as_ref()) {
+                // A 1x frame is always centered. Interpolate the optical target as the
+                // crop closes, then apply the same framing constraint as a fixed zoom.
+                if camera_for(&r.rotation) != Camera::Orbit {
+                    focus = [from.cx + (focus[0] - from.cx) * strength,
+                             from.cy + (focus[1] - from.cy) * strength];
+                }
+            }
             let scale = scale_lerp(1.0, r.scale, strength);
             // La référence (`zoomTransform.ts`) fait converger le point de focus vers le centre
             // de l'écran LINÉAIREMENT : screen(f) = 0.5 + (f - 0.5)(1 - strength). Passer
@@ -1732,11 +1758,55 @@ mod zoom_focus_tests {
             scale,
             focus_x,
             focus_y: 0.5,
+            motion: None,
             focus_mode: Some("manual".into()),
             rotation: None,
             under_trim: false,
             hide_cursor: false,
         }
+    }
+
+    #[test]
+    fn authored_ramps_drive_focus_blur_and_instant_cuts() {
+        use crate::scene::{ZoomFocus, ZoomMotion};
+        let clock = ScreenClock::default();
+        let mut r = region(2.0, 0.75);
+        r.motion = Some(ZoomMotion {
+            from: Some(ZoomFocus { cx: 0.25, cy: 0.5 }),
+            in_ms: Some(400.0),
+            out_ms: Some(0.0),
+            blur: Some(0.35),
+        });
+        let regions = [r];
+        assert_eq!(zoom_state_at(&regions, 1.59, None).strength, 0.0);
+        let ramp = zoom_state_at(&regions, 1.70, None);
+        assert!(ramp.strength > 0.0 && ramp.strength < 1.0);
+        let target = 0.25 + 0.5 * ramp.strength;
+        let expected = target - (target - 0.5) * (1.0 - ramp.strength) / ramp.scale;
+        assert!((ramp.focus[0] - expected).abs() < 1e-5);
+        assert_eq!(zoom_state_at(&regions, 2.0, None).focus[0], 0.75);
+        assert_eq!(zoom_blur(&regions, 1.7, &clock), Some(0.35));
+        assert_eq!(zoom_state_at(&regions, 8.0, None).strength, 0.0);
+        assert_eq!(zoom_blur(&regions, 8.0, &clock), None);
+    }
+
+    #[test]
+    fn independent_moves_do_not_auto_pan_between_them() {
+        use crate::scene::ZoomMotion;
+        let mut a = region(2.0, 0.75);
+        a.motion = Some(ZoomMotion {
+            in_ms: Some(0.0),
+            out_ms: Some(200.0),
+            ..Default::default()
+        });
+        let mut b = a.clone();
+        b.start_sec = 8.4;
+        b.end_sec = 9.0;
+        let regions = [a, b];
+        assert_eq!(zoom_state_at(&regions, 1.99, None).scale, 1.0);
+        assert_eq!(zoom_state_at(&regions, 2.0, None).scale, 2.0);
+        assert!(zoom_state_at(&regions, 8.1, None).scale > 1.0);
+        assert_eq!(zoom_state_at(&regions, 8.3, None).scale, 1.0);
     }
 
     #[test]
@@ -2772,6 +2842,7 @@ mod tilt_tests {
             scale: 2.0,
             focus_x: 0.5,
             focus_y: 0.5,
+            motion: None,
             focus_mode: None,
             rotation: rotation.map(Into::into),
             under_trim: false,
@@ -3194,6 +3265,7 @@ mod tilt_tests {
             scale: 2.0,
             focus_x: 0.5,
             focus_y: 0.5,
+            motion: None,
             focus_mode: None,
             rotation: rotation.map(Into::into),
             under_trim: false,
@@ -3573,6 +3645,7 @@ mod orbit_camera_tests {
             scale: 2.0,
             focus_x: 0.2,
             focus_y: 0.7,
+            motion: None,
             focus_mode: Some("auto".into()),
             rotation: Some(rotation.into()),
             under_trim: false,

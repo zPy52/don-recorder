@@ -221,6 +221,34 @@ function zoomIn(notches: number) {
 describe("timeline tracks", () => {
 	afterEach(cleanup);
 
+	it("stacks overlapping HTML graphics and saves ruler times on drag", () => {
+		const updateHtmlEffect = vi.fn(async () => true);
+		const { tl } = renderTimeline(undefined, undefined, undefined, undefined, {
+			annotationRegions: [],
+			htmlEffects: [
+				{ id: "lower", startMs: 0, endMs: 100000, zIndex: 1 },
+				{ id: "upper", startMs: 200000, endMs: 300000, zIndex: 2 },
+			],
+			updateHtmlEffect,
+		});
+		const lower = document.querySelector<HTMLElement>(
+			'[data-track-kind="html"] [data-region-id="lower"]',
+		)!;
+		const upper = document.querySelector<HTMLElement>('[data-region-id="upper"]')!;
+		expect(upper.style.top).toBe(lower.style.top);
+		fireEvent.keyDown(lower, { key: "Enter" });
+		expect(tl.selectRegion).toHaveBeenLastCalledWith("htmlEffect", "lower", { additive: false });
+		fireEvent.pointerDown(upper, { clientX: 100, clientY: 10 });
+		act(() => {
+			window.dispatchEvent(new MouseEvent("pointermove", { clientX: 10, clientY: 10 }));
+		});
+		expect(upper.style.top).not.toBe(lower.style.top);
+		act(() => {
+			window.dispatchEvent(new MouseEvent("pointerup"));
+		});
+		expect(updateHtmlEffect).toHaveBeenCalledWith("upper", { startMs: 20000, endMs: 120000 });
+	});
+
 	it("shows identical nested annotations on separate rows and selects each independently", () => {
 		const { tl } = renderTimeline(undefined, undefined, undefined, undefined, {
 			annotationRegions: [
@@ -1378,17 +1406,10 @@ describe("V4Timeline toolbar tooltips", () => {
 		expect((await tooltipOn("buttons.addSpeed")).chip).toBe("S");
 	});
 
-	it("gives Auto-Focus one name and one tip for both states, with the state in aria-pressed", async () => {
+	it("keeps manual zoom without cursor tracking", () => {
 		renderTimeline();
-		const button = screen.getByLabelText("buttons.autoFocusAll");
-		expect(button).toHaveAttribute("aria-pressed");
-		const before = await tooltipOn("buttons.autoFocusAll");
-		fireEvent.click(button);
-		expect(screen.getByLabelText("buttons.autoFocusAll")).toBe(button);
-		const after = await tooltipOn("buttons.autoFocusAll");
-		expect(before.text).toBe("buttons.autoFocusAllTip");
-		expect(after.text).toBe(before.text);
-		expect(before.chip).toBeNull();
+		expect(screen.queryByLabelText("buttons.autoFocusAll")).toBeNull();
+		expect(screen.getByLabelText("buttons.addZoom")).toBeEnabled();
 	});
 
 	it("says what Clear timeline removes in its tooltip, without a chip", async () => {

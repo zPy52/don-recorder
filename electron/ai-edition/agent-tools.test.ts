@@ -9,7 +9,6 @@ import {
 import { ZOOM_DEPTH_SCALES } from "../../src/lib/ai-edition/timeline/zoom-scale";
 import { zoomScaleLimit } from "../../src/native/sceneDescription";
 import {
-	type AgentToolOptions,
 	addZoomArgs,
 	documentSnapshotForModel,
 	effectImageToStore,
@@ -204,7 +203,7 @@ describe("the mutating-tool table", () => {
 				"addTrims",
 				"addZoom",
 				"addZooms",
-				"addAutoZooms",
+				"setHtmlEffects",
 				"duplicateClip",
 				"insertClip",
 				"moveClip",
@@ -1440,17 +1439,13 @@ describe("documentSnapshotForModel", () => {
 		expect(snapshot.zoomRanges[0].renderedScale).toBe(5);
 	});
 
-	it("reports the EFFECTIVE focus mode when the global Auto-Focus is on", () => {
-		// `autoFocusAll` overrides every region's own mode at render
-		// (sceneDescription.ts) and greys out the per-region control. Echoing the
-		// stored "manual" would tell the model its focus point is being honoured
-		// while the camera follows the cursor.
+	it("ignores legacy cursor tracking when reporting the rendered focus", () => {
 		const base = zoomWithCustomScale(fixtureDocument(), 1.1);
 		const snapshot = snapshotOf(
 			documentSchema.parse({ ...base, legacyEditor: { autoFocusAll: true } }),
 		);
-		expect(snapshot.autoFocusAll).toBe(true);
-		expect(snapshot.zoomRanges[0].focusMode).toBe("auto");
+		expect(snapshot.autoFocusAll).toBe(false);
+		expect(snapshot.zoomRanges[0].focusMode).toBe("manual");
 		expect(snapshotOf(base).autoFocusAll).toBe(false);
 		expect(snapshotOf(base).zoomRanges[0].focusMode).toBe("manual");
 	});
@@ -3379,24 +3374,24 @@ describe("region tools reach the inspector's settings (#1180)", () => {
 		const added = run(fixtureDocument(), "addZoom", {
 			startSec: 2,
 			endSec: 4,
-			focusMode: "auto",
+			focusMode: "manual",
 			hideCursor: true,
 			customScale: 1.6,
 		});
 		expect(added.ok).toBe(true);
 		expect(added.document?.zoomRanges[0]).toMatchObject({
-			focusMode: "auto",
+			focusMode: "manual",
 			hideCursor: true,
 			customScale: 1.6,
 		});
 		expect(added.payload).toMatchObject({
-			focusMode: "auto",
+			focusMode: "manual",
 			hideCursor: true,
 			renderedScale: 1.6,
 		});
 		expect(() => documentSchema.parse(added.document)).not.toThrow();
 		expect(snapshot(added.document).zoomRanges[0]).toMatchObject({
-			focusMode: "auto",
+			focusMode: "manual",
 			hideCursor: true,
 			customScale: 1.6,
 			renderedScale: 1.6,
@@ -3414,7 +3409,10 @@ describe("region tools reach the inspector's settings (#1180)", () => {
 	});
 
 	it("writes a level the depth table has as that depth, as the inspector does", () => {
-		const added = run(fixtureDocument(), "addZoom", { startSec: 2, endSec: 4, customScale: 2.2 });
+		// Full-bleed footage needs enough source pixels for an unclamped 2.2x zoom.
+		const video = fixtureDocument();
+		video.assets[0].video = { codec: "h264", width: 3840, height: 2160, fps: 30 };
+		const added = run(video, "addZoom", { startSec: 2, endSec: 4, customScale: 2.2 });
 		expect(added.document?.zoomRanges[0]).toMatchObject({ depth: 4 });
 		expect(added.document?.zoomRanges[0]).not.toHaveProperty("customScale");
 
@@ -4029,47 +4027,63 @@ describe("clip structure (#1180)", () => {
 		});
 	});
 
-	describe("addAutoZooms", () => {
-		const suggestion = {
-			span: { start: 3500, end: 5500 },
-			focus: { cx: 0.4, cy: 0.6 },
-			depth: 3 as const,
+	describe("setHtmlEffects", () => {
+		const effect = {
+			id: "card",
+			startMs: 0,
+			endMs: 500,
+			html: "<p>Ready</p>",
+			css: "p{color:orange}",
+			js: "return html",
 		};
-		const withPlan = (autoZooms: AgentToolOptions["autoZooms"]) =>
-			executeAgentTool(twoTakes(), "addAutoZooms", "{}", { autoZooms });
-
-		it("adds the planned zooms, as the wand does", () => {
-			const result = withPlan({ suggestions: [suggestion], telemetry: { asset_1: "ok" } });
-			expect(result.ok).toBe(true);
-			expect(JSON.parse(result.resultJson)).toMatchObject({
-				added: 1,
-				zooms: [{ startSec: 3.5, endSec: 5.5, focus: { cx: 0.4, cy: 0.6 } }],
-				telemetry: { asset_1: "ok" },
+		it("retains the rest of the document while updating timed overlays", () => {
+			const doc = fixtureDocument();
+			const next = executeAgentTool(doc, "setHtmlEffects", JSON.stringify({ effects: [effect] }));
+			expect(next.ok).toBe(true);
+			expect(next.document?.htmlEffects).toMatchObject([effect]);
+			const removed = executeAgentTool(
+				next.document!,
+				"removeModifier",
+				JSON.stringify({ id: effect.id }),
+			);
+			expect(removed.document?.htmlEffects).toEqual([]);
+			expect(JSON.parse(removed.resultJson)).toMatchObject({
+				kind: "htmlEffect",
+				removedIds: ["card"],
 			});
-			expect((result.document as AxcutDocument).zoomRanges).toMatchObject([
-				{ focusMode: "auto", depth: 3, clipId: "clip_1" },
-			]);
+			expect(next.document?.timeline).toEqual(doc.timeline);
+			const clear = executeAgentTool(
+				next.document!,
+				"setHtmlEffects",
+				JSON.stringify({ effects: [] }),
+			);
+			expect(clear.document?.htmlEffects).toEqual([]);
 		});
-
-		it("answers added 0 without writing when no click calls for a zoom", () => {
-			const result = withPlan({ suggestions: [], telemetry: { asset_1: "no-sidecar" } });
-			expect(result.ok).toBe(true);
-			expect(result.document).toBeUndefined();
-			expect(JSON.parse(result.resultJson)).toMatchObject({
-				added: 0,
-				telemetry: { asset_1: "no-sidecar" },
-			});
-		});
-
-		it("refuses, as a limit of its own, when the clicks could not be read", () => {
-			for (const plan of [
-				undefined,
-				{ suggestions: [], telemetry: { asset_1: "unavailable" as const } },
-			]) {
-				const result = withPlan(plan);
+		it("rejects duplicated effect IDs and invalid intervals", () => {
+			for (const effects of [[effect, effect], [{ ...effect, endMs: 0 }]]) {
+				const result = executeAgentTool(
+					fixtureDocument(),
+					"setHtmlEffects",
+					JSON.stringify({ effects }),
+				);
 				expect(result.ok).toBe(false);
-				expect(result.resultJson).toContain("could not be read");
+				expect(result.document).toBeUndefined();
 			}
+		});
+		it("reports manual zooms with the actual asymmetric move timings", () => {
+			const motion = { from: { cx: 0.4, cy: 0.65 }, inMs: 225, outMs: 0, blur: 0.6 };
+			const add = executeAgentTool(
+				fixtureDocument(),
+				"addZoom",
+				JSON.stringify({ startSec: 2, endSec: 3, motion }),
+			);
+			expect(add.document?.zoomRanges[0]).toMatchObject({ motion, focusMode: "manual" });
+			const details = executeAgentTool(add.document!, "getCurrentDocument", "{}");
+			expect(JSON.parse(details.resultJson).zoomRanges[0]).toMatchObject({
+				motion,
+				zoomInFromSec: 1.775,
+				zoomOutUntilSec: 3,
+			});
 		});
 	});
 });

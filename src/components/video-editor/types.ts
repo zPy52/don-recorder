@@ -157,6 +157,7 @@ export interface ZoomRegion {
 	depth: ZoomDepth;
 	focus: ZoomFocus;
 	focusMode?: ZoomFocusMode;
+	motion?: { from?: ZoomFocus; inMs?: number; outMs?: number; blur?: number };
 	rotationPreset?: Rotation3DPreset;
 	/** Custom scale overriding the preset depth (1.0-5.0, two decimal precision). */
 	customScale?: number;

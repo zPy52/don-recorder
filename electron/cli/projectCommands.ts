@@ -1,14 +1,53 @@
-// The two CLI commands that only touch the project file and its media:
-// `openscreen pack` and `openscreen info`. They live outside cliMain.ts so they
+// Project inspection and portable copy commands live outside cliMain.ts so they
 // carry no `electron` import and stay unit-testable — the caller passes the
 // writer, so nothing here knows about process.stdout either.
 
 import fs from "node:fs/promises";
 import path from "node:path";
 import { isAxcutDocumentFile, parseDocumentFile } from "../../src/lib/ai-edition/schema";
+import { DocumentService } from "../ai-edition/document-service";
+import { packDocument, resolveDocumentMedia } from "../media/portableProject";
 
 /** Writes one already-newline-terminated chunk of CLI output. */
 export type CliWriter = (text: string) => void;
+
+/** --active intentionally does not parse the file. An agent can locate and fix
+ * even an unfinished edit. Never fall back to another recent project. */
+export async function runProjectsCommand(
+	projectsRoot: string,
+	activeOnly: boolean,
+	json: boolean,
+	out: CliWriter,
+): Promise<number> {
+	const service = new DocumentService(projectsRoot, "", undefined, undefined, true);
+	const id = await service.projectOpenInEditor();
+	const activeProjectPath = id ? service.filePathFor(id) : null;
+	if (activeOnly) {
+		if (!activeProjectPath) throw new Error("No project is open in the Dawn editor.");
+		out((json ? JSON.stringify({ id, projectPath: activeProjectPath }) : activeProjectPath) + "\n");
+		return 0;
+	}
+	const { documents, unreadable } = await service.readAllProjectsReport({ readOnly: true });
+	const projects = documents
+		.map(({ project, assets }) => ({
+			id: project.id,
+			title: project.title,
+			updatedAt: project.updatedAt,
+			assetCount: assets.length,
+			active: project.id === id,
+			projectPath: service.filePathFor(project.id),
+		}))
+		.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+	if (json) out(JSON.stringify({ activeProjectPath, projects, unreadable }) + "\n");
+	else {
+		if (!projects.length) out("No projects in the library.\n");
+		for (const project of projects) {
+			out((project.active ? "* " : "  ") + project.title + "\t" + project.projectPath + "\n");
+		}
+		for (const file of unreadable) out("  [Unreadable] " + file + "\n");
+	}
+	return 0;
+}
 
 export interface PackedProjectData {
 	version?: number;
@@ -36,13 +75,12 @@ export async function runPackCommand(
 
 	const raw = await fs.readFile(projectPath, "utf8");
 	const parsed: unknown = JSON.parse(raw);
-	// A document can hold several assets, a camera track and imported audio, each with its own
-	// path, and the loader's sibling fallback only covers the v2 shape. Say so rather than
-	// report that it has no video.
 	if (isAxcutDocumentFile(parsed)) {
-		throw new Error(
-			"pack does not support projects saved by the editor yet, only legacy v2 project files",
-		);
+		const doc = resolveDocumentMedia(parseDocumentFile(parsed), projectPath);
+		const result = await packDocument(doc, outDir);
+		if (json) out(JSON.stringify({ event: "done", success: true, ...result }) + "\n");
+		else emit("Packed project → " + result.projectPath);
+		return 0;
 	}
 	const data = parsed as PackedProjectData;
 	const media = data.media ?? (data.videoPath ? { screenVideoPath: data.videoPath } : undefined);
@@ -139,9 +177,10 @@ export async function runInfoCommand(
 ): Promise<number> {
 	const raw = await fs.readFile(projectPath, "utf8");
 	const parsed: unknown = JSON.parse(raw);
-	const fields = isAxcutDocumentFile(parsed)
-		? documentInfoFields(parseDocumentFile(parsed))
-		: legacyInfoFields(parsed as PackedProjectData);
+	const doc = isAxcutDocumentFile(parsed)
+		? resolveDocumentMedia(parseDocumentFile(parsed), projectPath)
+		: null;
+	const fields = doc ? documentInfoFields(doc) : legacyInfoFields(parsed as PackedProjectData);
 	const screenVideoPath = fields.screenVideoPath;
 	const mediaExists = screenVideoPath
 		? await fs
@@ -165,6 +204,45 @@ export async function runInfoCommand(
 		speedRegions: fields.speedRegions,
 		annotationRegions: fields.annotationRegions,
 		shaderEffectRegions: fields.shaderEffectRegions,
+		// A concise edit list for an agent, without full transcripts, source code,
+		// style defaults or binary media. All times retain their on-disk units.
+		...(doc
+			? {
+					edits: {
+						projectId: doc.project.id,
+						title: doc.project.title,
+						clips: doc.timeline.clips.map(
+							({
+								id,
+								assetId,
+								sourceStartSec,
+								sourceEndSec,
+								timelineStartSec,
+								timelineEndSec,
+							}) => ({
+								id,
+								assetId,
+								sourceStartSec,
+								sourceEndSec,
+								timelineStartSec,
+								timelineEndSec,
+							}),
+						),
+						trimRanges: doc.timeline.trimRanges,
+						zoomRanges: doc.zoomRanges,
+						layoutRegions: doc.layoutRegions ?? [],
+						htmlEffects: (doc.htmlEffects ?? []).map(({ id, startMs, endMs, x, y, w }) => ({
+							id,
+							startMs,
+							endMs,
+							x,
+							y,
+							w,
+						})),
+						transcripts: doc.transcripts.map((t) => t.assetId),
+					},
+				}
+			: {}),
 	};
 
 	if (json) {
@@ -177,14 +255,14 @@ export async function runInfoCommand(
 				`Webcam:   ${summary.webcamVideoPath ?? "(none)"}`,
 				`Cursor:   ${summary.cursorCaptureMode ?? "(unknown)"}`,
 				`Export:   ${summary.exportFormat ?? "?"} / ${summary.exportQuality ?? "?"} / ${summary.aspectRatio ?? "?"}`,
-				`Timeline: ${summary.zoomRegions} zooms, ${summary.trimRegions} trims, ${summary.speedRegions} speed regions, ${summary.annotationRegions} annotations, ${summary.shaderEffectRegions} effects`,
+				`Timeline: ${summary.zoomRegions} zooms, ${summary.trimRegions} trims, ${summary.speedRegions} speed regions, ${summary.annotationRegions} annotations, ${summary.shaderEffectRegions} shaders, ${doc?.htmlEffects?.length ?? 0} HTML effects, ${doc?.layoutRegions?.length ?? 0} layouts`,
 			].join("\n") + "\n",
 		);
 	}
 	return summary.screenVideoPath && !mediaExists ? 1 : 0;
 }
 
-/** What `openscreen info` reports, read off either shape of project file. */
+/** What `dawn info` reports, read off either shape of project file. */
 interface ProjectInfoFields {
 	/** The v2 `version`, or a document's `schemaVersion`. */
 	version: number | null;

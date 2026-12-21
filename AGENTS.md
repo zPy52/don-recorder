@@ -1,6 +1,12 @@
 # AGENTS.md
 
-OpenScreen is a free, open-source screen recorder and video editor (Electron + React + TypeScript, with a native Rust compositor) maintained as a continuation of the original v1.5.0 release. This file is the canonical guide for any AI coding agent working in this repo.
+Dawn Recorder is a personal fork of OpenScreen. The desktop app uses Electron, React, TypeScript, a native Rust compositor and platform capture helpers. The engineering notes below describe the inherited codebase.
+
+## Dawn editing workflow
+
+- For changes to a recording, read [Editing a Dawn recording](docs/dawn-editing.md) first. Use the live project path provided by the library. Preserve existing media, clip anchors, transcripts and unrelated edits.
+- Dawn treats the recorder and editor as independent windows. Keep the editor capturable in area mode. Leave zooms manual, including for footage that has cursor telemetry.
+- For a local Mac build use the build:dawn:mac npm script. It builds Whisper, ScreenCaptureKit and the compositor before packaging. The demo:dawn, test:workspace and test:effects npm scripts exercise synthetic media without recording a real desktop.
 
 ## Setup commands
 

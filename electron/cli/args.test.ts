@@ -241,6 +241,16 @@ describe("parseCliArgs", () => {
 		expect(parse(["export", "demo.openscreen", "-o", ""])).toMatchObject({ kind: "error" });
 	});
 
+	it("lists project paths, supports just the active file and rejects unexpected flags", () => {
+		expect(parse(["projects", "--json"])).toEqual({ kind: "projects", active: false, json: true });
+		expect(parse(["projects", "--active"])).toEqual({
+			kind: "projects",
+			active: true,
+			json: false,
+		});
+		expect(parse(["projects", "--recent"])).toMatchObject({ kind: "error" });
+	});
+
 	it("parses pack", () => {
 		expect(parse(["pack", "demo.openscreen", "--out", "bundle"])).toMatchObject({
 			kind: "pack",

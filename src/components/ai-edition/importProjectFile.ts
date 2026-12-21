@@ -1,6 +1,7 @@
 // What the open-file dialog (or a drop) read, turned into a project the editor can load.
 
 import type { EditorProjectData } from "@/components/video-editor/projectPersistence";
+import { createId } from "@/lib/ai-edition/document/ids";
 import {
 	migrateProjectDataToAxcutDocument,
 	migrateRawDocumentToCurrent,
@@ -33,11 +34,21 @@ export async function importProjectFile(
 	const doc = legacy
 		? migrateProjectDataToAxcutDocument(raw as EditorProjectData)
 		: documentSchema.parse(migrateRawDocumentToCurrent(raw)); // disk-load: upgrade, then validate
-	if (doc.project.id !== storedProjectId) {
-		const saved = await nativeBridgeClient.aiEdition.save(doc);
-		if (!saved.success || !saved.document) {
-			throw new Error(saved.error ?? "Failed to open project");
-		}
+	if (storedProjectId !== undefined) {
+		if (doc.project.id !== storedProjectId)
+			throw new Error("The project ID does not match its file.");
+		return { projectId: storedProjectId, legacy };
 	}
-	return { projectId: doc.project.id, legacy };
+
+	// An external file can be a backup of an existing project. Never let an import
+	// replace that project's newer work, even if the backup carries the same ID.
+	const projectId = createId("proj");
+	const saved = await nativeBridgeClient.aiEdition.save({
+		...doc,
+		project: { ...doc.project, id: projectId },
+	});
+	if (!saved.success || !saved.document) {
+		throw new Error(saved.error ?? "Failed to open project");
+	}
+	return { projectId, legacy };
 }

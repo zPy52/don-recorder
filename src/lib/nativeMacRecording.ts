@@ -1,7 +1,7 @@
 import type { Rectangle } from "electron";
 import type { CursorCaptureMode } from "./recordingSession";
 
-export type NativeMacSourceType = "display" | "window";
+export type NativeMacSourceType = "display" | "window" | "region";
 
 export type NativeMacRecordingRequest = {
 	schemaVersion: 1;
@@ -16,6 +16,7 @@ export type NativeMacRecordingRequest = {
 		displayId?: number;
 		windowId?: number;
 		bounds?: Rectangle;
+		region?: Rectangle;
 	};
 	video: {
 		fps: number;

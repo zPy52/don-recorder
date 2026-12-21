@@ -3,7 +3,7 @@
 // module was dropped as dead code in the 2026-07-26 reorg — correctly, since only its own
 // test imported it, but the empty-MIME fallback it encoded had never been wired into the
 // pane that actually handles the upload. These pin the behaviour to the live code path.
-import { cleanup, fireEvent, render } from "@testing-library/react";
+import { cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/contexts/I18nContext";
 import { isSupportedBackgroundImage, VideoEffectsPane } from "./RightPanes";
@@ -51,31 +51,14 @@ describe("background image upload validation", () => {
 	});
 });
 
-describe("a rejected upload tells the user", () => {
-	function pick(file: File) {
+describe("Dawn composition pane", () => {
+	it("keeps image backgrounds out of the editing workspace", () => {
 		const { container } = render(
 			<I18nProvider>
 				<VideoEffectsPane />
 			</I18nProvider>,
 		);
-		const input = container.querySelector('input[type="file"]');
-		if (!(input instanceof HTMLInputElement)) throw new Error("no file input rendered");
-		// jsdom leaves `files` unwritable, so define it the way a real pick would.
-		Object.defineProperty(input, "files", { value: [file], configurable: true });
-		fireEvent.change(input);
-	}
-
-	it("surfaces an error instead of silently dropping the file", () => {
-		// The whole point: this used to `return` with no feedback at all.
-		pick(new File(["nope"], "notes.txt", { type: "text/plain" }));
-
-		expect(toastError).toHaveBeenCalledTimes(1);
-		expect(toastError.mock.calls[0]?.[0]).toBe("Unsupported image. Use a JPG or PNG file.");
-	});
-
-	it("stays quiet for a file it accepts", () => {
-		pick(new File(["x"], "生成画像1.png", { type: "" }));
-
-		expect(toastError).not.toHaveBeenCalled();
+		expect(container.querySelector('input[type="file"]')).toBeNull();
+		expect(container.textContent).toContain("HTML effects");
 	});
 });

@@ -45,7 +45,7 @@ describe("stillClipArgs", () => {
 	it("flattens alpha, converts to BT.709 limited, pads to even sides, then goes 4:2:0", () => {
 		expect(after("-vf").split(",")).toEqual([
 			"premultiply=inplace=1",
-			"scale=out_color_matrix=bt709:out_range=tv",
+			"scale=flags=accurate_rnd+full_chroma_int:out_color_matrix=bt709:out_range=tv",
 			"pad=802:602",
 			"format=yuv420p",
 			"setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv",
@@ -59,10 +59,12 @@ describe("stillClipArgs", () => {
 	it("scales down only past 3840x2160, keeping the aspect ratio", () => {
 		const big = stillClipArgs({ ...SPEC, width: 5000, height: 3000 }, "out.mp4");
 		expect(big[big.indexOf("-vf") + 1]).toContain(
-			"scale=w=3600:h=2160:flags=lanczos:out_color_matrix=bt709:out_range=tv,pad=3600:2160",
+			"scale=w=3600:h=2160:flags=lanczos+accurate_rnd+full_chroma_int:out_color_matrix=bt709:out_range=tv,pad=3600:2160",
 		);
 		const uhd = stillClipArgs({ ...SPEC, width: 3840, height: 2160 }, "out.mp4");
-		expect(uhd[uhd.indexOf("-vf") + 1]).toContain("scale=out_color_matrix");
+		expect(uhd[uhd.indexOf("-vf") + 1]).toContain(
+			"scale=flags=accurate_rnd+full_chroma_int:out_color_matrix",
+		);
 	});
 
 	it("puts a keyframe every 2 seconds and the image's path in the metadata", () => {

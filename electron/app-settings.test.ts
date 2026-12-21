@@ -42,11 +42,11 @@ describe("app settings store", () => {
 
 	// getopenscreen/openscreen#723 — the auto-zoom choice has to survive a restart, and a
 	// file written before the preference existed must read as on rather than as off.
-	it("persists the auto-zoom choice and reads a missing key as on", () => {
+	it("defaults legacy auto-zoom preferences to off", () => {
 		const dir = temp();
 		const file = path.join(dir, "recording-settings.json");
 		const store = new AppSettingsStore(dir);
-		expect(store.getSnapshot().recording.autoZoomEnabled).toBe(true);
+		expect(store.getSnapshot().recording.autoZoomEnabled).toBe(false);
 		expect(
 			store.setRecordingPreferences({ autoZoomEnabled: false }).recording.autoZoomEnabled,
 		).toBe(false);
@@ -54,9 +54,9 @@ describe("app settings store", () => {
 		expect(new AppSettingsStore(dir).getSnapshot().recording.autoZoomEnabled).toBe(false);
 
 		writeFileSync(file, JSON.stringify({ micEnabled: true }), "utf8");
-		expect(store.getSnapshot().recording.autoZoomEnabled).toBe(true);
+		expect(store.getSnapshot().recording.autoZoomEnabled).toBe(false);
 		writeFileSync(file, JSON.stringify({ autoZoomEnabled: "false" }), "utf8");
-		expect(store.getSnapshot().recording.autoZoomEnabled).toBe(true);
+		expect(store.getSnapshot().recording.autoZoomEnabled).toBe(false);
 		expect(() => store.setRecordingPreferences({ autoZoomEnabled: "no" as never })).toThrow(
 			TypeError,
 		);

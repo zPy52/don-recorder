@@ -40,6 +40,7 @@ import {
 	readSpeedRegions,
 	resolvePlaybackSegments,
 } from "@/lib/ai-edition/document/timeline";
+import { planHtmlEffects } from "@/lib/ai-edition/htmlEffects";
 import type { AxcutAudioTrack, AxcutClip, AxcutDocument } from "@/lib/ai-edition/schema";
 import {
 	type NativeShaderKeyframe,
@@ -97,6 +98,7 @@ export type SceneBackground =
 
 /** A timeline zoom region (from `document.zoomRanges`). Times in seconds. */
 export interface SceneZoomRegion {
+	motion?: { from?: { cx: number; cy: number }; inMs?: number; outMs?: number; blur?: number };
 	/** Stable id — native uses it to pair adjacent regions for connected zoom-pan. */
 	id: string;
 	startSec: number;
@@ -529,6 +531,7 @@ export interface SceneDescription {
 	 * Annotations projected onto each clip's source time, ascending by `zIndex` so the
 	 * compositor can draw them in order without re-sorting. Empty when none set.
 	 */
+	htmlEffects?: ReturnType<typeof planHtmlEffects>;
 	annotations: SceneAnnotation[];
 	/**
 	 * "Full Camera" regions projected onto each clip's source time (one entry per
@@ -1338,6 +1341,7 @@ export function buildSceneDescription(
 		hasCamera: boolean,
 		camSize: { width: number; height: number },
 		requestedPreset: LayoutPreset = settings.webcamLayoutPreset,
+		anchor: WebcamAnchor = settings.webcamAnchor,
 	) => {
 		const preset = resolveWebcamLayoutPreset(requestedPreset, hasCamera);
 		return computeCompositeLayout({
@@ -1348,7 +1352,7 @@ export function buildSceneDescription(
 			webcamSize: preset === "no-webcam" ? null : camSize,
 			layoutPreset: preset,
 			webcamSizePreset: settings.webcamSizePreset,
-			webcamAnchor: settings.webcamAnchor,
+			webcamAnchor: anchor,
 			webcamMaskShape: settings.webcamMaskShape,
 			webcamRoundness: settings.webcamRoundness,
 			frame: settings.frame,
@@ -1401,11 +1405,17 @@ export function buildSceneDescription(
 		const requested = region.legacyCamera?.basePreset ?? region.preset;
 		const hasCamera = clipHasCamera(clip);
 		const preset = resolveWebcamLayoutPreset(requested, hasCamera);
-		const resolve = (p: LayoutPreset) =>
+		const resolve = (p: LayoutPreset, anchor?: WebcamAnchor) =>
 			resolvedLayoutOf(
-				layoutForClip(screenSourceSizeOf(clip, clipIndex), hasCamera, webcamSourceSizeOf(clip), p),
+				layoutForClip(
+					screenSourceSizeOf(clip, clipIndex),
+					hasCamera,
+					webcamSourceSizeOf(clip),
+					p,
+					anchor,
+				),
 			);
-		const layout = resolve(preset);
+		const layout = resolve(preset, region.anchor);
 		if (!layout) return [];
 		const previous = storedLayouts.find(
 			(r) =>
@@ -1415,7 +1425,9 @@ export function buildSceneDescription(
 				Math.abs(r.sourceEndSec - region.sourceStartSec) < 0.001,
 		);
 		const fromLayout =
-			!region.legacyCamera && previous && !previous.legacyCamera ? resolve(previous.preset) : null;
+			!region.legacyCamera && previous && !previous.legacyCamera
+				? resolve(previous.preset, previous.anchor)
+				: null;
 		// Carry this history through later free passages and trim projections. Native can
 		// then keep a zoom already in flight inside its viewport, without constraining a new one.
 		const keepScreenClipFromSec = storedLayouts.reduce<number | undefined>((last, candidate) => {
@@ -1454,7 +1466,9 @@ export function buildSceneDescription(
 				transitionStartSec: region.sourceStartSec ?? region.startMs / 1000,
 				transitionSec: fromLayout
 					? Math.min(
-							LAYOUT_TRANSITION_SECONDS,
+							region.transitionMs === undefined
+								? LAYOUT_TRANSITION_SECONDS
+								: region.transitionMs / 1000,
 							((region.sourceEndSec ?? region.endMs / 1000) -
 								(region.sourceStartSec ?? region.startMs / 1000)) /
 								2,
@@ -1598,16 +1612,24 @@ export function buildSceneDescription(
 			),
 			focusX: region.focus.cx,
 			focusY: region.focus.cy,
-			// The global Auto-Focus toggle OVERRIDES each region's own mode rather than merely
-			// seeding it — that's what `settings.zoom.focusMode.lockedDisclaimer` promises the
-			// user ("turn it off to set focus mode per zoom"), and it's what makes the toolbar
-			// button a one-click "make every zoom follow the cursor".
-			focusMode: settings.autoFocusAll ? "auto" : (region.focusMode ?? null),
+			// Stored OpenScreen focus modes remain readable, but never steer a Dawn camera.
+			focusMode: "manual",
+			...(region.motion ? { motion: region.motion } : {}),
 			rotation: region.rotationPreset ?? null,
 			clipIndex: region.clipIndex,
 			...(region.underTrim ? { underTrim: true } : {}),
 			...(region.hideCursor ? { hideCursor: true } : {}),
 		})),
+		...(document.htmlEffects?.length
+			? {
+					htmlEffects: planHtmlEffects(
+						document.htmlEffects,
+						visibleClips,
+						document.timeline.clips,
+						outputDims,
+					),
+				}
+			: {}),
 		annotations: projectedAnnotations
 			.map((region) => {
 				const style = region.style;

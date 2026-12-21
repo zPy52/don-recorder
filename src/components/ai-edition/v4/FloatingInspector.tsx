@@ -11,6 +11,7 @@ import {
 	Camera,
 	ChevronRight,
 	Clock,
+	CodeXml,
 	Copy,
 	EyeOff,
 	FileText,
@@ -29,7 +30,7 @@ import {
 	ZoomIn,
 } from "lucide-react";
 import type { ComponentProps } from "react";
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { TOOLTIP_GAP_PX, Tooltip } from "@/components/ui/tooltip";
@@ -88,13 +89,10 @@ import {
 	TranscriptPane,
 	VideoEffectsPane,
 } from "../RightPanes";
-import {
-	useHasRecordedCursor,
-	useRecordingsHaveCursor,
-	zoomRecordingPaths,
-} from "../recordedCursorTypes";
+import { useHasRecordedCursor } from "../recordedCursorTypes";
 import { TextColorField } from "../TextColorField";
 import styles from "./EditorShellV4.module.css";
+import { HtmlEffects } from "./HtmlEffects";
 import { LayoutPicker } from "./LayoutPicker";
 
 type TimelineApi = ReturnType<typeof useTimeline>;
@@ -749,6 +747,96 @@ export function AnnotationSizeField({
 	);
 }
 
+function numberField(
+	regionId: string,
+	label: string,
+	value: number | undefined,
+	max: number,
+	commit: (value: number) => void,
+	min = 0,
+	step: number | "any" = 1,
+) {
+	return (
+		<label style={{ display: "grid", gap: 3, fontSize: 11, color: "var(--muted)" }}>
+			{label}
+			<input
+				type="number"
+				key={regionId + label + value}
+				min={min}
+				step={step}
+				max={max}
+				defaultValue={value}
+				placeholder="Default"
+				style={{
+					width: "100%",
+					padding: "5px 7px",
+					borderRadius: 6,
+					background: "var(--bg)",
+					color: "var(--fg)",
+					border: "1px solid var(--border)",
+				}}
+				onKeyDown={(event) => {
+					if (event.key === "Enter") event.currentTarget.blur();
+				}}
+				onBlur={(event) => {
+					const input = event.currentTarget;
+					if (!input.validity.valid || !Number.isFinite(input.valueAsNumber))
+						input.value = value?.toString() ?? "";
+					else if (input.valueAsNumber !== value) commit(input.valueAsNumber);
+				}}
+			/>
+		</label>
+	);
+}
+
+function ZoomMotion({
+	region,
+	tl,
+	blur,
+}: {
+	region: import("@/components/video-editor/types").ZoomRegion;
+	tl: TimelineApi;
+	blur: number;
+}) {
+	const motion = region.motion ?? {};
+	const from = motion.from ?? region.focus;
+	const field = numberField.bind(null, region.id);
+	const update = (patch: typeof motion) =>
+		void tl.saveZoomPatch(region.id, (latest) => ({ motion: { ...latest.motion, ...patch } }));
+	const point = (axis: "cx" | "cy", value: number, origin = false) => {
+		void tl.saveZoomPatch(region.id, (latest) =>
+			origin
+				? {
+						motion: {
+							...latest.motion,
+							from: { ...(latest.motion?.from ?? latest.focus), [axis]: value / 100 },
+						},
+					}
+				: { focus: { ...latest.focus, [axis]: value / 100 } },
+		);
+	};
+	return (
+		<div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 8 }}>
+			{field("From X (%)", Math.round(from.cx * 100), 100, (cx) => point("cx", cx, true))}
+			{field("From Y (%)", Math.round(from.cy * 100), 100, (cy) => point("cy", cy, true))}
+			{field("To X (%)", Math.round(region.focus.cx * 100), 100, (cx) => point("cx", cx))}
+			{field("To Y (%)", Math.round(region.focus.cy * 100), 100, (cy) => point("cy", cy))}
+			{field("Ease in (ms)", motion.inMs, 10000, (inMs) => update({ inMs }))}
+			{field("Ease out (ms)", motion.outMs, 10000, (outMs) => update({ outMs }))}
+			{field("Motion blur (%)", Math.round((motion.blur ?? blur) * 100), 100, (value) =>
+				update({ blur: value / 100 }),
+			)}
+			<button
+				type="button"
+				className={PANE_BUTTON}
+				onClick={() => void tl.saveZoomPatch(region.id, { motion: undefined })}
+			>
+				Reset motion
+			</button>
+		</div>
+	);
+}
+
 function SelectionPane({ tl, onClose }: { tl: TimelineApi; onClose: () => void }) {
 	const ts = useScopedT("settings");
 	const tt = useScopedT("timeline");
@@ -757,25 +845,13 @@ function SelectionPane({ tl, onClose }: { tl: TimelineApi; onClose: () => void }
 	// Read here rather than threading it through: the zoom pane is the only consumer, and the
 	// toggle that writes it lives in the timeline toolbar, not on this component's path.
 	const { settings } = useEditorSettings();
-	const autoFocusAll = settings.autoFocusAll;
-	const focusHintId = useId();
+
 	const doc = useProjectStore((s) => s.document);
 	const zoomId = tl.selection?.kind === "zoom" ? tl.selection.id : null;
 	const zoomMaxScale = useMemo(
 		() => (doc && zoomId ? zoomScaleLimit(doc, zoomId) : MAX_ZOOM_SCALE),
 		[doc, zoomId],
 	);
-	// The recordings under the selected zoom, one per clip it covers (a region cut at a clip
-	// junction is one fragment per clip), empty for a non-zoom selection.
-	const zoomPaths = useMemo(
-		() =>
-			tl.selection?.kind === "zoom" ? zoomRecordingPaths(tl.zoomRegions, tl.selection.id, doc) : [],
-		[doc, tl.selection, tl.zoomRegions],
-	);
-	// Every take under the zoom must carry a cursor track: the 3D Orbit follows the cursor of
-	// whichever take plays, so one without a track would hold the camera still for its part of the
-	// pill, and the camera is not offered there under Auto focus.
-	const zoomHasCursor = useRecordingsHaveCursor(zoomPaths) === true;
 	// Mise à jour en direct regroupée à une par frame. `updateAnnotationLive` remplace le document
 	// dans le store, donc chaque appel fait reconstruire et re-sérialiser toute la scène avant de
 	// la pousser au natif : c'est le juste prix une fois par image, mais un `<input type="color">`
@@ -869,16 +945,7 @@ function SelectionPane({ tl, onClose }: { tl: TimelineApi; onClose: () => void }
 								tiles
 								options={[
 									"off" as const,
-									// The orbit follows the cursor under auto focus, so it needs one the compositor
-									// can read: a recording made with the system cursor writes no cursor file, and
-									// a hidden cursor drives nothing. Not offered then, rather than a camera that
-									// silently holds still. Under manual focus the focus point poses it, cursor or
-									// not. Still listed once picked, so the row can show it.
-									...((zoomHasCursor && settings.cursorShow) ||
-									(!autoFocusAll && (region.focusMode ?? "manual") === "manual") ||
-									region.rotationPreset === "orbit"
-										? MOVING_ROTATION_3D_PRESETS
-										: []),
+									...MOVING_ROTATION_3D_PRESETS,
 									...FIXED_ROTATION_3D_PRESETS,
 								].map((preset) => ({
 									value: preset,
@@ -908,25 +975,7 @@ function SelectionPane({ tl, onClose }: { tl: TimelineApi; onClose: () => void }
 							cameraLabel(region.rotationPreset ?? "off"),
 						)}
 					</div>
-					{paneStack(
-						ts("zoom.focusMode.title"),
-						// While the global toggle is on it OVERRIDES every region, so the control shows
-						// the effective mode ("auto") and goes read-only rather than lying about a
-						// per-region value that currently has no effect. The region's own `focusMode` is
-						// never written by the toggle — that is what makes each zoom snap back to its
-						// previous value the moment the toggle goes off.
-						<ChoiceRow<"manual" | "auto">
-							label={ts("zoom.focusMode.title")}
-							options={[
-								{ value: "manual", label: ts("zoom.focusMode.manual") },
-								{ value: "auto", label: ts("zoom.focusMode.auto") },
-							]}
-							value={autoFocusAll ? "auto" : (region.focusMode ?? "manual")}
-							disabled={autoFocusAll}
-							describedBy={autoFocusAll ? focusHintId : undefined}
-							onChange={(mode) => void tl.updateZoomFocusMode(region.id, mode)}
-						/>,
-					)}
+					<ZoomMotion region={region} tl={tl} blur={settings.motionBlurAmount} />
 					{paneStack(
 						ts("zoom.cursor.title"),
 						<ChoiceRow<"show" | "hide">
@@ -939,28 +988,16 @@ function SelectionPane({ tl, onClose }: { tl: TimelineApi; onClose: () => void }
 							onChange={(v) => void tl.updateZoomHideCursor(region.id, v === "hide")}
 						/>,
 					)}
-					{autoFocusAll || region.focusMode === "auto" ? (
-						// Auto resamples the focus from cursor telemetry every frame, so there is no fixed
-						// point to reset and no gimbal on the canvas (ZoomFocusOverlay bows out) — the
-						// reset button would be a no-op. When the global toggle is what forced auto, say
-						// where to turn it off.
-						autoFocusAll ? (
-							<p id={focusHintId} className={shell.hint}>
-								{ts("zoom.focusMode.lockedDisclaimer")}
-							</p>
-						) : null
-					) : (
-						<button
-							type="button"
-							onClick={() => {
-								tl.updateZoomFocusLive(region.id, { cx: 0.5, cy: 0.5 });
-								void tl.commitZoomFocus();
-							}}
-							className={PANE_BUTTON}
-						>
-							{te("inspector.resetFocusPoint")}
-						</button>
-					)}
+					<button
+						type="button"
+						onClick={() => {
+							tl.updateZoomFocusLive(region.id, { cx: 0.5, cy: 0.5 });
+							void tl.commitZoomFocus();
+						}}
+						className={PANE_BUTTON}
+					>
+						{te("inspector.resetFocusPoint")}
+					</button>
 					<button type="button" onClick={deleteAndClose} className={PANE_BUTTON}>
 						<Trash2 size={16} style={{ color: "var(--danger)" }} />
 						{ts("zoom.deleteZoom")}
@@ -1293,6 +1330,67 @@ function SelectionPane({ tl, onClose }: { tl: TimelineApi; onClose: () => void }
 		);
 	}
 
+	if (selection.kind === "htmlEffect") {
+		const effect = tl.htmlEffects.find((e) => e.id === selection.id);
+		if (!effect) return null;
+		const field = numberField.bind(null, effect.id);
+		const percent = (fraction: number) => Math.round(fraction * 10000) / 100;
+		return (
+			<div>
+				{paneHeader(<CodeXml size={16} />, "HTML graphic", onClose, tc("actions.close"))}
+				<div style={bodyStyle}>
+					<span className="truncate text-xs text-[var(--muted)]" title={effect.id}>
+						{effect.id}
+					</span>
+					<HtmlEffects effectId={effect.id} />
+					<div className="grid grid-cols-2 gap-2">
+						{field(
+							"Start (ms)",
+							effect.startMs,
+							Math.ceil(effect.endMs) - 1,
+							(startMs) => void tl.updateHtmlEffect(effect.id, { startMs }),
+						)}
+						{field(
+							"End (ms)",
+							effect.endMs,
+							Number.MAX_SAFE_INTEGER,
+							(endMs) => void tl.updateHtmlEffect(effect.id, { endMs }),
+							Math.floor(effect.startMs) + 1,
+						)}
+						{field(
+							"X (%)",
+							percent(effect.x),
+							100,
+							(x) => void tl.updateHtmlEffect(effect.id, { x: x / 100 }),
+							0,
+							"any",
+						)}
+						{field(
+							"Y (%)",
+							percent(effect.y),
+							100,
+							(y) => void tl.updateHtmlEffect(effect.id, { y: y / 100 }),
+							0,
+							"any",
+						)}
+						{field(
+							"Width (%)",
+							percent(effect.w),
+							100,
+							(width) => void tl.updateHtmlEffect(effect.id, { w: width / 100 }),
+							0.01,
+							"any",
+						)}
+					</div>
+					<button type="button" className={PANE_BUTTON} onClick={deleteAndClose}>
+						<Trash2 size={14} />
+						Remove graphic
+					</button>
+				</div>
+			</div>
+		);
+	}
+
 	if (selection.kind === "shaderEffect") {
 		const region = tl.shaderEffectRanges.find((r) => r.id === selection.id);
 		const effect = region ? tl.shaderEffects.find((e) => e.id === region.effectId) : undefined;
@@ -1336,8 +1434,31 @@ function SelectionPane({ tl, onClose }: { tl: TimelineApi; onClose: () => void }
 					<LayoutPicker
 						value={run.member.preset}
 						hasCamera={hasCamera}
-						onSelect={(preset) => void tl.setLayoutPreset(run.ids[0], preset)}
+						anchor={run.member.anchor}
+						onSelect={(preset, anchor) => void tl.setLayoutPreset(run.ids[0], preset, anchor)}
 					/>
+					<label className="flex items-center justify-between gap-2 text-xs">
+						Transition (ms)
+						<input
+							type="number"
+							className="w-24 rounded-md border bg-[var(--bg)] px-2 py-1"
+							key={run.ids[0] + ":" + run.member.transitionMs}
+							min={0}
+							max={10000}
+							defaultValue={run.member.transitionMs ?? 200}
+							onKeyDown={(e) => {
+								if (e.key === "Enter") e.currentTarget.blur();
+							}}
+							onBlur={(e) => {
+								const input = e.currentTarget;
+								const ms = input.valueAsNumber;
+								if (!input.validity.valid || !Number.isFinite(ms))
+									input.value = String(run.member.transitionMs ?? 200);
+								else if (ms !== (run.member.transitionMs ?? 200))
+									void tl.setLayoutPreset(run.ids[0], run.member.preset, run.member.anchor, ms);
+							}}
+						/>
+					</label>
 					{!hasCamera && run.member.preset !== "no-webcam" ? <p>{tt("layouts.noCamera")}</p> : null}
 					{index > 0 ? (
 						<button type="button" onClick={deleteAndClose} className={PANE_BUTTON}>

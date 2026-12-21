@@ -13,6 +13,7 @@ import type {
 } from "@/components/video-editor/types";
 import { useScopedT } from "@/contexts/I18nContext";
 import type { LayoutPreset } from "../../layoutTypes";
+import type { WebcamAnchor } from "../../projectDefaults";
 import { DEFAULT_TEXT_PLATE } from "../annotations/background";
 import { fitTextBox } from "../annotations/placement";
 import type { ClipRotation } from "../clipRotation";
@@ -49,6 +50,7 @@ import {
 	setClipRotation,
 	setClipSourceRange,
 } from "../document/timeline";
+import { type HtmlEffect, htmlEffectsSchema } from "../htmlEffects";
 import type {
 	AxcutAudioTrack,
 	AxcutClipCropRegion,
@@ -233,6 +235,9 @@ export function useTimeline() {
 	// base64 image data URLs.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: projectId is the trigger, not a read — the body only clears refs.
 	useEffect(() => {
+		setSelection(null);
+		setMultiSelection([]);
+		setClipSelection(null);
 		zoomFocusRollbackRef.current = null;
 		zoomFocusLiveRef.current = null;
 		zoomFocusEditRef.current = null;
@@ -461,7 +466,7 @@ export function useTimeline() {
 						// Auto: a zoom added with Z frames what the pointer is doing, like the ones
 						// placed at import. The centre is its fallback where no pointer was recorded.
 						focus: { cx: 0.5, cy: 0.5 },
-						focusMode: "auto" as const,
+						focusMode: "manual" as const,
 					},
 				],
 				document.timeline.clips,
@@ -662,9 +667,14 @@ export function useTimeline() {
 	);
 
 	const addLayoutChange = useCallback(
-		async (preset: LayoutPreset, timeSec = playheadSec()) => {
+		async (
+			preset: LayoutPreset,
+			timeSec = playheadSec(),
+			anchor?: WebcamAnchor,
+			transitionMs?: number,
+		) => {
 			if (!document) return;
-			const next = addLayoutChangeInDocument(document, timeSec, preset);
+			const next = addLayoutChangeInDocument(document, timeSec, preset, anchor, transitionMs);
 			if (next === document) return;
 			if (!(await saveDocument(next, { history: true }))) return;
 			const run = getLayoutRuns(next).find((r) => timeSec >= r.start && timeSec < r.end);
@@ -677,19 +687,6 @@ export function useTimeline() {
 				setSelection(null);
 				setMultiSelection([]);
 			}
-		},
-		[document, saveDocument],
-	);
-
-	const setLayoutPreset = useCallback(
-		async (id: string, preset: LayoutPreset) => {
-			if (!document) return;
-			const next = setLayoutPresetInDocument(document, id, preset);
-			if (next === document) return;
-			if (!(await saveDocument(next, { history: true }))) return;
-			// A merge can retire the selected fragment's id.
-			setSelection(null);
-			setMultiSelection([]);
 		},
 		[document, saveDocument],
 	);
@@ -788,9 +785,9 @@ export function useTimeline() {
 		[saveDocument],
 	);
 
-	// The zoom pane's own write chain -- see `queueZoomWrite`. Only `enqueue` is used, so
+	// The zoom and camera inspectors' write chain -- see `queueInspectorWrite`. Only `enqueue` is used, so
 	// there is no fallback document to hand it.
-	const { enqueue: enqueueZoomWrite } = useSequentialTimelineOps({
+	const { enqueue: enqueueInspectorWrite } = useSequentialTimelineOps({
 		fallbackDocument: null,
 		saveDocument,
 	});
@@ -809,22 +806,22 @@ export function useTimeline() {
 	// pair `addAsset` samples: an undo bumps the epoch, a project switch swaps both, and a
 	// queued patch that only STARTS after such a replacement must not apply to the document
 	// that replaced its target. A save whose answer is unknown (`saveWithDeadline` timed out
-	// with the bridge still silent) may still land, so later zoom writes are refused until it
+	// with the bridge still silent) may still land, so later inspector writes are refused until it
 	// settles instead of racing it — the same "a queued write racing a stuck one" the
 	// `waitForDocumentSaves` header calls out. The block is keyed to the save's own epoch:
 	// once a replacement moves the epoch, that save can no longer install anything
 	// (`saveDocument` drops it) and must stop blocking; a project switch does not move the
 	// epoch, so there the stuck save can still land and the block correctly stays.
-	const unknownZoomSavesRef = useRef<Array<number>>([]);
-	const queueZoomWrite = useCallback(
+	const unknownInspectorSavesRef = useRef<Array<number>>([]);
+	const queueInspectorWrite = useCallback(
 		(write: (doc: AxcutDocument, historyBase: AxcutDocument | undefined) => Promise<boolean>) => {
 			const epoch = currentWriteEpoch();
 			const projectId = useProjectStore.getState().projectId;
-			return enqueueZoomWrite(async () => {
+			return enqueueInspectorWrite(async () => {
 				if (useProjectStore.getState().projectId !== projectId || currentWriteEpoch() !== epoch) {
 					return false;
 				}
-				if (unknownZoomSavesRef.current.filter((stuck) => stuck === epoch).length > 0) {
+				if (unknownInspectorSavesRef.current.filter((stuck) => stuck === epoch).length > 0) {
 					return false;
 				}
 				const doc = useProjectStore.getState().document;
@@ -842,14 +839,14 @@ export function useTimeline() {
 					// Unknown, not failed: the write may still land. Refuse later writes into
 					// this same document generation until the save settles or the epoch moves
 					// past it.
-					unknownZoomSavesRef.current.push(epoch);
+					unknownInspectorSavesRef.current.push(epoch);
 					void save
 						.then(
 							() => undefined,
 							() => undefined,
 						)
 						.finally(() => {
-							unknownZoomSavesRef.current = unknownZoomSavesRef.current.filter(
+							unknownInspectorSavesRef.current = unknownInspectorSavesRef.current.filter(
 								(stuck) => stuck !== epoch,
 							);
 						});
@@ -857,22 +854,78 @@ export function useTimeline() {
 				return outcome;
 			});
 		},
-		[enqueueZoomWrite],
+		[enqueueInspectorWrite],
+	);
+
+	// Blurring Transition and choosing a corner can fire in one click. Apply the
+	// second edit to the saved result of the first and keep this shot selected.
+	const setLayoutPreset = useCallback(
+		async (id: string, preset: LayoutPreset, anchor?: WebcamAnchor, transitionMs?: number) => {
+			await queueInspectorWrite(async (doc, historyBase) => {
+				const next = setLayoutPresetInDocument(doc, id, preset, anchor, transitionMs);
+				if (next === doc) return false;
+				if (!(await saveDocument(next, { history: true, historyBase }))) return false;
+				if (!getLayoutRuns(next).some((run) => run.ids.includes(id))) {
+					// Matching neighbors can merge into the project's single base layout.
+					setSelection((current) =>
+						current?.kind === "layout" && current.id === id ? null : current,
+					);
+					setMultiSelection((items) =>
+						items.filter((item) => item.kind !== "layout" || item.id !== id),
+					);
+				}
+				return true;
+			});
+		},
+		[queueInspectorWrite, saveDocument],
+	);
+
+	// HTML graphics stay on the ruler when clips move. Re-read the layer at
+	// commit time so a concurrent code edit survives a drag or resize.
+	const saveHtmlEffects = useCallback(
+		(change: (effects: HtmlEffect[]) => HtmlEffect[]) =>
+			queueInspectorWrite((doc, historyBase) => {
+				const effects = doc.htmlEffects ?? [];
+				const next = change(effects);
+				if (next === effects) return Promise.resolve(false);
+				const checked = htmlEffectsSchema.safeParse(next);
+				if (!checked.success) {
+					toast.error("Could not save this graphic", {
+						description: checked.error.issues[0]?.message,
+					});
+					return Promise.resolve(false);
+				}
+				return saveDocument({ ...doc, htmlEffects: checked.data }, { history: true, historyBase });
+			}).then((result) => result === true),
+		[queueInspectorWrite, saveDocument],
+	);
+	const updateHtmlEffect = useCallback(
+		(id: string, patch: Partial<Pick<HtmlEffect, "startMs" | "endMs" | "x" | "y" | "w">>) =>
+			saveHtmlEffects((effects) =>
+				effects.some((e) => e.id === id)
+					? effects.map((e) => (e.id === id ? { ...e, ...patch } : e))
+					: effects,
+			),
+		[saveHtmlEffects],
 	);
 
 	// Reports not-taken for an unknown answer too, so the buttons retry.
+	type Zoom = AxcutDocument["zoomRanges"][number];
 	const saveZoomPatch = useCallback(
-		(id: string, patch: Partial<AxcutDocument["zoomRanges"][number]>) =>
-			queueZoomWrite((doc, historyBase) =>
-				saveDocument(
+		(id: string, change: Partial<Zoom> | ((latest: Zoom) => Partial<Zoom>)) =>
+			queueInspectorWrite((doc, historyBase) => {
+				const latest = doc.zoomRanges.find((range) => range.id === id);
+				if (!latest) return Promise.resolve(false);
+				const patch = typeof change === "function" ? change(latest) : change;
+				return saveDocument(
 					{
 						...doc,
 						zoomRanges: patchRegionById(doc.zoomRanges, id, patch) as AxcutDocument["zoomRanges"],
 					},
 					{ history: true, historyBase },
-				),
-			).then((outcome) => outcome === true),
-		[queueZoomWrite, saveDocument],
+				);
+			}).then((outcome) => outcome === true),
+		[queueInspectorWrite, saveDocument],
 	);
 
 	// Span edits are GROUP-AWARE: dragging/resizing a pill re-anchors every fragment
@@ -883,7 +936,7 @@ export function useTimeline() {
 		(id: string, startMs: number, endMs: number) => {
 			const s = finiteMs(startMs);
 			const e = finiteMs(endMs);
-			return queueZoomWrite((doc, historyBase) =>
+			return queueInspectorWrite((doc, historyBase) =>
 				saveDocument(
 					{
 						...doc,
@@ -900,7 +953,7 @@ export function useTimeline() {
 				),
 			);
 		},
-		[queueZoomWrite, saveDocument],
+		[queueInspectorWrite, saveDocument],
 	);
 
 	// ponytail: the focus overlay drags at pointermove frequency (~60-120 Hz).
@@ -955,7 +1008,7 @@ export function useTimeline() {
 		zoomFocusLiveRef.current = null;
 		zoomFocusEditRef.current = null;
 		const pending: { save?: Promise<boolean> } = {};
-		const outcome = await queueZoomWrite((doc) => {
+		const outcome = await queueInspectorWrite((doc) => {
 			// The snapshot counts only while the document on screen is still the one this
 			// hook's last live write produced -- `updateZoomFocusLive`'s own identity test,
 			// read the other way round. Without it a commit that arrives with no live write
@@ -1009,7 +1062,7 @@ export function useTimeline() {
 					: {},
 			);
 		}
-	}, [queueZoomWrite, saveDocument]);
+	}, [queueInspectorWrite, saveDocument]);
 
 	// A preset level (`ZOOM_DEPTH_SCALES`, 1.25×–5×). It clears any custom scale, which
 	// would otherwise keep overriding the depth: the level picked is the level rendered.
@@ -1315,6 +1368,7 @@ export function useTimeline() {
 			const cameraFullscreenIds = new Set(
 				handles.filter((h) => h.kind === "cameraFullscreen").map((h) => h.id),
 			);
+			const htmlIds = new Set(handles.filter((h) => h.kind === "htmlEffect").map((h) => h.id));
 			const shaderEffectIds = new Set(
 				handles.filter((h) => h.kind === "shaderEffect").map((h) => h.id),
 			);
@@ -1332,6 +1386,9 @@ export function useTimeline() {
 				...document,
 				zoomRanges: dropPillsByIds(document.zoomRanges, zoomIds) as AxcutDocument["zoomRanges"],
 				annotations: dropPillsByIds(document.annotations, annotationIds, { annotations: true }),
+				...(htmlIds.size
+					? { htmlEffects: document.htmlEffects?.filter((e) => !htmlIds.has(e.id)) }
+					: {}),
 				...(shaderEffectIds.size > 0
 					? {
 							shaderEffectRanges: dropPillsByIds(
@@ -1864,6 +1921,9 @@ export function useTimeline() {
 		annotationRegions: (document?.annotations ?? []) as unknown as AnnotationRegion[],
 		speedRegions,
 		cameraFullscreenRegions,
+		htmlEffects: document?.htmlEffects ?? [],
+		saveHtmlEffects,
+		updateHtmlEffect,
 		shaderEffectRanges,
 		shaderEffects,
 		layoutSegments,
@@ -1912,6 +1972,7 @@ export function useTimeline() {
 		updateZoomSpan,
 		updateZoomFocusLive,
 		commitZoomFocus,
+		saveZoomPatch,
 		updateZoomDepth,
 		updateZoomCustomScale,
 		updateZoomRotation,

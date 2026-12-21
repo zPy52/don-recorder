@@ -23,6 +23,11 @@ export interface CliInfoCommand {
 	projectPath: string;
 }
 
+export interface CliProjectsCommand {
+	kind: "projects";
+	active: boolean;
+}
+
 export interface CliHelpCommand {
 	kind: "help";
 }
@@ -40,6 +45,7 @@ export interface CliMcpCommand {
 export type CliCommand = (
 	| CliRequest
 	| CliInfoCommand
+	| CliProjectsCommand
 	| CliPackCommand
 	| CliMcpCommand
 	| CliHelpCommand
@@ -74,6 +80,7 @@ const SUBCOMMANDS = new Set([
 	"record",
 	"sources",
 	"pack",
+	"projects",
 	"captions",
 	"info",
 	"mcp",
@@ -82,18 +89,21 @@ const SUBCOMMANDS = new Set([
 	"-h",
 ]);
 
-export const CLI_USAGE = `OpenScreen CLI
+export const CLI_USAGE = `Dawn Recorder CLI
+
+Use the Dawn Recorder executable as dawn. Legacy .openscreen files are supported.
 
 Usage:
-  openscreen export <project.openscreen> [options]   Render a project to MP4/GIF, or its audio to WAV/M4A
-  openscreen record [options]                        Record the screen headlessly
-  openscreen sources [--json] [-o <file>]            List displays, windows, microphones and cameras
-  openscreen pack <project.openscreen> --out <dir>   Copy project + media into one portable folder
-  openscreen captions <project.openscreen>           Transcribe (on-device Whisper) and turn captions on
+  dawn export <edit.json> [options]   Render a project to MP4/GIF, or its audio to WAV/M4A
+  dawn record [options]                        Record the screen headlessly
+  dawn sources [--json] [-o <file>]            List displays, windows, microphones and cameras
+  dawn projects [--active] [--json]  List the library or print the open edit path
+  dawn pack <edit.json> --out <dir>   Save project + media in a new or empty folder
+  dawn captions <edit.json>           Transcribe (on-device Whisper) and turn captions on
                      [--min-words <1-12>] [--max-words <1-12>]
-  openscreen info <project.openscreen> [--json]      Inspect a project file
-  openscreen mcp                                     Serve the agent tools over MCP on stdio
-  openscreen help                                    Show this help
+  dawn info <edit.json> [--json]                 Inspect media and the editable timeline
+  dawn mcp                                     Serve the agent tools over MCP on stdio
+  dawn help                                    Show this help
 
 Export options:
   -o, --out <path>          Output file (.mp4, .gif, .wav or .m4a). Default: next to the project file
@@ -188,6 +198,16 @@ export function parseCliArgs(
 		if (sub === "export") return parseExport(args.slice(1), cwd);
 		if (sub === "record") return parseRecord(args.slice(1), cwd);
 		if (sub === "sources") return parseSources(args.slice(1), cwd);
+		if (sub === "projects") {
+			const flags = args.slice(1);
+			const unknown = flags.find((arg) => arg !== "--json" && arg !== "--active");
+			if (unknown) throw new Error("Unknown projects option: " + unknown);
+			return {
+				kind: "projects",
+				active: flags.includes("--active"),
+				json: flags.includes("--json"),
+			};
+		}
 		if (sub === "pack") return parsePack(args.slice(1), cwd);
 		if (sub === "captions") return parseCaptions(args.slice(1), cwd);
 		if (sub === "mcp") {
@@ -500,7 +520,7 @@ function parsePack(args: string[], cwd: string): CliCommand {
 			projectPath = resolvePath(arg, cwd);
 		}
 	}
-	if (!projectPath) throw new Error("pack requires a <project.openscreen> path");
+	if (!projectPath) throw new Error("pack requires a project file path (edit.json or .openscreen)");
 	if (!outDir) throw new Error("pack requires --out <directory>");
 	return { kind: "pack", projectPath, outDir, json };
 }

@@ -72,19 +72,21 @@ export function computeRegionStrength(
 	const t = toScreen(timeMs);
 	const window = zoomTransitionMs(getZoomScale(region));
 
-	if (t < start - window || t > end + window) {
+	const enter = region.motion?.inMs ?? window;
+	const leave = region.motion?.outMs ?? window;
+	if (t < start - enter || t > end + leave || (leave === 0 && t >= end)) {
 		return 0;
 	}
 
 	if (t < start) {
-		return easeSpring((t - (start - window)) / window);
+		return easeSpring((t - (start - enter)) / enter);
 	}
 
 	if (t <= end) {
 		return 1;
 	}
 
-	return 1 - easeSpring((t - end) / window);
+	return 1 - easeSpring((t - end) / leave);
 }
 
 function getLinearFocus(start: ZoomFocus, end: ZoomFocus, amount: number): ZoomFocus {

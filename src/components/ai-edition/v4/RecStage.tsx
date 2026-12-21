@@ -11,7 +11,6 @@ import {
 	MousePointer2,
 	Volume2,
 	VolumeX,
-	ZoomIn,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
 import { toast } from "sonner";
@@ -52,7 +51,7 @@ const DEFAULT_PREFS: RecordingPrefsState = {
 	systemAudioEnabled: false,
 	cursorCaptureMode: "editable-overlay",
 	hideDesktopIcons: false,
-	autoZoomEnabled: true,
+	autoZoomEnabled: false,
 };
 
 /** The last segment of a Windows or POSIX path; a drive root keeps its letter. */
@@ -590,27 +589,6 @@ export function RecStage({
 									{editableCursor ? t("rec.on") : t("rec.off")}
 								</button>
 							</Tooltip>
-						</div>
-					) : null}
-
-					{/* Auto-zoom places zooms from the cursor telemetry the editable-overlay mode
-					    writes. The system cursor writes none, so the row is not offered there. */}
-					{editableCursorAvailable && editableCursor ? (
-						<div className={styles.recRow}>
-							<div id={rowLabelId("autoZoom")} className={styles.recRowLabel}>
-								<ZoomIn size={15} />
-								{t("rec.autoZoom")}
-							</div>
-							<button
-								type="button"
-								data-testid="rec-auto-zoom-button"
-								className={`${styles.recToggleBtn}${prefs.autoZoomEnabled ? ` ${styles.on}` : ""}`}
-								aria-labelledby={rowLabelId("autoZoom")}
-								aria-pressed={prefs.autoZoomEnabled}
-								onClick={() => updatePrefs({ autoZoomEnabled: !prefs.autoZoomEnabled })}
-							>
-								{prefs.autoZoomEnabled ? t("rec.on") : t("rec.off")}
-							</button>
 						</div>
 					) : null}
 

@@ -1,18 +1,6 @@
-// Hand-off from the recorder to the editor.
-//
-// The HUD parks the recording it just finished in ONE main-process slot
-// (`set/getCurrentRecordingSession`) and opens the editor, which imports it into
-// a fresh project on mount. The slot has to be emptied once that project owns
-// the file, because opening the editor destroys and recreates its window
-// (`createEditorWindowWrapper` in electron/main.ts) — so a session left in place
-// is imported AGAIN on the next open: a second project on the same recording,
-// back at the default padding / roundness / wallpaper, while everything the user
-// set and saved stays behind in the first project, which is no longer the one on
-// screen. That reads exactly like "the editor forgot my settings" (#364).
-//
-// `setCurrentRecordingSession(null)` is the existing clear (it also drops the
-// derived `currentVideoPath`); the only renderer that still needs the session
-// after this point is the CLI runner, which lives in its own process.
+// The recorder and editor are independent windows. The main process queues
+// completed takes while the editor is busy. Consume a take after the new
+// project links its media so reopening the editor never duplicates it.
 
 import type { CursorTelemetryPoint } from "@/components/video-editor/types";
 import { createId } from "@/lib/ai-edition/document/ids";
@@ -384,8 +372,7 @@ export async function maybeSaveFreshRecordingAutoZooms(
 export async function importPendingRecording(
 	/**
 	 * Called once the import succeeded, with why the take ended before it was
-	 * stopped when it did. The HUD that ran the stop closes as the editor opens, so
-	 * the editor is the only window left to say it.
+	 * stopped when it did. Surface any warning in the editor alongside the take.
 	 */
 	onWarning?: (message: string) => void,
 ): Promise<boolean> {
@@ -400,7 +387,6 @@ export async function importPendingRecording(
 		: null;
 	pendingCompletion = pending;
 	try {
-		const cursorCaptureMode = result.success ? result.session?.cursorCaptureMode : undefined;
 		const warning = result.success ? result.warning : undefined;
 		const screenDurationMs = result.session?.screenDurationMs;
 
@@ -416,18 +402,7 @@ export async function importPendingRecording(
 			screenDurationMs === undefined
 				? await addAsset(screenPath, label)
 				: await addAsset(screenPath, label, { skipDurationProbe: true });
-		// Mark before the video element can fire `loadedmetadata`. The asset path is
-		// already on the document; waiting until the 60s seed finished let the first
-		// metadata pass consume nothing and the second never arrive.
-		//
-		// Except for a system-cursor take, which writes no `.cursor.json` at all: the
-		// toggle stays on in prefs (it is only disabled in the UI while that mode is
-		// picked), so without this the flag is set for a recording that can never produce
-		// a click. What governs is the mode THIS take was recorded in, not the current
-		// preference.
-		if (cursorCaptureMode !== "system") {
-			markFreshRecordingAutoZoomPending(screenPath);
-		}
+		// Zoom placement is authored explicitly, even on editable-cursor recordings.
 		// Consumed: the recording now lives in a project. Cleared here rather than
 		// after the timeline seed below so a failure down there can't hand the same
 		// recording to the next editor window.

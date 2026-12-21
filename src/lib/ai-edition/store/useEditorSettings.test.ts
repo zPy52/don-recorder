@@ -85,7 +85,7 @@ const docB: AxcutDocument = {
 };
 
 /** `borderRadius` of the document a snapshot holds. The defaults are the tell:
- *  40 is what nobody has touched, so an assertion on it says "this is the
+ *  0 is what nobody has touched, so an assertion on it says "this is the
  *  pre-drag document" without spelling the whole fixture out again. */
 const radiusOf = (doc: unknown) => getEditorSettings(doc as AxcutDocument).borderRadius;
 
@@ -146,7 +146,7 @@ describe("useEditorSettings drag snapshots", () => {
 		// projectId that is not the store's by throwing the WHOLE stack away, so the
 		// user loses this edit's undo as well as the bogus one.
 		expect(undo()).toBe(true);
-		expect(radiusOf(useProjectStore.getState().document)).toBe(40);
+		expect(radiusOf(useProjectStore.getState().document)).toBe(0);
 	});
 
 	it("does not hand a bare commit a base the edits since have already buried", async () => {
@@ -169,7 +169,7 @@ describe("useEditorSettings drag snapshots", () => {
 
 		// Same project, so no clearing happens — the cost here is that one Ctrl+Z
 		// jumps over both edits and lands on the document the abandoned drag started
-		// from (radius 40, the untouched default).
+		// from (radius 0, the untouched default).
 		expect(past).toHaveLength(2);
 		expect(undo()).toBe(true);
 		expect(radiusOf(useProjectStore.getState().document)).toBe(10);
@@ -226,6 +226,6 @@ describe("useEditorSettings drag snapshots", () => {
 
 		expect(past).toHaveLength(1);
 		expect(undo()).toBe(true);
-		expect(radiusOf(useProjectStore.getState().document)).toBe(40);
+		expect(radiusOf(useProjectStore.getState().document)).toBe(0);
 	});
 });

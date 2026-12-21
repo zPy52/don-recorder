@@ -19,6 +19,7 @@ struct RecordingRequest: Decodable {
 		let displayId: UInt32?
 		let windowId: UInt32?
 		let bounds: Rectangle?
+		let region: Rectangle?
 	}
 
 	struct Video: Decodable {
@@ -287,7 +288,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 				])
 			}
 		}
-		if picked == nil, request.source.type == "display", let displayID = request.source.displayId {
+		if picked == nil, request.source.type == "display" || request.source.type == "region", let displayID = request.source.displayId {
 			startExclusionRefresh(displayID: displayID)
 		}
 	}
@@ -748,7 +749,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 
 	private func makeCaptureTarget(from content: SCShareableContent) throws -> CaptureTarget {
 		switch request.source.type {
-		case "display":
+		case "display", "region":
 			guard let displayId = request.source.displayId else {
 				throw HelperError.sourceNotFound("Display capture requires source.displayId.")
 			}
@@ -764,6 +765,23 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 				"resolvedWindowIds": resolvedWindowIDs,
 				"excludedWindowCount": resolvedWindowIDs.count,
 			])
+			// Region coordinates are display-local points. Cursor telemetry uses
+			// the same rectangle translated to global desktop coordinates.
+			if request.source.type == "region" {
+				guard let r = request.source.region, r.width >= 48, r.height >= 48,
+					r.x >= 0, r.y >= 0, r.x + r.width <= display.frame.width,
+					r.y + r.height <= display.frame.height else {
+					throw HelperError.sourceNotFound("Select a valid screen area again.")
+				}
+				let frame = CGRect(x: display.frame.minX + r.x, y: display.frame.minY + r.y,
+					width: r.width, height: r.height)
+				let scale: CGFloat
+				if #available(macOS 14.0, *) { scale = CGFloat(filter.pointPixelScale) }
+				else { scale = CGFloat(Self.scaleFactor(for: displayId)) }
+				let output = captureOutputSize(contentSize: frame.size, pointPixelScale: scale,
+					maxWidth: request.video.width, maxHeight: request.video.height)
+				return CaptureTarget(filter: filter, width: output.width, height: output.height, captureFrame: frame)
+			}
 			let size = captureSize(
 				for: filter,
 				fallbackPointSize: display.frame.size,
@@ -822,6 +840,9 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 
 	private func makeStreamConfiguration() -> SCStreamConfiguration {
 		let configuration = SCStreamConfiguration()
+		if request.source.type == "region", let r = request.source.region {
+			configuration.sourceRect = CGRect(x: r.x, y: r.y, width: r.width, height: r.height)
+		}
 		configuration.width = outputWidth
 		configuration.height = outputHeight
 		// Belt and braces for the defect `captureOutputSize` exists to prevent. Left at its

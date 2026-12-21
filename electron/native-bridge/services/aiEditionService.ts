@@ -140,7 +140,7 @@ export class AiEditionService {
 
 	async get(projectId: string): Promise<AiEditionDocumentResult> {
 		try {
-			const document = await this.options.documents.getProject(projectId);
+			const document = await this.options.documents.openForEditor(projectId);
 			return { success: true, document };
 		} catch (error) {
 			return {

@@ -763,7 +763,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 						await window.electronAPI.setCurrentVideoPath(result.path);
 					}
 
-					await window.electronAPI.switchToEditor();
+					await window.electronAPI.switchToEditor(true);
 					handedOver = true;
 				} catch (error) {
 					console.error("Error saving recording:", error);
@@ -854,7 +854,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				await window.electronAPI.setCurrentVideoPath(result.path);
 			}
 
-			await window.electronAPI.switchToEditor();
+			await window.electronAPI.switchToEditor(true);
 			handedOver = true;
 			return true;
 		} catch (error) {
@@ -967,7 +967,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 					await window.electronAPI.setCurrentVideoPath(result.path);
 				}
 
-				await window.electronAPI.switchToEditor();
+				await window.electronAPI.switchToEditor(true);
 				handedOver = true;
 				return true;
 			} catch (error) {
@@ -1093,7 +1093,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 					await window.electronAPI.setCurrentVideoPath(result.path);
 				}
 
-				await window.electronAPI.switchToEditor();
+				await window.electronAPI.switchToEditor(true);
 				handedOver = true;
 				return true;
 			} catch (error) {
@@ -2033,6 +2033,8 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				return { kind: "started" };
 			}
 
+			if (selectedSource.id.startsWith("area:"))
+				throw new Error("Area recording needs Dawn’s macOS capture helper.");
 			// The browser fallback cannot exclude a Linux preview from a monitor stream.
 			if (platform === "linux") {
 				browserPreviewCaptureToken = await window.electronAPI.prepareCameraPreviewCapture?.();

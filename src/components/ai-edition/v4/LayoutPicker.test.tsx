@@ -6,15 +6,17 @@ import { LayoutPicker } from "./LayoutPicker";
 vi.mock("@/contexts/I18nContext", () => ({ useScopedT: () => (key: string) => key }));
 
 describe("layout selection", () => {
-	it("offers five visual presets and reports only the chosen preset", () => {
+	it("offers five presets and four camera corners", () => {
 		const onSelect = vi.fn();
 		render(<LayoutPicker value="dual-frame" hasCamera onSelect={onSelect} />);
-		expect(screen.getAllByRole("button")).toHaveLength(5);
+		expect(screen.getAllByRole("button")).toHaveLength(9);
 		expect(
 			screen.getByRole("button", { name: "layouts.dual-frame" }).getAttribute("aria-pressed"),
 		).toBe("true");
 		fireEvent.click(screen.getByRole("button", { name: "layouts.camera-only" }));
 		expect(onSelect).toHaveBeenCalledExactlyOnceWith("camera-only");
+		fireEvent.click(screen.getByRole("button", { name: "Camera top-left" }));
+		expect(onSelect).toHaveBeenLastCalledWith("picture-in-picture", "top-left");
 	});
 	it("explains unavailable camera presets and keeps screen-only usable", () => {
 		const onSelect = vi.fn();

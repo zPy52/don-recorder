@@ -84,14 +84,17 @@ describe("format fill", () => {
 		await waitFor(() => expect(follow).toHaveAttribute("aria-pressed", "true"));
 	});
 
-	it("fills a format picked from now on, and leaves an earlier project whole", async () => {
+	it("keeps cursor following opt-in when changing formats", async () => {
 		const pickFormat = (ratio: string) =>
 			fireEvent.click(
 				within(screen.getByRole("group", { name: "Format" })).getByRole("button", { name: ratio }),
 			);
 		mount(hdTake({ aspectRatio: "16:9" }));
 		pickFormat("9:16");
-		await waitFor(() => expect(stored()).toBe(true));
+		await waitFor(() =>
+			expect(screen.getByRole("button", { name: "Whole" })).toHaveAttribute("aria-pressed", "true"),
+		);
+		expect(stored()).toBeUndefined();
 		cleanup();
 
 		mount(hdTake({ aspectRatio: "16:9", formatFollowCursor: false }));

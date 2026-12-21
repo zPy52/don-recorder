@@ -562,10 +562,27 @@ pub struct SceneAnnotationPoint {
     pub y: f32,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct ZoomFocus {
+    pub cx: f32,
+    pub cy: f32,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ZoomMotion {
+    pub from: Option<ZoomFocus>,
+    pub in_ms: Option<f32>,
+    pub out_ms: Option<f32>,
+    pub blur: Option<f32>,
+}
+
 /// Une zone de zoom de la timeline (temps en secondes).
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SceneZoomRegion {
+    #[serde(default)]
+    pub motion: Option<ZoomMotion>,
     /// Identifiant stable — nécessaire pour apparier les régions adjacentes (connected pan).
     /// `#[serde(default)]` : champ ajouté après coup.
     #[serde(default)]

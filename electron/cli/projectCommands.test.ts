@@ -7,7 +7,14 @@ import {
 	PROJECT_VERSION,
 } from "../../src/components/video-editor/projectPersistence";
 import { migrateProjectDataToAxcutDocument } from "../../src/lib/ai-edition/document/migrate";
-import { type PackedProjectData, runInfoCommand, runPackCommand } from "./projectCommands";
+import { DocumentService } from "../ai-edition/document-service";
+import { prepareProjectFile, preservePortablePaths } from "../media/portableProject";
+import {
+	type PackedProjectData,
+	runInfoCommand,
+	runPackCommand,
+	runProjectsCommand,
+} from "./projectCommands";
 
 let root = "";
 
@@ -74,6 +81,53 @@ beforeEach(async () => {
 
 afterEach(async () => {
 	await fs.rm(root, { recursive: true, force: true });
+});
+
+describe("runProjectsCommand", () => {
+	it("finds the open file even during a partial write and never guesses from recency", async () => {
+		const projects = path.join(root, "projects");
+		const service = new DocumentService(projects, root, undefined, undefined, true);
+		const first = await service.createProject("First");
+		const second = await service.createProject("Newer");
+		const id = first.project.id;
+		const projectPath = service.filePathFor(id);
+		await expect(runProjectsCommand(projects, true, false, recorder().write)).rejects.toThrow(
+			"No project is open",
+		);
+		service.markOpenInEditor(id);
+		const list = recorder();
+		expect(await runProjectsCommand(projects, false, true, list.write)).toBe(0);
+		expect(JSON.parse(list.text())).toMatchObject({
+			activeProjectPath: projectPath,
+			projects: expect.arrayContaining([
+				expect.objectContaining({ id, active: true, projectPath }),
+				expect.objectContaining({ id: second.project.id, active: false }),
+			]),
+			unreadable: [],
+		});
+		await fs.writeFile(projectPath, "{");
+		const active = recorder();
+		await runProjectsCommand(projects, true, false, active.write);
+		expect(active.text()).toBe(projectPath + "\n");
+		const detail = recorder();
+		await runProjectsCommand(projects, true, true, detail.write);
+		expect(JSON.parse(detail.text())).toEqual({ id, projectPath });
+		service.markOpenInEditor(null);
+		await expect(runProjectsCommand(projects, true, true, recorder().write)).rejects.toThrow(
+			"No project is open",
+		);
+	});
+	it("does not create a library on disk just to list it", async () => {
+		const absent = path.join(root, "missing");
+		const out = recorder();
+		await runProjectsCommand(absent, false, true, out.write);
+		expect(JSON.parse(out.text())).toEqual({
+			activeProjectPath: null,
+			projects: [],
+			unreadable: [],
+		});
+		expect(await fs.readdir(root)).toEqual([]);
+	});
 });
 
 describe("runPackCommand", () => {
@@ -204,11 +258,101 @@ describe("a project the editor saved", () => {
 		expect(out.text()).toContain("[MISSING]");
 	});
 
-	it("is refused by pack with a reason, not as a project without video", async () => {
-		const project = await writeDocument("saved.openscreen", await make("rec/clip.mp4"));
+	it("packs a portable editor project with distinct camera, audio, image and cursor files", async () => {
+		const screen = await make("rec/clip.mp4", "screen");
+		await make("rec/clip.mp4.cursor.json", "cursor");
+		const file = await writeDocument("edit.json", screen);
+		const original = JSON.parse(await fs.readFile(file, "utf8"));
+		original.assets[0].cameraTrack = { sourcePath: await make("other/clip.mp4", "camera") };
+		original.assets[0].proxyPath = "/stale/path";
+		original.transcripts = [
+			{
+				assetId: original.assets[0].id,
+				language: "en",
+				sourceDslPath: "/stale/dsl",
+				sourceJsonPath: "/stale/json",
+				words: [],
+				segments: [],
+			},
+		];
+		original.assets.push({
+			id: "music",
+			label: "Music",
+			kind: "audio",
+			originalPath: await make("music.wav", "music"),
+		});
+		original.assets.push({ ...original.assets[0], id: "reuse" });
+		original.shaderEffects[0].image = {
+			path: await make("poster.png", "poster"),
+			width: 8,
+			height: 8,
+		};
+		await fs.writeFile(file, JSON.stringify(original));
+		const pack = path.join(root, "packed");
+		const out = recorder();
+		expect(await runPackCommand(file, pack, true, out.write)).toBe(0);
+		const result = JSON.parse(out.text());
+		expect(result).toMatchObject({
+			event: "done",
+			success: true,
+			cursorData: true,
+			projectPath: path.join(pack, "edit.json"),
+		});
+		expect(result.files).toHaveLength(6);
+		const copy = path.join(root, "new home");
+		await fs.rename(pack, copy);
+		const target = path.join(copy, "edit.json");
+		const raw = await fs.readFile(target, "utf8");
+		expect(raw).not.toContain(root);
+		expect(raw).not.toContain("proxyPath");
+		expect(raw).not.toContain("/stale");
+		const doc = JSON.parse(raw);
+		expect(doc.assets[0].originalPath).toBe(doc.assets[2].originalPath);
+		const info = recorder();
+		expect(await runInfoCommand(target, true, info.write)).toBe(0);
+		const fields = JSON.parse(info.text());
+		const from = (ref: string) => fs.readFile(path.join(copy, ref), "utf8");
+		expect(fields.screenVideoPath).toBe(path.join(copy, doc.assets[0].originalPath));
+		await expect(from(doc.assets[0].originalPath)).resolves.toBe("screen");
+		await expect(from(doc.assets[0].originalPath + ".cursor.json")).resolves.toBe("cursor");
+		await expect(from(doc.assets[0].cameraTrack.sourcePath)).resolves.toBe("camera");
+		await expect(from(doc.assets[1].originalPath)).resolves.toBe("music");
+		await expect(from(doc.shaderEffects[0].image.path)).resolves.toBe("poster");
+		const opened = prepareProjectFile(doc, target);
+		expect(opened).toMatchObject({
+			assets: [
+				expect.objectContaining({ originalPath: fields.screenVideoPath }),
+				expect.anything(),
+				expect.anything(),
+			],
+		});
+		expect(preservePortablePaths(raw, opened, target)).toEqual(doc);
+		expect(JSON.parse(await fs.readFile(file, "utf8"))).toEqual(original);
+		await expect(runPackCommand(target, pack, false, recorder().write)).resolves.toBe(0);
+	});
 
-		await expect(
-			runPackCommand(project, path.join(root, "packed"), false, recorder().write),
-		).rejects.toThrow("pack does not support projects saved by the editor yet");
+	it("refuses relative paths that escape the media folder", async () => {
+		const file = await writeDocument("edit.json", "./media/../clip.mp4");
+		await expect(runInfoCommand(file, true, recorder().write)).rejects.toThrow(
+			"Invalid portable media path",
+		);
+	});
+
+	it("leaves existing files alone and rolls back a partial backup on missing media", async () => {
+		const file = await writeDocument("edit.json", await make("rec/clip.mp4"));
+		const destination = path.join(root, "packed");
+		const keep = await make("packed/edit.json", "existing");
+		await expect(runPackCommand(file, destination, true, recorder().write)).rejects.toThrow(
+			"empty folder",
+		);
+		expect(await fs.readFile(keep, "utf8")).toBe("existing");
+		const raw = JSON.parse(await fs.readFile(file, "utf8"));
+		raw.assets[0].cameraTrack = { sourcePath: path.join(root, "absent.mp4") };
+		await fs.writeFile(file, JSON.stringify(raw));
+		const empty = path.join(root, "empty");
+		await expect(runPackCommand(file, empty, false, recorder().write)).rejects.toThrow(
+			"absent.mp4",
+		);
+		expect(await fs.readdir(empty)).toEqual([]);
 	});
 });

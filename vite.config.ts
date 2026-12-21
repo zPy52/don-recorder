@@ -35,7 +35,7 @@ export default defineConfig({
 					return startup([".", "--disable-http-cache"], { env });
 				},
 				vite: {
-					build: {},
+					build: { rollupOptions: { external: ["quickjs-emscripten"] } },
 					// The main process runs code from `src/lib` too (the agent's tools, the MCP
 					// server): it resolves `@/` as the renderer does, or every such import fails
 					// the build.

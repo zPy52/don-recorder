@@ -40,16 +40,22 @@ export const ZOOM_TRANSITION_LEGEND = Object.values(ZOOM_DEPTH_SCALES)
 	.join(", ");
 
 export function zoomTransitions(
-	zoom: Span & { scale: number },
+	zoom: Span & { scale: number; motion?: { inMs?: number; outMs?: number } },
 	speedRegions: readonly SpeedRegion[],
 ): ZoomTransitions {
 	const durationMs = zoomTransitionMs(zoom.scale);
 	return {
 		inFromMs: Math.max(
 			0,
-			timelineTimeMs(speedRegions, screenTimeMs(speedRegions, zoom.startMs) - durationMs),
+			timelineTimeMs(
+				speedRegions,
+				screenTimeMs(speedRegions, zoom.startMs) - (zoom.motion?.inMs ?? durationMs),
+			),
 		),
-		outUntilMs: timelineTimeMs(speedRegions, screenTimeMs(speedRegions, zoom.endMs) + durationMs),
+		outUntilMs: timelineTimeMs(
+			speedRegions,
+			screenTimeMs(speedRegions, zoom.endMs) + (zoom.motion?.outMs ?? durationMs),
+		),
 		durationMs,
 	};
 }
@@ -117,7 +123,7 @@ export interface ChainedPan {
  * under a trim takes no part in one.
  */
 export function chainedPans(
-	zooms: readonly Span[],
+	zooms: readonly (Span & { motion?: unknown })[],
 	speedRegions: readonly SpeedRegion[],
 	cuts: readonly Span[],
 ): ChainedPan[] {
@@ -127,6 +133,7 @@ export function chainedPans(
 		.sort((a, b) => zooms[a].startMs - zooms[b].startMs);
 	return order.slice(1).flatMap((to, k) => {
 		const from = order[k];
+		if (zooms[from].motion || zooms[to].motion) return [];
 		const panFrom = screenTimeMs(speedRegions, zooms[from].endMs);
 		const chained =
 			screenTimeMs(speedRegions, zooms[to].startMs) - panFrom <= CHAINED_ZOOM_PAN_GAP_MS &&

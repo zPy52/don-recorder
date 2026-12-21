@@ -54,6 +54,7 @@ import {
 	setClipSourceRange,
 } from "../../src/lib/ai-edition/document/timeline";
 import { setDocumentWordText } from "../../src/lib/ai-edition/document/transcript";
+import { htmlEffectsSchema } from "../../src/lib/ai-edition/htmlEffects";
 import {
 	type AxcutAnnotationRegion,
 	type AxcutDocument,
@@ -66,6 +67,7 @@ import {
 	shaderEffectParamSchema,
 	shaderEffectSchema,
 	shaderEffectValueSchema,
+	zoomMotionSchema,
 } from "../../src/lib/ai-edition/schema";
 import {
 	findShaderEffect,
@@ -81,7 +83,6 @@ import {
 } from "../../src/lib/ai-edition/shaderEffects";
 import { getEditorSettings } from "../../src/lib/ai-edition/store/editorSettings";
 import type { StylePreset } from "../../src/lib/ai-edition/stylePresets";
-import { appendAutoZoomSuggestions } from "../../src/lib/ai-edition/timeline/apply-auto-zooms";
 import { hasAnyClipWithCamera } from "../../src/lib/ai-edition/timeline/camera";
 import { isGeneratedAssetId } from "../../src/lib/ai-edition/timeline/clip-parts";
 import {
@@ -106,14 +107,13 @@ import {
 	ZOOM_DEPTH_LEGEND,
 	zoomLevelFor,
 } from "../../src/lib/ai-edition/timeline/zoom-scale";
-import type { AutoZoomSuggestion } from "../../src/lib/ai-edition/timeline/zoom-suggestions";
 import {
 	chainedPans,
 	transitionCutsMs,
 	zoomTransitions,
 } from "../../src/lib/ai-edition/timeline/zoom-transitions";
 import { LAYOUT_PRESETS } from "../../src/lib/layoutTypes";
-import { SETTING_BOUNDS } from "../../src/lib/projectDefaults";
+import { SETTING_BOUNDS, WEBCAM_ANCHORS } from "../../src/lib/projectDefaults";
 import {
 	resolveTextFontFamily,
 	TEXT_FONT_FAMILIES,
@@ -177,6 +177,8 @@ function modifierIds(document: AxcutDocument, kind: ModifierKind): string[] {
 			// `removeRegion` applies the same grouping by routing this kind through
 			// `removeAudioTrack`.
 			return [...new Set(document.audioTracks.map(trackGroupId))];
+		case "htmlEffect":
+			return (document.htmlEffects ?? []).map((region) => region.id);
 		case "shaderEffect":
 			return (document.shaderEffectRanges ?? []).map((region) => region.id);
 	}
@@ -640,6 +642,7 @@ function modifierIdsOf(document: AxcutDocument): string[] {
 		...speedRegions.map((r) => r.id),
 		...cameraFullscreenRegions.map((r) => r.id),
 		...(document.shaderEffectRanges ?? []).map((r) => r.id),
+		...(document.htmlEffects ?? []).map((r) => r.id),
 	];
 }
 
@@ -757,7 +760,7 @@ export const duplicateClipArgs = z.object({
 	clipId: z.string().min(1),
 });
 
-export const addAutoZoomsArgs = z.object({});
+export const setHtmlEffectsArgs = z.object({ effects: htmlEffectsSchema });
 
 export const setAspectRatioArgs = z.object({
 	aspectRatio: z
@@ -815,8 +818,7 @@ const focusSchema = z.object({ cx: z.number().min(0).max(1), cy: z.number().min(
  *  (getCurrentDocument) as `rotationPreset`, absent when flat. */
 const rotationPresetSchema = z.enum(["none", "left", "right", "orbit"]);
 
-/** The inspector's focus mode: `manual` holds `focus`, `auto` follows the recorded pointer. */
-const focusModeSchema = z.enum(["manual", "auto"]);
+const focusModeSchema = z.literal("manual");
 
 /** The inspector's free zoom level: a factor, refused outside the range it accepts. The clip's own
  *  limit (`zoomScaleLimit`) is checked once the zoom is placed, as the inspector checks it. */
@@ -840,6 +842,7 @@ export const addZoomArgs = z.object({
 	focus: focusSchema.default({ cx: 0.5, cy: 0.5 }),
 	rotationPreset: rotationPresetSchema.default("none"),
 	focusMode: focusModeSchema.default("manual"),
+	motion: zoomMotionSchema.optional(),
 	hideCursor: z.boolean().default(false),
 	customScale: customScaleSchema.optional(),
 });
@@ -891,16 +894,10 @@ function refuseScalePastLimit(
 }
 
 /** focusMode, hideCursor and customScale as the snapshot reports them, for a write's result. */
-function zoomBehaviourReport(
-	zoom: AxcutDocument["zoomRanges"][number],
-	document: AxcutDocument,
-): Record<string, unknown> {
-	const autoFocusAll = (document.legacyEditor as Record<string, unknown> | null)?.autoFocusAll;
+function zoomBehaviourReport(zoom: AxcutDocument["zoomRanges"][number]): Record<string, unknown> {
 	return {
-		focusMode: autoFocusAll === true ? "auto" : (zoom.focusMode ?? "manual"),
-		...(autoFocusAll === true && zoom.focusMode !== "auto"
-			? { focusModeOverriddenByAutoFocusAll: true }
-			: {}),
+		focusMode: "manual",
+		...(zoom.motion ? { motion: zoom.motion } : {}),
 		...(zoom.hideCursor ? { hideCursor: true } : {}),
 		...(zoom.customScale != null ? { customScale: zoom.customScale } : {}),
 	};
@@ -920,6 +917,7 @@ export const setZoomArgs = z.object({
 	focus: focusSchema.optional(),
 	rotationPreset: rotationPresetSchema.optional(),
 	focusMode: focusModeSchema.optional(),
+	motion: zoomMotionSchema.nullable().optional(),
 	hideCursor: z.boolean().optional(),
 	customScale: customScaleSchema.optional(),
 });
@@ -1125,10 +1123,14 @@ export const removeTrimArgs = z.object({
 export const addLayoutChangeArgs = z.object({
 	timeSec: secondsSchema,
 	preset: z.enum(LAYOUT_PRESETS),
+	anchor: z.enum(WEBCAM_ANCHORS).optional(),
+	transitionMs: z.number().min(0).max(10000).optional(),
 });
 export const setLayoutPresetArgs = z.object({
 	layoutId: z.string().min(1),
 	preset: z.enum(LAYOUT_PRESETS),
+	anchor: z.enum(WEBCAM_ANCHORS).optional(),
+	transitionMs: z.number().min(0).max(10000).optional(),
 });
 export const moveLayoutBoundaryArgs = z.object({
 	layoutId: z.string().min(1),
@@ -1180,7 +1182,7 @@ export const OPENSCREEN_TOOL_NAMES = [
 	"replaceTimeline",
 	"addZoom",
 	"addZooms",
-	"addAutoZooms",
+	"setHtmlEffects",
 	"setZoom",
 	"addSpeed",
 	"setSpeed",
@@ -1265,7 +1267,7 @@ export const MUTATING_TOOL_NAMES: ReadonlySet<string> = new Set([
 	"duplicateClip",
 	"replaceTimeline",
 	"addZoom",
-	"addAutoZooms",
+	"setHtmlEffects",
 	"setZoom",
 	"addSpeed",
 	"setSpeed",
@@ -1413,12 +1415,6 @@ export function documentSnapshotForModel(
 		(legacy?.cameraFullscreenRegions as
 			| Array<{ id: string; startMs: number; endMs: number }>
 			| undefined) ?? [];
-	// The global Auto-Focus toggle OVERRIDES each region's own focusMode at
-	// render (sceneDescription.ts:703) and the inspector disables the per-region
-	// control while it is on. Reporting the stored mode would hand the model a
-	// second thing to be confidently wrong about, so the projection reports the
-	// EFFECTIVE mode and the flag that decides it.
-	const autoFocusAll = legacy?.autoFocusAll === true;
 	return {
 		timeBaseNote:
 			"clips and trims are in source-time seconds; zooms, speedRegions, annotations, cameraFullscreenRegions, effects and audioTracks are in virtual (edited-timeline) seconds: the editor's ruler, where a trim leaves a hole instead of shortening it and a speed region stretches nothing. The exported video's clock skips those holes and plays sped-up spans faster, so it differs from the ruler once there are any.",
@@ -1434,7 +1430,7 @@ export function documentSnapshotForModel(
 			"Two zooms at most 1.5 s apart on screen, with no trim or clip junction between them, are CHAINED: " +
 			"no zoom-out and back in, the camera pans from the first (panToZoomId, panUntilSec: 1 s of screen " +
 			"time from its endSec, which can run into the next span) to the second (panFromZoomId). " +
-			"focusMode auto follows the recorded pointer instead of holding focus; hideCursor: true hides the pointer while the zoom is on screen (absent, it shows).",
+			"Dawn always holds the authored focus. A motion object disables chaining. Its inMs and outMs override the default transitionSec, from sets the starting focal point, and blur is 0 through 1.",
 		annotationNote:
 			"Each annotation reports its box the way addAnnotation and setAnnotation take it: x/y its centre, width/height its size, in percent of `box`. box 'frame' is the output frame (text and arrows, which padding and zooms never move); box 'footage' is the recording's picture (a blur, which stays on what it hides when the picture moves). A text also reports its look (fontSize, color, background, bold, animation), an arrow (type 'figure') its figureData, a blur its blurData.",
 		project: { id: document.project.id, title: document.project.title },
@@ -1443,11 +1439,14 @@ export function documentSnapshotForModel(
 			startSec: r.start,
 			endSec: r.end,
 			preset: r.member.preset,
+			anchor: r.member.anchor,
+			transitionMs: r.member.transitionMs,
 		})),
 		layoutNote:
 			"layoutSegments use RAW document-timeline seconds, matching addLayoutChange.timeSec and moveLayoutBoundary.timeSec. Layouts form a continuous partition. A change lasts until the next one. Removing a change extends the preceding layout. Camera presets require linked webcam footage (assets[].hasCameraTrack).",
 		primaryAssetId: document.project.primaryAssetId ?? document.assets[0]?.id ?? null,
-		autoFocusAll,
+		autoFocusAll: false,
+		htmlEffects: document.htmlEffects ?? [],
 		hasAnyCamera: hasAnyClipWithCamera(document.assets, document.timeline.clips),
 		cursorNote:
 			"assets[].hasCursorTelemetry says whether recorded pointer telemetry exists for that " +
@@ -1536,7 +1535,8 @@ export function documentSnapshotForModel(
 				...(z.customScale != null ? { customScale: z.customScale, depthIsOverridden: true } : {}),
 				...(z.rotationPreset ? { rotationPreset: z.rotationPreset } : {}),
 				focus: z.focus,
-				focusMode: autoFocusAll ? "auto" : (z.focusMode ?? "manual"),
+				focusMode: "manual",
+				...(z.motion ? { motion: z.motion } : {}),
 				...(z.hideCursor ? { hideCursor: true } : {}),
 				source: z.source ?? "manual",
 			}),
@@ -1901,19 +1901,9 @@ export interface AgentToolOptions {
 	 *  the async wrapper (`effectImageToStore`), or why it could not be. Absent where nothing can
 	 *  store one: a call that attaches an image is then refused. */
 	effectImage?: ShaderEffectImageStored;
-	/** `addAutoZooms`' plan, made by the async wrapper from the recorded clicks. Absent means
-	 *  no cursor reader is wired here, which the tool reports as "could not look". */
-	autoZooms?: AutoZoomPlan;
 	/** The user's saved style presets, read by the async wrapper for the two preset tools.
 	 *  Absent where nothing can read them: only the built-in one is offered, and that is said. */
 	stylePresets?: StylePreset[];
-}
-
-/** What the timeline wand would add, and what each recording's cursor read gave. */
-export interface AutoZoomPlan {
-	suggestions: AutoZoomSuggestion[];
-	/** assetId → the read's verdict, for every video asset with a clip on the timeline. */
-	telemetry: Record<string, CursorTelemetryLoad["status"]>;
 }
 
 /**
@@ -2883,45 +2873,17 @@ export function executeAgentTool(
 			};
 		}
 
-		case "addAutoZooms": {
-			const parsed = addAutoZoomsArgs.safeParse(args);
+		case "setHtmlEffects": {
+			const parsed = setHtmlEffectsArgs.safeParse(args);
 			if (!parsed.success) return failure(parsed.error.message);
-			if (document.timeline.clips.length === 0) {
-				return failure("The timeline has no clips, so there is nothing to zoom on.");
-			}
-			const plan = options?.autoZooms;
-			const reads = Object.values(plan?.telemetry ?? {});
-			if (!plan || (reads.length > 0 && reads.every((status) => status === "unavailable"))) {
-				return failure(
-					"The recorded clicks could not be read from here, so no zoom was planned. This says nothing about whether the recording has any: report the limit as yours.",
-				);
-			}
-			// The timeline wand's write: zooms on the clicks, clear of the zooms already there.
-			const next = appendAutoZoomSuggestions(document, plan.suggestions);
-			const before = new Set(document.zoomRanges.map((z) => z.id));
-			const added = coalesceForAgent(next.zoomRanges).filter((z) => !before.has(z.id));
+			const htmlEffects = parsed.data.effects;
 			return {
 				ok: true,
-				...(added.length ? { document: next } : {}),
+				document: { ...document, htmlEffects },
 				resultJson: JSON.stringify({
-					added: added.length,
-					zooms: added.map((z) => ({
-						id: z.id,
-						startSec: roundSec(z.startMs),
-						endSec: roundSec(z.endMs),
-						renderedScale: effectiveZoomScale(z),
-						focus: z.focus,
-					})),
-					telemetry: plan.telemetry,
-					...(added.length
-						? cutTransitionsReport(document, next)
-						: {
-								note: "No click on the timeline calls for a new zoom: none was recorded, each one is already under a zoom, or they fall in the first seconds or on the stop.",
-							}),
+					htmlEffects: htmlEffects.map(({ id, startMs, endMs }) => ({ id, startMs, endMs })),
 				}),
-				...(added.length
-					? { summary: `added ${added.length} automatic zoom${added.length === 1 ? "" : "s"}` }
-					: {}),
+				summary: "Updated " + htmlEffects.length + " HTML effects",
 			};
 		}
 
@@ -3069,6 +3031,7 @@ export function executeAgentTool(
 					...level,
 					focus: parsed.data.focus,
 					focusMode: parsed.data.focusMode,
+					...(parsed.data.motion ? { motion: parsed.data.motion } : {}),
 					...(parsed.data.hideCursor ? { hideCursor: true } : {}),
 					source: "manual" as const,
 				} as AxcutDocument["zoomRanges"][number],
@@ -3097,7 +3060,7 @@ export function executeAgentTool(
 					// The depth alone is an ordinal; reported on its own it is what the
 					// model turns into "3×" for a frame that renders 1.80×.
 					renderedScale: effectiveZoomScale(zoom),
-					...zoomBehaviourReport(zoom, document),
+					...zoomBehaviourReport(zoom),
 					...landingReport(landing, startMs / 1000, endMs / 1000),
 					...(anchor ? { cursorAnchor: anchor } : {}),
 					...cutTransitionsReport(document, next),
@@ -3159,6 +3122,9 @@ export function executeAgentTool(
 						...level,
 						...(parsed.data.focus ? { focus: parsed.data.focus } : {}),
 						...(focusMode ? { focusMode } : {}),
+						...(parsed.data.motion === undefined
+							? {}
+							: { motion: parsed.data.motion ?? undefined }),
 					};
 					return parsed.data.rotationPreset === undefined
 						? edited
@@ -3202,7 +3168,7 @@ export function executeAgentTool(
 								depth: strength.depth,
 								renderedScale: effectiveZoomScale(strength),
 								...(strength.rotationPreset ? { rotationPreset: strength.rotationPreset } : {}),
-								...zoomBehaviourReport(strength, document),
+								...zoomBehaviourReport(strength),
 							}
 						: {}),
 					...(clearsCustomScale ? { clearedCustomScale: true } : {}),
@@ -3508,7 +3474,13 @@ export function executeAgentTool(
 				const blind = noCameraUnderSpan(document, timeSec, Math.min(run.end, timeSec + 0.001));
 				if (blind) return blind;
 			}
-			const next = addLayoutChange(document, timeSec, preset);
+			const next = addLayoutChange(
+				document,
+				timeSec,
+				preset,
+				parsed.data.anchor,
+				parsed.data.transitionMs,
+			);
 			if (next === document) return failure("This layout already applies here; nothing to change.");
 			return {
 				ok: true,
@@ -3528,7 +3500,13 @@ export function executeAgentTool(
 				const blind = noCameraUnderSpan(document, run.start, run.end);
 				if (blind) return blind;
 			}
-			const next = setLayoutPreset(document, parsed.data.layoutId, parsed.data.preset);
+			const next = setLayoutPreset(
+				document,
+				parsed.data.layoutId,
+				parsed.data.preset,
+				parsed.data.anchor,
+				parsed.data.transitionMs,
+			);
 			if (next === document)
 				return failure("This passage already uses this layout; nothing to change.");
 			return {
@@ -4062,6 +4040,7 @@ export function executeAgentTool(
 			else if (cameraFullscreenRegions.some((c) => c.id === id)) kind = "cameraFullscreen";
 			else if (document.audioTracks.some((t) => trackGroupId(t) === id)) kind = "audio";
 			else if ((document.shaderEffectRanges ?? []).some((r) => r.id === id)) kind = "shaderEffect";
+			else if ((document.htmlEffects ?? []).some((r) => r.id === id)) kind = "htmlEffect";
 			else if (layoutRuns(document).some((r) => r.ids.includes(id))) kind = "layout";
 			if (kind === "layout" && layoutRuns(document)[0]?.ids.includes(id)) {
 				return failure("The first layout cannot be removed. Change its preset instead.");

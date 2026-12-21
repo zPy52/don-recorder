@@ -1,0 +1,124 @@
+# Editing a Dawn recording
+
+The editor and agents share one version 9 JSON document. The document describes the edit. The original video and camera files stay untouched. See the [complete schema](../src/lib/ai-edition/schema/index.ts), [five-second project generator](../scripts/dawn-demo.mjs), and [animated list](../examples/agenda.json).
+
+## Find the live file
+
+Open a project. In the **Library** footer, click the document to reveal its file, or the copy icon to copy the absolute path. A new project's path ends in `projects/<project.id>/edit.json`. A legacy project already in the library can retain its `.openscreen` filename. Each import of an outside file creates an independent copy with a fresh project ID. The copies reference the same source media. Use the library path for subsequent live changes.
+
+From a shell, `dawn projects --active` prints the path of the project currently open in Dawn. It fails if no editor project is open. `dawn projects --json` lists project IDs, names, file paths and the active project. Confirm the ID before writing, especially when the user is switching between takes. Use the same app build and profile as the editor.
+
+Read the current file before every change. Preserve `schemaVersion`, `project.id`, media paths, transcript data, unknown settings and unrelated edits. Use unique IDs for new entries. Save valid UTF-8 JSON, ideally by renaming a sibling temporary file over the original. Check that the input has not changed before replacing it. The editor checks the active project about every 450 ms. Rendering new HTML frames takes additional time.
+
+If a write is incomplete, Dawn keeps its last valid preview and shows the file error. Correct the file to resume. When an unsaved local change conflicts with a file edit, reconcile the changes before continuing. **Load disk version** lets you discard the local edit after confirmation. A successful external edit becomes one undoable change. Undo and redo save to disk. There is no permanent version history.
+
+## Save a portable snapshot
+
+Run `dawn pack /path/to/edit.json --out /path/to/new-folder --json` or use the archive button in the Library. Dawn copies the saved edit and its referenced screen, camera, audio, and local effect files. It includes available cursor sidecars and embedded transcripts. The destination must be new or empty. The snapshot uses relative `./media/` paths, which the editor and CLI resolve from the location of `edit.json`. Keep this directory intact. The original library file remains the live edit. When opening a snapshot on a new machine, import it first, keep the source folder available and get the new live path from the Library.
+
+## Understand the clocks
+
+| Field | Meaning |
+| --- | --- |
+| `assets[].originalPath` | Original footage, with any linked presenter video in `cameraTrack.sourcePath` |
+| `timeline.clips[]` | Source in/out seconds and placement on the editor ruler in seconds |
+| `timeline.trimRanges[]` | Omitted source seconds, scoped to a particular clip with `clipId` |
+| `zoomRanges[]`, `layoutRegions[]`, `htmlEffects[]` | Milliseconds on the editor ruler, before cuts and speed changes |
+| `transcripts[]` | Timed words and segments associated with an asset |
+
+The export clock skips cuts. If a clip starts at source second 20 and ruler second 5, a trim from source second 22 to 23 removes ruler seconds 7 through 8. The next frame is still at 8 on the ruler. Later effects keep their original timestamps.
+
+Editor-authored zooms and layouts can carry `clipId`, `sourceStartSec` and `sourceEndSec` together. These source anchors take precedence over derived milliseconds and let an edit travel with a clip. Update the anchors when moving such an edit, or remove all three fields to author a ruler-based interval using only `startMs` and `endMs`. Keep adjacent camera ranges non-overlapping. HTML overlays always use the ruler.
+
+## Example edits
+
+Each example below is one array item, to merge into the existing document.
+
+### Cut a pause
+
+Append to `timeline.trimRanges`. Substitute the actual asset and clip IDs. Omitting `clipId` makes the trim apply across uses of that source.
+
+```json
+{
+  "id": "pause-1",
+  "assetId": "screen",
+  "clipId": "clip",
+  "startSec": 2,
+  "endSec": 2.5,
+  "origin": "agent",
+  "reason": "Remove a pause"
+}
+```
+
+### Hold a detail
+
+Append to `zoomRanges`. The hold lasts from 2.8 to 3.8 seconds. The move starts 300 ms before the hold and releases over the next 350 ms. Ramp durations use playback time. A cut or clip edge may interrupt a ramp.
+
+```json
+{
+  "id": "focus",
+  "startMs": 2800,
+  "endMs": 3800,
+  "depth": 3,
+  "customScale": 2,
+  "focus": { "cx": 0.76, "cy": 0.5 },
+  "motion": {
+    "from": { "cx": 0.35, "cy": 0.6 },
+    "inMs": 300,
+    "outMs": 350,
+    "blur": 0.45
+  }
+}
+```
+
+Coordinates range from 0 to 1 from the top left. The starting frame is unzoomed. `motion.from` sets the initial optical target as the crop closes. It defaults to `focus`. `blur` ranges from 0 to 1. Zero ramp time gives an immediate cut. A `motion` object keeps adjacent zooms independent. Without it, nearby holds can pan into each other. The 3D orbit has its own camera path.
+
+Depths 1 through 6 correspond to 1.25×, 1.5×, 1.8×, 2.2×, 3.5× and 5×. `customScale` takes priority. The compositor caps magnification for low-resolution or cropped footage. Zooms never follow cursor movement, even in an older project with automatic focus metadata.
+
+### Move the presenter
+
+Use `layoutRegions` with linked camera footage. An introduction and two corner shots can be expressed as a single array.
+
+```json
+[
+  { "id": "intro", "startMs": 0, "endMs": 750, "preset": "camera-only" },
+  { "id": "demo", "startMs": 750, "endMs": 4000, "preset": "picture-in-picture", "anchor": "bottom-right", "transitionMs": 250 },
+  { "id": "end", "startMs": 4000, "endMs": 5000, "preset": "picture-in-picture", "anchor": "top-right", "transitionMs": 180 }
+]
+```
+
+Other presets are `no-webcam`, `dual-frame` and `vertical-stack`. Anchors are `top-left`, `top`, `top-right`, `left`, `right`, `bottom-left`, `bottom` and `bottom-right`. Transitions begin at the new region, default to 200 ms, and are limited to half its length. Use zero for a cut.
+
+### Animate a layer
+
+The orange track shows one labeled region per graphic. Drag the middle to move it or either edge to resize it. Overlapping graphics get separate rows. Select a region to enter start and end milliseconds or position and width percentages. **Edit code** changes its HTML, CSS or JavaScript individually. Copy and paste places a second independent graphic at the playhead. Delete removes a selection. Use **Composition → HTML effects** for the complete array.
+
+Append [agenda.json](../examples/agenda.json) to `htmlEffects` for a three-line list. Each item starts 25 ms after the preceding one. The example samples at 40 fps, so each authored frame is exactly 25 ms apart. A 30 fps movie shows the nearest sampled state at each output frame.
+
+```json
+{
+  "id": "lower-third",
+  "startMs": 500,
+  "endMs": 3500,
+  "x": 0.05,
+  "y": 0.78,
+  "w": 0.38,
+  "width": 640,
+  "height": 120,
+  "animateMs": 360,
+  "html": "<strong>First light</strong>",
+  "css": "strong{display:inline-block;background:#16141f;color:#ffaf73;padding:22px 40px;border-radius:20px;font:700 52px system-ui}",
+  "js": "const t=Math.min(1, localMs/360); return '<div style=\"opacity:'+t+';transform:translateX('+(t-1)*32+'px)\">'+html+'</div>'"
+}
+```
+
+- `x`, `y` and `w` are fractions of the output frame. The authored CSS pixel dimensions `width` and `height` set the layer's aspect ratio. Larger `zIndex` values draw later. Layers are in frame space, independent of screen zoom.
+- `js` is an optional function body that returns an HTML string. Available inputs are `localMs`, `localSeconds`, `progress`, `html`, `width` and `height`. Each frame has a fresh QuickJS context. Derive every state from the local clock. There is no DOM, file access, network, timer API, or Node bridge. Use trusted project files.
+- Chromium renders allowed presentation tags such as headings, lists, spans, tables and divs, with classes, IDs, inline styles and `data-*` attributes. Use CSS keyframes or the return value of `js`. Script tags, external resources and event handlers are excluded. The renderer samples paused CSS animations at each local time.
+- `animateMs` controls how long to sample before holding the last frame. Use 0 for stills. Sampling is limited to 10 seconds per effect, 1–60 fps, 32 effects, 1,200 total samples and 200 million total pixels. CSS dimensions range from 32 to 1,920 pixels per axis. Use smaller canvases for small overlays. A rejected script or invalid effect is surfaced to the editor. Export fails on a render error.
+
+## Verify the edit
+
+Use the packaged executable or the `dawn` function in the [README](../README.md). Run `dawn info /path/to/edit.json --json` for a compact edit list. The `edits` object includes clip, cut, camera, zoom and HTML overlay timings without the full transcript. Use `dawn export /path/to/edit.json -o /path/to/check.mp4 --fps 30 --quality source --json` for a rendered check. Use the caption controls or `dawn captions /path/to/edit.json` for local speech recognition on footage with speech.
+
+For agents connected through the in-app tools or MCP, read `getCurrentDocument` first. `addZoom` and `setZoom` accept `motion`. `addLayoutChange` and `setLayoutPreset` accept `anchor` and `transitionMs`. `setHtmlEffects` accepts `{ "effects": [...] }` and replaces the complete array. Preserve unrelated layers. To delete one graphic by ID, use `removeModifier`. The visual editor and these tools share the same validation and compositor.

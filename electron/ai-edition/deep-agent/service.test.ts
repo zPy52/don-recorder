@@ -40,7 +40,6 @@ import {
 	anthropicCachingMiddleware,
 	buildSystemPrompt,
 	buildTools,
-	type CursorTelemetryReader,
 	modelCallText,
 	type OpenScreenAgentSink,
 	runDocumentTool,
@@ -83,8 +82,7 @@ const ARGS: Record<string, unknown> = {
 	replaceTimeline: { intervals: [{ startSec: 0, endSec: 10 }] },
 	addZoom: { startSec: 1, endSec: 2 },
 	addZooms: { regions: [{ startSec: 1, endSec: 2 }] },
-	// No cursor reader in these tests: the refusal that says it could not look.
-	addAutoZooms: {},
+	setHtmlEffects: { effects: [{ id: "list", startMs: 0, endMs: 1000, html: "<ol></ol>" }] },
 	setZoom: { zoomId: "zoom_nope" },
 	addSpeed: { startSec: 1, endSec: 2 },
 	setSpeed: { speedId: "speed_nope" },
@@ -788,43 +786,17 @@ describe("what the descriptions say about a zoom's focus", () => {
 	});
 });
 
-describe("addAutoZooms reads the clicks through the runtime's cursor reader", () => {
-	const click = (timeMs: number, interactionType?: string) => ({
-		timeMs,
-		cx: 0.4,
-		cy: 0.6,
-		...(interactionType ? { interactionType } : {}),
-	});
-
-	it("plans on the recorded clicks, as the timeline wand does", async () => {
-		const reads: string[] = [];
-		const cursor: CursorTelemetryReader = {
-			read: async ({ assetId, originalPath }) => {
-				reads.push(`${assetId}:${originalPath}`);
-				return {
-					status: "ok",
-					assetId,
-					samples: [click(3700), click(4000, "click"), click(4300, "mouseup"), click(20000)],
-				};
-			},
-		};
-		const result = await runDocumentTool(fixtureDocument(), "addAutoZooms", {}, true, { cursor });
-		expect(reads).toEqual(["asset_1:/tmp/rec.mp4"]);
-		expect(result.ok).toBe(true);
-		const payload = JSON.parse(result.resultJson);
-		expect(payload).toMatchObject({ added: 1, telemetry: { asset_1: "ok" } });
-		expect(result.document?.zoomRanges).toMatchObject([{ focusMode: "auto" }]);
-	});
-
-	it("reports a reader that throws as a read it could not make", async () => {
-		const cursor: CursorTelemetryReader = {
-			read: async () => {
-				throw new Error("disk gone");
-			},
-		};
-		const result = await runDocumentTool(fixtureDocument(), "addAutoZooms", {}, true, { cursor });
-		expect(result.ok).toBe(false);
-		expect(result.resultJson).toContain("could not be read");
+describe("Dawn HTML effects", () => {
+	it("stores an authored overlay through the agent write path", async () => {
+		const effect = { id: "intro", startMs: 0, endMs: 2000, html: "<p>Intro</p>", animateMs: 0 };
+		const result = await runDocumentTool(
+			fixtureDocument(),
+			"setHtmlEffects",
+			{ effects: [effect] },
+			true,
+			{},
+		);
+		expect(result.document?.htmlEffects).toMatchObject([effect]);
 	});
 });
 

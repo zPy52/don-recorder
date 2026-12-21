@@ -100,8 +100,10 @@ export function stillClipArgs(
 ): string[] {
 	const frame = stillFrameSize(spec.width, spec.height);
 	const size = frame.scaled
-		? `w=${frame.scaled.width}:h=${frame.scaled.height}:flags=lanczos:`
-		: "";
+		? `w=${frame.scaled.width}:h=${frame.scaled.height}:flags=lanczos+accurate_rnd+full_chroma_int:`
+		: "flags=accurate_rnd+full_chroma_int:";
+	// The bundled macOS swscale fast path corrupts chroma on odd-sized RGBA
+	// inputs. Use accurate chroma conversion even at the original resolution.
 	const filters = [
 		// Transparent pixels go to black: the alpha channel is dropped by 4:2:0 below.
 		"premultiply=inplace=1",
@@ -211,7 +213,7 @@ export async function ensureStillClip(
 	recordingsDir: string,
 ): Promise<StillClip> {
 	const ffmpeg = resolveFfmpeg();
-	if (!ffmpeg) throw new Error("OpenScreen found no ffmpeg to turn the image into a clip with.");
+	if (!ffmpeg) throw new Error("Dawn Recorder found no ffmpeg to turn the image into a clip with.");
 	const absolute = path.resolve(imagePath);
 	const image = await stat(absolute);
 	const size = await probeImageSize(ffmpeg, absolute);

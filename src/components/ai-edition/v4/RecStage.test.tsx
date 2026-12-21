@@ -231,26 +231,12 @@ describe("RecStage controls", () => {
 		expect(screen.queryByText("rec.selectSource")).toBeNull();
 	});
 
-	it("writes autoZoomEnabled through setRecordingPrefs on click", async () => {
-		const { getRecordingPrefs, setRecordingPrefs } = stubRecordingPrefs({
-			micEnabled: false,
-			cursorCaptureMode: "editable-overlay",
-			autoZoomEnabled: true,
-		});
+	it("does not restore cursor zooms from a legacy preference", async () => {
+		stubRecordingPrefs({ autoZoomEnabled: true, cursorCaptureMode: "editable-overlay" });
 		renderRecStage();
-		await waitFor(() => expect(getRecordingPrefs).toHaveBeenCalled());
-
-		const button = screen.getByTestId("rec-auto-zoom-button");
-		await waitFor(() => expect(button).toHaveAttribute("aria-pressed", "true"));
-		await act(async () => {
-			button.click();
-		});
-		expect(setRecordingPrefs).toHaveBeenCalledWith({ autoZoomEnabled: false });
-		expect(button).toHaveAttribute("aria-pressed", "false");
+		expect(screen.queryByTestId("rec-auto-zoom-button")).toBeNull();
 	});
 
-	// The HUD toggle refuses a camera the OS does not list (#967). This row stored it as on
-	// anyway, beside its own "No camera found" (#998).
 	it("keeps the camera off, and never stores it on, when the OS lists no camera", async () => {
 		const { getRecordingPrefs, setRecordingPrefs } = stubRecordingPrefs({ camEnabled: false });
 		stubCameras([]);
@@ -351,19 +337,6 @@ describe("RecStage controls", () => {
 
 	// A settings file written before the preference existed has no key, and every such
 	// installation has been getting auto-zoom — so absent must read as on, not off.
-	it("defaults on when a stored prefs blob has no autoZoomEnabled key", async () => {
-		const { getRecordingPrefs } = stubRecordingPrefs({
-			micEnabled: false,
-			cursorCaptureMode: "editable-overlay",
-			hideDesktopIcons: false,
-		});
-		renderRecStage();
-		await waitFor(() => expect(getRecordingPrefs).toHaveBeenCalled());
-		expect(screen.getByTestId("rec-auto-zoom-button")).toHaveAttribute("aria-pressed", "true");
-	});
-
-	// The system cursor writes no telemetry sidecar, so there is no dwell to place a
-	// zoom from: the row is not offered at all, and the stored choice is left alone.
 	it("hides the auto-zoom row while the system cursor is capturing", async () => {
 		const { setRecordingPrefs } = stubRecordingPrefs({
 			micEnabled: false,
@@ -376,10 +349,7 @@ describe("RecStage controls", () => {
 
 		expect(pill("rec.editableCursor")).toHaveAttribute("aria-pressed", "false");
 		fireEvent.click(pill("rec.editableCursor"));
-		expect(await screen.findByTestId("rec-auto-zoom-button")).toHaveAttribute(
-			"aria-pressed",
-			"true",
-		);
+		expect(screen.queryByTestId("rec-auto-zoom-button")).toBeNull();
 		expect(setRecordingPrefs).toHaveBeenCalledTimes(1);
 		expect(setRecordingPrefs).toHaveBeenCalledWith({ cursorCaptureMode: "editable-overlay" });
 	});
@@ -400,11 +370,11 @@ describe("RecStage controls", () => {
 		renderRecStage();
 		await waitFor(() => expect(getRecordingPrefs).toHaveBeenCalled());
 
-		const button = screen.getByTestId("rec-auto-zoom-button");
+		const button = pill("rec.editableCursor");
 		await act(async () => {
 			button.click();
 		});
-		expect(setRecordingPrefs).toHaveBeenCalledWith({ autoZoomEnabled: false });
+		expect(setRecordingPrefs).toHaveBeenCalledWith({ cursorCaptureMode: "system" });
 		await waitFor(() => expect(button).toHaveAttribute("aria-pressed", "true"));
 	});
 
@@ -442,14 +412,14 @@ describe("RecStage controls", () => {
 		renderRecStage();
 		await waitFor(() => expect(getRecordingPrefs).toHaveBeenCalledTimes(1));
 
-		const button = screen.getByTestId("rec-auto-zoom-button");
+		const button = pill("rec.editableCursor");
 		await act(async () => {
 			button.click();
 		});
 		await waitFor(() => expect(getRecordingPrefs).toHaveBeenCalledTimes(2));
 		act(() => {
 			recordingPrefsListeners.forEach((listener) =>
-				listener({ ...stored, autoZoomEnabled: false }),
+				listener({ ...stored, cursorCaptureMode: "system" }),
 			);
 		});
 		await act(async () => {
@@ -784,13 +754,7 @@ describe("RecStage names and tooltips", () => {
 	it("names every On/Off pill by its row, and says which state with aria-pressed", async () => {
 		await renderReady({ systemAudioEnabled: true, hideDesktopIcons: false });
 		Object.assign(window.electronAPI as object, { getPlatform: () => "win32" });
-		for (const row of [
-			"rec.systemAudio",
-			"rec.microphone",
-			"rec.camera",
-			"rec.editableCursor",
-			"rec.autoZoom",
-		]) {
+		for (const row of ["rec.systemAudio", "rec.microphone", "rec.camera", "rec.editableCursor"]) {
 			const control = pill(row);
 			expect(control).toHaveAttribute("aria-pressed");
 			expect(control).not.toHaveAttribute("title");
@@ -829,11 +793,11 @@ describe("RecStage names and tooltips", () => {
 	});
 
 	// Decided: the rest are labelled and say what they do, so a tooltip would repeat the label.
-	it("gives the microphone, camera and auto-zoom pills no tooltip", async () => {
+	it("gives the microphone and camera pills no tooltip", async () => {
 		await renderReady();
 		expect(await tooltipOn(pill("rec.microphone"))).toBeNull();
 		expect(await tooltipOn(pill("rec.camera"))).toBeNull();
-		expect(await tooltipOn(pill("rec.autoZoom"))).toBeNull();
+		expect(screen.queryByText("rec.autoZoom")).toBeNull();
 	});
 
 	// Without its native helper the browser records, and it always draws the system cursor into

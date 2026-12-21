@@ -107,7 +107,7 @@
 		"checkingForUpdates": "確認中…"
 	},
 	"permissions": {
-		"title": "OpenScreen にはいくつかの許可が必要です",
+		"title": "Dawn Recorder にはいくつかの許可が必要です",
 		"subtitle": "macOS ではそれぞれ一度だけ許可します。システム設定でいつでも変更できます。",
 		"level": {
 			"required": "必須",
@@ -144,17 +144,17 @@
 			"continue": "続ける",
 			"allow": "許可",
 			"openSettings": "設定を開く",
-			"restart": "OpenScreen を再起動",
+			"restart": "Dawn Recorder を再起動",
 			"start": "はじめる"
 		},
 		"help": {
-			"screenPrompt": "このあと macOS から、システム設定で OpenScreen をオンにするよう求められます。",
-			"screenSettings": "システム設定で OpenScreen をオンにしてください。macOS が終了して再度開くよう提案した場合は、そのまま進めてください。このウインドウが再び表示されます。",
-			"screenNotListed": "リストに OpenScreen がない場合は、＋をクリックして「アプリケーション」から OpenScreen を選んでください。",
-			"screenRestart": "許可済みです。使用するには OpenScreen の再起動が必要です。",
-			"screenRecurring": "最初の録画時に、macOS から OpenScreen がシステムのピッカーを使わずに画面へ直接アクセスしてよいか確認されます。「許可」をクリックしてください。macOS はときどき再確認します。これは正常な動作です。",
-			"systemAudioPrompt": "macOS から、OpenScreen に Mac のサウンドの録音を許可するか確認されます。",
-			"systemAudioRequested": "拒否した場合は、システム設定の「システムオーディオ録音のみ」で OpenScreen をオンにしてください。"
+			"screenPrompt": "このあと macOS から、システム設定で Dawn Recorder をオンにするよう求められます。",
+			"screenSettings": "システム設定で Dawn Recorder をオンにしてください。macOS が終了して再度開くよう提案した場合は、そのまま進めてください。このウインドウが再び表示されます。",
+			"screenNotListed": "リストに Dawn Recorder がない場合は、＋をクリックして「アプリケーション」から Dawn Recorder を選んでください。",
+			"screenRestart": "許可済みです。使用するには Dawn Recorder の再起動が必要です。",
+			"screenRecurring": "最初の録画時に、macOS から Dawn Recorder がシステムのピッカーを使わずに画面へ直接アクセスしてよいか確認されます。「許可」をクリックしてください。macOS はときどき再確認します。これは正常な動作です。",
+			"systemAudioPrompt": "macOS から、Dawn Recorder に Mac のサウンドの録音を許可するか確認されます。",
+			"systemAudioRequested": "拒否した場合は、システム設定の「システムオーディオ録音のみ」で Dawn Recorder をオンにしてください。"
 		},
 		"footer": {
 			"screenRequired": "録画には画面収録が必要です。",

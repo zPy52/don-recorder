@@ -163,8 +163,19 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	getSources: async (opts: Electron.SourcesOptions) => {
 		return await ipcRenderer.invoke("get-sources", opts);
 	},
-	switchToEditor: () => {
-		return ipcRenderer.invoke("switch-to-editor");
+	dawnEdit: (id: string, action: string, version?: string) =>
+		ipcRenderer.invoke("dawn:edit", id, action, version),
+	openArea: () => ipcRenderer.invoke("dawn:open-area"),
+	finishArea: (area?: Electron.Rectangle) => ipcRenderer.send("dawn:finish-area", area),
+	onRecordingReady: (callback: () => void) => {
+		const listener = () => callback();
+		ipcRenderer.on("dawn:recording-ready", listener);
+		return () => {
+			ipcRenderer.removeListener("dawn:recording-ready", listener);
+		};
+	},
+	switchToEditor: (recordingReady = false) => {
+		return ipcRenderer.invoke("switch-to-editor", recordingReady);
 	},
 	switchToHud: () => {
 		return ipcRenderer.invoke("switch-to-hud");

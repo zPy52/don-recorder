@@ -106,6 +106,7 @@ import {
 } from "../media/cursorSidecar";
 import { storeEffectImage } from "../media/effectImage";
 import { findMediaLinksByFingerprint, registerMediaLinks } from "../media/mediaLinksRegistry";
+import { packDocument, prepareProjectFile } from "../media/portableProject";
 import { relinkProjectMedia } from "../media/projectMediaRelinker";
 import {
 	DEFAULT_HOLD_SEC,
@@ -195,6 +196,7 @@ import { getSttManager } from "../stt";
 import { countToolCall } from "../usage-ping";
 import { usesWaylandBackend } from "../wayland";
 import {
+	createAreaWindow,
 	createCameraPreviewWindow,
 	createRunnerWindow,
 	getCameraPreviewWindow,
@@ -278,7 +280,7 @@ function withDeadline<T>(work: Promise<T>, ms: number, message: string): Promise
 const keepEffectImage: ShaderEffectImageStore = (file) =>
 	storeEffectImage(file, RECORDINGS_DIR, (image) => {
 		const ffmpeg = resolveFfmpeg();
-		if (!ffmpeg) throw new Error("OpenScreen found no ffmpeg to read the image with.");
+		if (!ffmpeg) throw new Error("Dawn Recorder found no ffmpeg to read the image with.");
 		return probeImageSize(ffmpeg, image);
 	});
 
@@ -721,12 +723,21 @@ type AttachNativeMacWebcamRecordingInput = {
 	webcamOffsetMs?: number;
 };
 
+import { type Area, isValidArea } from "../../src/lib/captureArea";
+
+let captureArea: { id: string; displayId: number; rect: Area } | null = null;
 let selectedSource: SelectedSource | null = null;
 let selectedDesktopSource: DesktopCapturerSource | null = null;
 let lastEnumeratedSources = new Map<string, DesktopCapturerSource>();
 const selectSourceGeneration = { value: 0 };
 let currentProjectPath: string | null = null;
 let currentRecordingSession: RecordingSession | null = null;
+// The recorder can finish another take while the editor is exporting or resolving
+// an edit conflict. Keep each handoff until the editor has linked its media.
+const pendingTakes: Array<{ session: RecordingSession; warning?: string }> = [];
+function isEditorSender(event: Electron.IpcMainInvokeEvent) {
+	return event.sender?.getURL?.().includes("windowType=editor") === true;
+}
 
 // Durable source of truth for the mic/camera/system-audio/cursor/source
 // choices a user makes in the editor's Rec-mode stage, so the HUD window's
@@ -772,7 +783,7 @@ const defaultRecordingPrefs: RecordingPrefs = {
 	systemAudioEnabled: false,
 	cursorCaptureMode: "editable-overlay",
 	hideDesktopIcons: false,
-	autoZoomEnabled: true,
+	autoZoomEnabled: false,
 };
 
 // Cached source from the user's pick. Used by setDisplayMediaRequestHandler in main.ts for cursor-free capture.
@@ -1201,6 +1212,11 @@ function isMacWindowCaptureSourceId(sourceId: string | null | undefined) {
 }
 
 function getSelectedSourceBounds() {
+	if (captureArea && selectedSource?.id === captureArea.id) {
+		const display = screen.getAllDisplays().find((d) => d.id === captureArea?.displayId);
+		const { rect } = captureArea;
+		if (display) return { ...rect, x: rect.x + display.bounds.x, y: rect.y + display.bounds.y };
+	}
 	// A window take is normalised against the rect the helper is recording. That
 	// rect is seeded from the source frame before the first cursor sample and
 	// replaced by `recording-started.captureBounds`, the ScreenCaptureKit content
@@ -2047,7 +2063,7 @@ export async function exportDiagnosticFile(
 }
 
 export function registerIpcHandlers(
-	createEditorWindow: () => void,
+	createEditorWindow: (recordingReady?: boolean) => void,
 	createSourceSelectorWindow: () => BrowserWindow,
 	createCountdownOverlayWindow: () => BrowserWindow,
 	createNotesWindowWrapper: () => BrowserWindow,
@@ -2322,7 +2338,50 @@ export function registerIpcHandlers(
 		rememberedPickerSourceName(appSettings.getSnapshot().lastSource, macPickerOwnsSources()),
 	);
 
+	const pickers = new Map<BrowserWindow, Electron.Display>();
+	function closePickers() {
+		const windows = [...pickers.keys()];
+		pickers.clear();
+		for (const win of windows) if (!win.isDestroyed()) win.destroy();
+		const hud = getMainWindow();
+		if (hud && !hud.isDestroyed()) hud.showInactive();
+	}
+	ipcMain.handle("dawn:open-area", (event) => {
+		if (
+			process.platform !== "darwin" ||
+			event.sender !== getMainWindow()?.webContents ||
+			pickers.size
+		)
+			return;
+		getMainWindow()?.hide();
+		for (const display of screen.getAllDisplays()) {
+			const win = createAreaWindow(display.bounds);
+			pickers.set(win, display);
+			win.once("closed", () => {
+				if (pickers.has(win)) closePickers();
+			});
+		}
+	});
+	ipcMain.on("dawn:finish-area", (event, rect?: Area) => {
+		const win = BrowserWindow.fromWebContents(event.sender);
+		const display = win && pickers.get(win);
+		if (!display) return;
+		if (rect && isValidArea(rect, display.bounds)) {
+			const id = "area:" + display.id + ":" + Date.now();
+			captureArea = { id, displayId: display.id, rect };
+			selectedSource = {
+				id,
+				name: "Area " + rect.width + " × " + rect.height,
+				display_id: String(display.id),
+			};
+			selectedDesktopSource = null;
+			broadcastSelectedSource(selectedSource);
+		}
+		closePickers();
+	});
+
 	ipcMain.handle("get-selected-source", async () => {
+		if (captureArea && selectedSource?.id === captureArea.id) return selectedSource;
 		const previousSelectedSource = selectedSource;
 		if (await linuxPortalOwnsSources(process.platform, findLinuxCaptureHelperPath(), process.env)) {
 			selectedSource = null;
@@ -2654,11 +2713,20 @@ export function registerIpcHandlers(
 		return { opened: true };
 	});
 
-	ipcMain.handle("switch-to-editor", () => {
-		// createEditorWindow already closes the current mainWindow (the HUD) before
-		// opening the editor. Closing it here too double-closes, leaving ghost
-		// transparent windows and compounding the HUD shadow each cycle.
-		createEditorWindow();
+	ipcMain.handle("switch-to-editor", (event, recordingReady?: boolean) => {
+		const ready = recordingReady === true && event.sender === getMainWindow()?.webContents;
+		if (
+			ready &&
+			currentRecordingSession &&
+			!pendingTakes.some((t) => t.session.createdAt === currentRecordingSession?.createdAt)
+		) {
+			const warning =
+				nativeRecordingWarning?.screenVideoPath === currentRecordingSession.screenVideoPath
+					? nativeRecordingWarning.message
+					: undefined;
+			pendingTakes.push({ session: currentRecordingSession, warning });
+		}
+		createEditorWindow(ready);
 	});
 
 	ipcMain.handle("switch-to-hud", () => {
@@ -3517,6 +3585,17 @@ export function registerIpcHandlers(
 			activeMacCaptureBounds = null;
 			const bounds =
 				pick?.bounds ?? request.source.bounds ?? sourceDisplay?.bounds ?? getSelectedSourceBounds();
+			const area = request.source.sourceId.startsWith("area:") ? captureArea : null;
+			if (
+				request.source.sourceId.startsWith("area:") &&
+				(!area ||
+					area.id !== request.source.sourceId ||
+					area.displayId !== sourceDisplay?.id ||
+					!sourceDisplay ||
+					!isValidArea(area.rect, sourceDisplay.bounds))
+			) {
+				return { success: false, error: "The screen changed. Select your recording area again." };
+			}
 			const captureExcludedWindowSourceIds: string[] = [];
 			if (request.source.type === "display") {
 				for (const window of [getMainWindow(), getNotesWindow(), getCameraPreviewWindow()]) {
@@ -3535,6 +3614,9 @@ export function registerIpcHandlers(
 				source: {
 					...request.source,
 					bounds,
+					...(area
+						? { type: "region" as const, region: area.rect, bounds: getSelectedSourceBounds() }
+						: {}),
 				},
 				video: {
 					...request.video,
@@ -5156,7 +5238,7 @@ export function registerIpcHandlers(
 						name: mainT("dialogs", "fileDialogs.openscreenProject"),
 						// All projects are `.openscreen`; `.axcut` is kept only so files
 						// written by older builds (pre-migration) still show up.
-						extensions: [PROJECT_FILE_EXTENSION, "axcut"],
+						extensions: [PROJECT_FILE_EXTENSION, "axcut", "json"],
 					},
 					{ name: "JSON", extensions: ["json"] },
 					{ name: mainT("dialogs", "fileDialogs.allFiles"), extensions: ["*"] },
@@ -5171,7 +5253,10 @@ export function registerIpcHandlers(
 
 			const filePath = result.filePaths[0];
 			const content = await fs.readFile(filePath, "utf-8");
-			const project = await relinkProjectMedia(JSON.parse(content), DEFAULT_RECORDINGS_DIR);
+			const project = await relinkProjectMedia(
+				prepareProjectFile(JSON.parse(content), filePath),
+				DEFAULT_RECORDINGS_DIR,
+			);
 			currentProjectPath = filePath;
 			let session: RecordingSession | null = null;
 			try {
@@ -5210,15 +5295,21 @@ export function registerIpcHandlers(
 				return { success: false, message: "Invalid file path" };
 			}
 			// Validate extension and readability
-			if (path.extname(filePath).toLowerCase() !== `.${PROJECT_FILE_EXTENSION}`) {
-				return { success: false, message: "Not an Openscreen project file" };
+			if (
+				path.basename(filePath) !== "edit.json" &&
+				path.extname(filePath).toLowerCase() !== `.${PROJECT_FILE_EXTENSION}`
+			) {
+				return { success: false, message: "Not a Dawn Recorder project file" };
 			}
 			const stats = await fs.stat(filePath).catch(() => null);
 			if (!stats?.isFile()) {
 				return { success: false, message: "File not found" };
 			}
 			const content = await fs.readFile(filePath, "utf-8");
-			const project = await relinkProjectMedia(JSON.parse(content), DEFAULT_RECORDINGS_DIR);
+			const project = await relinkProjectMedia(
+				prepareProjectFile(JSON.parse(content), filePath),
+				DEFAULT_RECORDINGS_DIR,
+			);
 			currentProjectPath = filePath;
 			// A document the editor saved grants the media it declares, within the same trusted
 			// dirs as a legacy v2 project below: the recordings dir and the project's own dir.
@@ -5294,7 +5385,13 @@ export function registerIpcHandlers(
 		return setCurrentVideoPath(path);
 	});
 
-	ipcMain.handle("set-current-recording-session", (_, session: RecordingSession | null) => {
+	ipcMain.handle("set-current-recording-session", (event, session: RecordingSession | null) => {
+		if (session === null && pendingTakes.length && isEditorSender(event)) {
+			const take = pendingTakes.shift();
+			if (pendingTakes.length) event.sender.send("dawn:recording-ready");
+			if (take?.session.createdAt !== currentRecordingSession?.createdAt)
+				return { success: true, session: null };
+		}
 		const normalizedSession = normalizeRecordingSession(session);
 		setCurrentRecordingSessionState(normalizedSession);
 		currentVideoPath = normalizedSession?.screenVideoPath ?? null;
@@ -5324,8 +5421,9 @@ export function registerIpcHandlers(
 		}),
 	]);
 	ipcMain.handle("recording-outcome", async (event, input: unknown) => {
-		// Only the recording bar or the editor, whichever is the main window, ends a take.
-		if (event.sender !== getMainWindow()?.webContents) return { success: false };
+		// Only the recorder and editor can complete a take.
+		if (event.sender !== getMainWindow()?.webContents && !isEditorSender(event))
+			return { success: false };
 		const parsed = recordingOutcomeSchema.safeParse(input);
 		if (!parsed.success) return { success: false };
 		const outcome = parsed.data;
@@ -5341,7 +5439,8 @@ export function registerIpcHandlers(
 		return { success: true };
 	});
 
-	ipcMain.handle("get-current-recording-session", () => {
+	ipcMain.handle("get-current-recording-session", (event) => {
+		if (pendingTakes.length && isEditorSender(event)) return { success: true, ...pendingTakes[0] };
 		if (!currentRecordingSession) {
 			return { success: false };
 		}
@@ -5487,7 +5586,41 @@ export function registerIpcHandlers(
 		DEFAULT_RECORDINGS_DIR,
 		approveDocumentMedia,
 		() => stylePresets.newProjectAppearance(),
+		true,
 	);
+
+	ipcMain.handle("dawn:edit", async (event, id: string, action: string, version?: string) => {
+		if (!event.sender.getURL().includes("windowType=editor")) throw new Error("Editor only");
+		const file = aiEditionDocuments.filePathFor(id);
+		if (action === "reveal") return shell.showItemInFolder(file);
+		if (action === "path") return file;
+		if (action === "pack") {
+			const result = await showOpenDialogOver(BrowserWindow.fromWebContents(event.sender), {
+				title: "Choose a location for a portable copy",
+				properties: ["openDirectory", "createDirectory"],
+				buttonLabel: "Save copy here",
+			});
+			if (result.canceled || !result.filePaths[0]) return null;
+			const snapshot = await aiEditionDocuments.getProject(id);
+			const title =
+				snapshot.project.title
+					.replace(/[^\p{L}\p{N} _-]/gu, "")
+					.trim()
+					.slice(0, 65) || "Dawn";
+			const folder = await fs.mkdtemp(path.join(result.filePaths[0], title + "-"));
+			try {
+				const { projectPath } = await packDocument(snapshot, folder);
+				shell.showItemInFolder(projectPath);
+				return projectPath;
+			} catch (error) {
+				await fs.rmdir(folder).catch(() => undefined);
+				throw error;
+			}
+		}
+		if (action === "accept" && version) return aiEditionDocuments.acceptEdit(id, version);
+		if (action === "check") return aiEditionDocuments.checkEdit(id);
+		throw new Error("Unknown edit action");
+	});
 
 	// LlmConfigStore is single-instance for a duller reason — its constructor does
 	// two sync readFileSync plus a safeStorage decrypt, and it was running on every

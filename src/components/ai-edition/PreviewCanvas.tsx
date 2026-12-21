@@ -96,6 +96,7 @@ interface PreviewCanvasProps {
 	selectedZoomRegionId?: string | null;
 	onZoomFocusChange?: (id: string, focus: ZoomFocus) => void;
 	onZoomFocusCommit?: () => void;
+	onMoveCamera?: (anchor: import("@/lib/projectDefaults").WebcamAnchor, timeSec: number) => void;
 	annotationRegions?: AxcutAnnotationRegion[];
 	selectedAnnotationId?: string | null;
 	onSelectAnnotation?: (id: string) => void;
@@ -134,6 +135,7 @@ const NO_SPEED_REGIONS: SpeedRegion[] = [];
 export function PreviewCanvas(props: PreviewCanvasProps) {
 	const te = useScopedT("editor");
 	const { settings, setLive, commit } = useEditorSettings();
+	const [dragAnchor, setDragAnchor] = useState<typeof settings.webcamAnchor>();
 	// Captions are derived from the transcript, not passed down as regions — the
 	// preview reads them from the same façade the inspector writes to.
 	const document = useProjectStore((s) => s.document);
@@ -290,7 +292,7 @@ export function PreviewCanvas(props: PreviewCanvasProps) {
 			width: Math.max(1, Math.round(fullScreenSize.width * cropRegion.width)),
 			height: Math.max(1, Math.round(fullScreenSize.height * cropRegion.height)),
 		};
-		const compute = (layoutPreset: WebcamLayoutPreset) =>
+		const compute = (layoutPreset: WebcamLayoutPreset, anchor = settings.webcamAnchor) =>
 			computeCompositeLayout({
 				canvasSize: frameSize,
 				maxContentSize,
@@ -300,15 +302,18 @@ export function PreviewCanvas(props: PreviewCanvasProps) {
 				layoutPreset,
 				webcamSizePreset: settings.webcamSizePreset,
 				// Picture-in-picture only: the block layouts place and round their own camera.
-				webcamAnchor: settings.webcamAnchor,
+				webcamAnchor: anchor,
 				webcamMaskShape: mask,
 				webcamRoundness: settings.webcamRoundness,
 				frame: settings.frame,
 			});
-		const target = compute(preset);
+		const target = compute(preset, dragAnchor ?? sample.anchor);
 		const from =
 			sample.fromPreset && sample.progress < 1
-				? compute(resolveWebcamLayoutPreset(sample.fromPreset, activeClipHasCamera))
+				? compute(
+						resolveWebcamLayoutPreset(sample.fromPreset, activeClipHasCamera),
+						sample.fromAnchor,
+					)
 				: null;
 		return target && from ? interpolateCompositeLayout(from, target, sample.progress) : target;
 	}, [
@@ -327,6 +332,9 @@ export function PreviewCanvas(props: PreviewCanvasProps) {
 		settings.frame,
 		activePreset,
 		sample.fromPreset,
+		dragAnchor,
+		sample.anchor,
+		sample.fromAnchor,
 		sample.progress,
 	]);
 
@@ -372,14 +380,10 @@ export function PreviewCanvas(props: PreviewCanvasProps) {
 	// `layout` already resolves to "no-webcam" (hence `webcamRect: null`) for a
 	// camera-less clip, so this is belt-and-braces rather than the only guard.
 	const showWebcamSlot = Boolean(layout?.webcamRect && activeClipHasCamera);
-	const [isPlaying, setIsPlaying] = useState(false);
-	const handleVideoElement = useMemo(() => props.onVideoElement, [props.onVideoElement]);
-	// L'élément `<video>` lui-même n'est plus retenu : il ne servait qu'à échantillonner des pixels
-	// pour la mosaïque dessinée en DOM, que le compositeur natif rend désormais.
-	const relayIsPlaying = (el: HTMLVideoElement | null) => {
-		handleVideoElement(el);
-		setIsPlaying(!el?.paused);
-	};
+	// Pass the stable video ref callback through untouched. VirtualPreview clears
+	// the old callback on every identity change. Wrapping it inline therefore
+	// repeatedly detached and reattached the player while the canvas rendered.
+	const isPlaying = useProjectStore((s) => s.playing);
 	const relayLoadedMetadata = (
 		durationSec: number,
 		assetId: string,
@@ -397,7 +401,6 @@ export function PreviewCanvas(props: PreviewCanvasProps) {
 	};
 	const relayProps = {
 		...props,
-		onVideoElement: relayIsPlaying,
 		onLoadedMetadata: relayLoadedMetadata,
 		cropRegion,
 		rotation,
@@ -424,7 +427,8 @@ export function PreviewCanvas(props: PreviewCanvasProps) {
 
 		// The camera snaps to the anchor nearest where it would sit if it followed the pointer,
 		// so it is always somewhere it can be left: a corner or an edge middle.
-		let anchor = settings.webcamAnchor;
+		const initialAnchor = sample.anchor ?? settings.webcamAnchor;
+		let anchor = initialAnchor;
 		const handleMove = (e: PointerEvent) => {
 			const frameNow = frameRef.current?.getBoundingClientRect();
 			if (!frameNow) return;
@@ -434,9 +438,10 @@ export function PreviewCanvas(props: PreviewCanvasProps) {
 			);
 			if (next === anchor) return;
 			anchor = next;
-			setLive({ webcamAnchor: next });
+			if (props.onMoveCamera) setDragAnchor(next);
+			else setLive({ webcamAnchor: next });
 		};
-		const handleUp = () => {
+		const handleUp = (e: PointerEvent) => {
 			slot.removeEventListener("pointermove", handleMove);
 			slot.removeEventListener("pointerup", handleUp);
 			slot.removeEventListener("pointercancel", handleUp);
@@ -445,7 +450,17 @@ export function PreviewCanvas(props: PreviewCanvasProps) {
 			} catch {
 				// pointer already released
 			}
-			void commit();
+			if (props.onMoveCamera) {
+				setDragAnchor(undefined);
+				// A paused drop should land exactly on the frame being edited. The
+				// layout inspector can turn this cut into a timed slide afterwards.
+				if (
+					e.type !== "pointercancel" &&
+					anchor !== initialAnchor &&
+					document === useProjectStore.getState().document
+				)
+					props.onMoveCamera(anchor, props.currentTimeSec);
+			} else void commit();
 		};
 		slot.addEventListener("pointermove", handleMove);
 		slot.addEventListener("pointerup", handleUp);
@@ -512,9 +527,11 @@ export function PreviewCanvas(props: PreviewCanvasProps) {
 					className={styles.webcamSlot}
 					style={{
 						...webcamStyle,
+						...(dragAnchor ? { outline: "2px solid #ffab69", backgroundColor: "#ffab6936" } : {}),
 						cursor: isPipGrab && !isPlaying ? "grab" : "default",
 						touchAction: "none",
 					}}
+					title={isPipGrab ? "Drag to place camera from playhead" : undefined}
 					onPointerDown={isPipGrab ? handleWebcamPointerDown : undefined}
 					aria-label={te("preview.webcamPreview")}
 				>

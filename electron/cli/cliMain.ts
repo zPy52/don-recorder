@@ -16,12 +16,13 @@ import { openVideoInHiddenWindow } from "../mcp/hidden-video";
 import { watchForMacMcpShutdown } from "../mcp/mac-update-shutdown";
 import { serveMcpOverStdio } from "../mcp/stdio-server";
 import { readReleaseLookup, refreshReleaseLookup, updateNotice } from "../mcp/update-notice";
+import { preservePortablePaths } from "../media/portableProject";
 import { registerSttIpc, shutdownStt } from "../stt";
-import { sendUsagePing, USAGE_PING_INTERVAL_MS } from "../usage-ping";
+
 import { createRunnerWindow } from "../windows";
 import { CLI_USAGE, type CliCommand } from "./args";
 import { onCliActivate } from "./openGui";
-import { runInfoCommand, runPackCommand } from "./projectCommands";
+import { runInfoCommand, runPackCommand, runProjectsCommand } from "./projectCommands";
 import { createRunnerHost } from "./runnerHost";
 import { isolateCliSessionData } from "./sessionData";
 import { openStdin } from "./stdin";
@@ -309,6 +310,17 @@ export function runCli(command: CliCommand): void {
 		.whenReady()
 		.then(async () => {
 			milestone("app ready");
+			if (command.kind === "projects") {
+				const code = await runProjectsCommand(
+					path.join(app.getPath("userData"), "projects"),
+					command.active,
+					command.json === true,
+					writeStdout,
+				);
+				app.exit(code);
+				return;
+			}
+
 			if (command.kind === "info") {
 				const code = await runInfoCommand(command.projectPath, command.json === true, writeStdout);
 				app.exit(code);
@@ -437,7 +449,7 @@ export function runCli(command: CliCommand): void {
 							if (mcp.isBusy()) return false;
 							safeWrite(
 								process.stderr,
-								"OpenScreen is updating. Restart the MCP server after the app returns.\n",
+								"Dawn Recorder is updating. Restart the MCP server after the app returns.\n",
 							);
 							closeMcp();
 							return true;
@@ -455,19 +467,6 @@ export function runCli(command: CliCommand): void {
 						// and stdout is the protocol.
 					});
 				}
-				// An install driven only by an agent is an active install too. Same ping, state
-				// file and opt-outs as the GUI's, and it writes nothing: stdout is the protocol.
-				// The other commands stay silent: they are scripts and CI more often than people.
-				const pingUsage = () =>
-					void sendUsagePing(userDataDir, {
-						version: app.getVersion(),
-						os: process.platform,
-						arch: process.arch,
-						channel: getInstallChannel(),
-						surface: "mcp",
-					});
-				pingUsage();
-				setInterval(pingUsage, USAGE_PING_INTERVAL_MS).unref();
 				return;
 			}
 
@@ -542,7 +541,12 @@ export function runCli(command: CliCommand): void {
 					const tmpPath = `${target}.${process.pid}.tmp`;
 					// "wx": a file or symlink already at that path is refused, never written through,
 					// and so never removed below either.
-					await fs.writeFile(tmpPath, JSON.stringify(result.projectData, null, 2), {
+					const captioned = preservePortablePaths(
+						captionsSource,
+						result.projectData,
+						command.projectPath,
+					);
+					await fs.writeFile(tmpPath, JSON.stringify(captioned, null, 2), {
 						encoding: "utf8",
 						mode: 0o600,
 						flag: "wx",

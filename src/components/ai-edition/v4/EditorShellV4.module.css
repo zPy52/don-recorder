@@ -1690,6 +1690,9 @@
 .laneCameraFullscreen {
 	--_c: #a855f7;
 }
+.laneHtmlEffect {
+	--_c: #f48954;
+}
 .laneShaderEffect {
 	--_c: #14b8a6;
 }

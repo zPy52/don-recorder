@@ -1,9 +1,10 @@
 {
-	"name": "openscreen",
+	"name": "dawn-recorder",
+	"productName": "Dawn Recorder",
 	"private": true,
 	"version": "2.5.0",
-	"description": "Record your screen and polish the demo",
-	"homepage": "https://getopenscreen.com/",
+	"description": "Record your screen and edit video with a live JSON timeline",
+	"homepage": "https://github.com/zPy52/dawn-recorder",
 	"license": "MIT",
 	"type": "module",
 	"packageManager": "npm@10.9.4",
@@ -12,12 +13,12 @@
 		"npm": "10.9.4"
 	},
 	"author": {
-		"name": "Etienne Lescot",
-		"url": "https://github.com/EtienneLescot"
+		"name": "zPy52",
+		"url": "https://github.com/zPy52"
 	},
 	"repository": {
 		"type": "git",
-		"url": "git+https://github.com/getopenscreen/openscreen.git"
+		"url": "git+https://github.com/zPy52/dawn-recorder.git"
 	},
 	"contributors": [
 		{
@@ -58,6 +59,10 @@
 		"build:native:win:arm64": "node scripts/build-windows-wgc-helper.mjs --arch arm64",
 		"build:win:arm64": "npm run build:native:win:arm64 && npm run fetch:ffmpeg && npm run fetch:onnxruntime && npm run stage:vcomp && npm run build:native:compositor && tsc && vite build && npm run licenses:generate && electron-builder --win --arm64 --config.npmRebuild=false",
 		"test": "vitest --run",
+		"build:dawn:mac": "npm run build:whisper-binaries && npm run build:mac -- --dir --publish never --config.npmRebuild=false",
+		"demo:dawn": "node scripts/dawn-demo.mjs",
+		"test:workspace": "node scripts/test-dawn-workspace.mjs",
+		"test:effects": "esbuild scripts/test-dawn-effects.ts --bundle --platform=node --format=cjs --external:electron --external:quickjs-emscripten --outfile=.vite-cache/test-dawn.cjs && electron .vite-cache/test-dawn.cjs",
 		"test:changed": "vitest --run --changed",
 		"wb": "vitest --run --config vitest.workbench.config.ts",
 		"wb:l0": "vitest --run --config vitest.workbench.config.ts workbench/l0",
@@ -134,6 +139,7 @@
 		"mediabunny": "^1.40.1",
 		"motion": "^12.38.0",
 		"mp4box": "^2.3.0",
+		"quickjs-emscripten": "0.32.0",
 		"react": "^18.3.1",
 		"react-dom": "^18.3.1",
 		"react-icons": "^5.6.0",
@@ -153,6 +159,7 @@
 		"@actions/github": "^9.1.1",
 		"@biomejs/biome": "^2.4.12",
 		"@electron/rebuild": "^4.0.4",
+		"@noble/hashes": "2.2.0",
 		"@playwright/test": "^1.59.1",
 		"@testing-library/jest-dom": "^6.9.1",
 		"@testing-library/react": "^16.3.2",

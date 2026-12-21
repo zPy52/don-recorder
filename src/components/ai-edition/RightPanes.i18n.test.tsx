@@ -28,27 +28,18 @@ afterEach(() => {
 });
 
 describe("right-rail panes are localized", () => {
-	it("renders the background section of the effects pane in French", () => {
-		// Background stopped being its own pane when the two facets merged; it is a section
-		// of the effects pane now, so the same strings must survive under the new heading.
+	it("renders a compact effects pane in French", () => {
 		renderIn("fr", <VideoEffectsPane />);
 		expect(screen.getByRole("heading", { name: "Composition" })).toBeInTheDocument();
-		expect(screen.getByText("Arrière-plan")).toBeInTheDocument();
+		expect(screen.queryByText("Arrière-plan")).toBeNull();
 		expect(screen.getByRole("button", { name: "Aide" })).toBeInTheDocument();
-	});
-
-	it("renders the background picker in French", () => {
-		renderIn("fr", <VideoEffectsPane />);
-		expect(screen.getByRole("button", { name: "Téléverser une image" })).toBeInTheDocument();
-		// wallpaper swatches interpolate their index through the catalog
-		expect(screen.getByRole("button", { name: "Fond 1" })).toBeInTheDocument();
 	});
 
 	it("renders the video-effects pane in Spanish", () => {
 		renderIn("es", <VideoEffectsPane />);
 		expect(screen.getByRole("heading", { name: "Composición" })).toBeInTheDocument();
 		expect(screen.getByText("Desenfoque de movimiento")).toBeInTheDocument();
-		expect(screen.getByText("Sombra")).toBeInTheDocument();
+		expect(screen.queryByText("Sombra")).toBeNull();
 		// the merged pane's own section headers
 		expect(screen.getByText("Marco")).toBeInTheDocument();
 		expect(screen.getByText("Movimiento")).toBeInTheDocument();
@@ -81,7 +72,7 @@ describe("right-rail panes are localized", () => {
 	it("falls back to English when the locale is English", () => {
 		renderIn("en", <VideoEffectsPane />);
 		expect(screen.getByRole("heading", { name: "Composition" })).toBeInTheDocument();
-		expect(screen.getByText("Blur background")).toBeInTheDocument();
+		expect(screen.queryByText("Blur background")).toBeNull();
 	});
 
 	it("renders the transcript pane title as 'Transcription' in French", () => {

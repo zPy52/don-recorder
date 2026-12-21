@@ -5,6 +5,7 @@
 // this path).
 
 import { useCallback, useEffect, useState } from "react";
+import type { HtmlEffect } from "../htmlEffects";
 import type { AxcutShaderEffect } from "../schema";
 
 export type RegionSnapshot =
@@ -19,6 +20,7 @@ export type RegionSnapshot =
 	// An effect region carries its definition: pasted into another project, the definition is
 	// recreated there, since the region alone would name an effect that project does not have.
 	| { kind: "shaderEffect"; region: Record<string, unknown>; definition: AxcutShaderEffect }
+	| { kind: "htmlEffect"; region: HtmlEffect }
 	| { kind: "layout"; region: Record<string, unknown> }
 	// A trim carries no user-visible properties, so all there is to copy is how
 	// LONG it was — `{ durationSec }`. That is not a special case so much as the

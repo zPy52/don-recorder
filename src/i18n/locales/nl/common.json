@@ -41,9 +41,9 @@
 		"zoomOut": "Uitzoomen",
 		"toggleFullScreen": "Volledig scherm aan/uit",
 		"recordingStatus": "Opname: {{source}}",
-		"about": "Over OpenScreen",
+		"about": "Over Dawn Recorder",
 		"services": "Services",
-		"hide": "OpenScreen verbergen",
+		"hide": "Dawn Recorder verbergen",
 		"hideOthers": "Andere verbergen",
 		"unhide": "Alles tonen",
 		"saveDiagnostics": "Diagnostiek opslaan",
@@ -52,16 +52,16 @@
 		"closeNotification": "Melding sluiten"
 	},
 	"updates": {
-		"available": "OpenScreen {{latestVersion}} is beschikbaar. Je gebruikt {{currentVersion}}.",
-		"current": "OpenScreen is up-to-date ({{currentVersion}}).",
-		"readyToInstall": "OpenScreen {{latestVersion}} is gedownload. Herstart om de installatie af te ronden.",
+		"available": "Dawn Recorder {{latestVersion}} is beschikbaar. Je gebruikt {{currentVersion}}.",
+		"current": "Dawn Recorder is up-to-date ({{currentVersion}}).",
+		"readyToInstall": "Dawn Recorder {{latestVersion}} is gedownload. Herstart om de installatie af te ronden.",
 		"blockedRecording": "Rond je opname af voordat je de update installeert.",
-		"blockedLocation": "Verplaats OpenScreen naar je map Programma’s voordat je de update uitvoert.",
+		"blockedLocation": "Verplaats Dawn Recorder naar je map Programma’s voordat je de update uitvoert.",
 		"failed": "Kon niet controleren op updates.",
 		"downloadFailed": "Kon de update niet downloaden."
 	},
 	"usagePing": {
-		"notSaved": "OpenScreen kon deze keuze niet opslaan, dus die is ongewijzigd."
+		"notSaved": "Dawn Recorder kon deze keuze niet opslaan, dus die is ongewijzigd."
 	},
 	"units": {
 		"pixelsPerSecond": "{{value}} px/s",

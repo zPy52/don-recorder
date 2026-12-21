@@ -39,6 +39,7 @@ const ProviderSettingsDialog = lazy(() =>
 	})),
 );
 
+import { AreaPicker } from "./components/launch/AreaPicker";
 export default function App() {
 	const [windowType, setWindowType] = useState(
 		() => new URLSearchParams(window.location.search).get("windowType") || "",
@@ -53,7 +54,15 @@ export default function App() {
 			setWindowType(type);
 		}
 
-		if (["hud-overlay", "source-selector", "countdown-overlay", "camera-preview"].includes(type)) {
+		if (
+			[
+				"hud-overlay",
+				"area-picker",
+				"source-selector",
+				"countdown-overlay",
+				"camera-preview",
+			].includes(type)
+		) {
 			document.body.style.background = "transparent";
 			document.documentElement.style.background = "transparent";
 			document.getElementById("root")?.style.setProperty("background", "transparent");
@@ -92,6 +101,8 @@ export default function App() {
 				);
 			case "camera-preview":
 				return <FloatingCameraPreview />;
+			case "area-picker":
+				return <AreaPicker />;
 			case "source-selector":
 				return <SourceSelector />;
 			case "countdown-overlay":
@@ -166,7 +177,7 @@ export default function App() {
 				return (
 					<div>
 						<div className="w-full h-full bg-background text-foreground">
-							<h1>Openscreen</h1>
+							<h1>Dawn Recorder</h1>
 						</div>
 					</div>
 				);

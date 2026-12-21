@@ -27,6 +27,7 @@ import type {
 	AxcutShaderEffectRange,
 } from "@/lib/ai-edition/schema";
 import { withPastedShaderEffect } from "@/lib/ai-edition/shaderEffects";
+import { flushProject, useDawnFile } from "@/lib/ai-edition/store/dawnFiles";
 import { useMcpDocumentHost } from "@/lib/ai-edition/store/mcpDocumentHost";
 import { saveWithDeadline, useProjectStore } from "@/lib/ai-edition/store/projectStore";
 import {
@@ -43,7 +44,7 @@ import { useTimeline } from "@/lib/ai-edition/store/useTimeline";
 import { isGeneratedAssetId } from "@/lib/ai-edition/timeline/clip-parts";
 import { mergeCloseCuts } from "@/lib/ai-edition/timeline/cut-breath";
 import { newRegionDurationSec } from "@/lib/ai-edition/timeline/newRegionDuration";
-import { REGION_ROW_STEP_PX } from "@/lib/ai-edition/timeline/regionTracks";
+import { packRegionRows, REGION_ROW_STEP_PX } from "@/lib/ai-edition/timeline/regionTracks";
 import {
 	dropTrimPillsByIds,
 	trimAppliesToClip,
@@ -54,6 +55,7 @@ import {
 	totalVirtualDuration,
 } from "@/lib/ai-edition/timeline/virtual-preview";
 import { firstTimelineBusyView } from "@/lib/ai-edition/transcription/status";
+import { isWebcamAnchor } from "@/lib/projectDefaults";
 import { matchesShortcut } from "@/lib/shortcuts";
 import { nativeBridgeClient } from "@/native";
 import type { AiEditionProjectSummary, AiEditionRecordingsDisposal } from "@/native/contracts";
@@ -82,6 +84,7 @@ import { AddAudioLayerDialog } from "./v4/AddAudioLayerDialog";
 import v4 from "./v4/EditorShellV4.module.css";
 import { type EditorMode, EditorTopBar } from "./v4/EditorTopBar";
 import { type Facet, FloatingInspector } from "./v4/FloatingInspector";
+import { Library } from "./v4/Library";
 import { MediaStage } from "./v4/MediaStage";
 import { RecStage } from "./v4/RecStage";
 import { V4Timeline } from "./v4/V4Timeline";
@@ -239,6 +242,9 @@ export function NewEditorShell() {
 	// v4 shell: three modes (Media / Edit / Rec), a collapsible agent (chat)
 	// column, and a floating facet inspector over the stage.
 	const [mode, setMode] = useState<EditorMode>("edit");
+	const fileError = useDawnFile(projectId);
+	const [collapsed, setCollapsed] = useState(() => localStorage.getItem("dawn:compact") === "true");
+	const positions = useRef(new Map<string, number>());
 	const [chatOpen, setChatOpen] = useState(false);
 	const pendingChatPrompt = useChatPromptBus((s) => s.pending);
 	useEffect(() => {
@@ -279,12 +285,29 @@ export function NewEditorShell() {
 		[document?.audioTracks],
 	);
 	const hasEffects = (document?.shaderEffectRanges?.length ?? 0) > 0;
+	const htmlHeight = useMemo(() => {
+		const layers = document?.htmlEffects;
+		if (!layers?.length) return 0;
+		const rows = packRegionRows(
+			layers.map((e, stackOrder) => ({
+				id: e.id,
+				start: e.startMs,
+				end: e.endMs,
+				layer: e.zIndex,
+				stackOrder,
+			})),
+		);
+		return EFFECT_LANE_EXPANSION_PX + (rows.rowCount - 1) * REGION_ROW_STEP_PX;
+	}, [document?.htmlEffects]);
 	const extraAudioHeightPx = Math.max(0, audioRowCount - 1) * AUDIO_ROW_EXPANSION_PX;
 	// The rendered annotation layout reports its live row count, including a drag preview.
 	const [annotationRowCount, setAnnotationRowCount] = useState(1);
 	const extraAnnotationHeightPx = (annotationRowCount - 1) * REGION_ROW_STEP_PX;
 	const extraLaneHeightPx =
-		extraAudioHeightPx + extraAnnotationHeightPx + (hasEffects ? EFFECT_LANE_EXPANSION_PX : 0);
+		htmlHeight +
+		extraAudioHeightPx +
+		extraAnnotationHeightPx +
+		(hasEffects ? EFFECT_LANE_EXPANSION_PX : 0);
 	const timelineHeightPx = Math.min(
 		MAX_TIMELINE_HEIGHT_PX,
 		Math.max(MIN_TIMELINE_HEIGHT_PX, timelineBaseHeightPx + extraLaneHeightPx),
@@ -392,13 +415,18 @@ export function NewEditorShell() {
 		},
 		[],
 	);
+	const discardOpenRevision = useRef<number>();
 	const projectRequestPendingRef = useRef(false);
 	const requestProjectDialog = useCallback(
 		async (action: "new" | "open") => {
 			if (projectRequestPendingRef.current || isModalOpen()) return;
 			projectRequestPendingRef.current = true;
 			try {
-				if ((await promptUnsaved(action)) === "cancel") return;
+				const choice = await promptUnsaved(action);
+				if (choice === "cancel") return;
+				const current = useProjectStore.getState();
+				discardOpenRevision.current =
+					choice === "discard" && current.dirty ? current.revision : undefined;
 				// The prompt's Save action already waits for persistence and cancels on failure.
 				if (action === "new") setNewProjectOpen(true);
 				else setOpenProjectOpen(true);
@@ -424,24 +452,28 @@ export function NewEditorShell() {
 			}
 		: null;
 
-	// refresh project list when the Open Project modal is open
+	// biome-ignore lint/correctness/useExhaustiveDependencies: refresh the other rows when a take opens or the active project changes.
 	useEffect(() => {
-		if (!openProjectOpen) return;
+		if (!openProjectOpen && mode !== "edit") return;
+		let disposed = false;
 		void (async () => {
 			try {
 				const next = await nativeBridgeClient.aiEdition.listProjects();
-				setProjectSummaries(next);
+				if (!disposed) setProjectSummaries(next);
 			} catch {
 				// ponytail: silent
 			}
 		})();
-	}, [openProjectOpen]);
+		return () => {
+			disposed = true;
+		};
+	}, [openProjectOpen, mode, projectId]);
 
 	// Auto-load project recording session on mount
 	useEffect(() => {
 		if (initRef.current) return;
 		initRef.current = true;
-		void (async () => {
+		void enqueueTimelineWrite(async () => {
 			if (!window.electronAPI) return;
 			try {
 				if (await importPendingRecording((warning) => toast.warning(warning))) {
@@ -481,8 +513,8 @@ export function NewEditorShell() {
 			} catch (e) {
 				console.warn("[editor] auto-load failed", e);
 			}
-		})();
-	}, [loadProject]);
+		});
+	}, [loadProject, enqueueTimelineWrite]);
 
 	// Warn on close when dirty
 	useEffect(() => {
@@ -743,20 +775,6 @@ export function NewEditorShell() {
 		}
 	}, [requestTimelineTranscripts]);
 
-	const handleBrowseProject = useCallback(async () => {
-		try {
-			const result = await window.electronAPI?.loadProjectFile();
-			if (!result?.success || !result.project) return;
-			const { projectId, legacy } = await importProjectFile(result.project, result.storedProjectId);
-			await loadProject(projectId);
-			toast.success(legacy ? "Legacy project migrated and loaded" : "Project opened");
-		} catch (err) {
-			toast.error("Could not load project", {
-				description: err instanceof Error ? err.message : String(err),
-			});
-		}
-	}, [loadProject]);
-
 	// ponytail: transcript-pane → timeline skip ranges. The right pane's
 	// contentEditable region converts user Backspace/Delete into a new
 	// trimRange (NOT a destructive word removal — the source text stays
@@ -911,25 +929,98 @@ export function NewEditorShell() {
 		[enqueueTimelineWrite, saveDocument, te],
 	);
 
+	const switchProject = useCallback(
+		(id?: string, discardRevision?: number) =>
+			enqueueTimelineWrite(async () => {
+				if (voiceoverActiveRef.current || (isModalOpen() && !id)) {
+					if (id) toast.warning("Finish the current operation before switching recordings.");
+					return false;
+				}
+				if (!id && !(await window.electronAPI.getCurrentRecordingSession()).session) return true;
+				const state = useProjectStore.getState();
+				if (state.revision !== discardRevision && !(await flushProject())) {
+					toast.error("Could not save your edits. Your recording is still on disk.", {
+						id: "take-save-error",
+					});
+					return false;
+				}
+				const previous = useProjectStore.getState();
+				if (previous.projectId) positions.current.set(previous.projectId, previous.currentTimeSec);
+				setPlaying(false);
+				if (id) {
+					await loadProject(id);
+					const state = useProjectStore.getState();
+					if (state.status === "error") throw new Error(state.error ?? "Could not open project");
+				} else if (!(await importPendingRecording((warning) => toast.warning(warning))))
+					return true;
+				setMode("edit");
+				handleSeek(id ? (positions.current.get(id) ?? 0) : 0, false);
+				return true;
+			}),
+		[enqueueTimelineWrite, handleSeek, loadProject, setPlaying],
+	);
+
+	const handleBrowseProject = useCallback(async () => {
+		try {
+			const result = await window.electronAPI?.loadProjectFile();
+			if (!result?.success || !result.project) return;
+			const { projectId, legacy } = await importProjectFile(result.project, result.storedProjectId);
+			if (!(await switchProject(projectId, discardOpenRevision.current))) return;
+			toast.success(legacy ? "Legacy project migrated and loaded" : "Project opened");
+		} catch (err) {
+			toast.error("Could not load project", {
+				description: err instanceof Error ? err.message : String(err),
+			});
+		}
+	}, [switchProject]);
+
 	const handleSelectProject = useCallback(
 		async (id: string) => {
 			try {
-				await loadProject(id);
+				await switchProject(id, openProjectOpen ? discardOpenRevision.current : undefined);
 			} catch (err) {
-				toast.error("Could not open project", {
-					description: err instanceof Error ? err.message : String(err),
-				});
+				toast.error("Could not open project", { description: String(err) });
 			}
 		},
-		[loadProject],
+		[switchProject, openProjectOpen],
 	);
+
+	// A finished take waits behind an export, voiceover or file conflict. Recheck
+	// the queue after the operation, including when another take ends meanwhile.
+	const [incoming, setIncoming] = useState(0);
+	useEffect(() => window.electronAPI?.onRecordingReady?.(() => setIncoming((n) => n + 1)), []);
+	useEffect(() => {
+		if (!incoming || (dirty && fileError)) return;
+		let disposed = false;
+		let timer: number;
+		async function attempt() {
+			try {
+				if (!(await switchProject())) {
+					if (!disposed) timer = window.setTimeout(attempt, 1000);
+					return;
+				}
+			} catch (err) {
+				toast.error("Could not import recording", { description: String(err) });
+			}
+			if (!disposed) setIncoming((n) => (n === incoming ? 0 : n));
+		}
+		timer = window.setTimeout(attempt, 100);
+		return () => {
+			disposed = true;
+			window.clearTimeout(timer);
+		};
+	}, [incoming, switchProject, dirty, fileError]);
 
 	// The dialog's starting point picks the tab the fresh project opens on:
 	// "import" → Media (browse/drop assets), "screen-recording" → Rec (capture).
 	const handleCreateProject = useCallback(
 		async (title: string, startingPoint: StartingPoint) => {
 			try {
+				const previous = useProjectStore.getState();
+				if (previous.projectId) positions.current.set(previous.projectId, previous.currentTimeSec);
+				setPlaying(false);
 				await createProject(title);
+				handleSeek(0, false);
 				setMode(startingPoint === "screen-recording" ? "rec" : "media");
 			} catch (err) {
 				toast.error("Could not create project", {
@@ -937,7 +1028,7 @@ export function NewEditorShell() {
 				});
 			}
 		},
-		[createProject],
+		[createProject, setPlaying, handleSeek],
 	);
 
 	// Recordings are kept unless the user opts in, and even then only the ones no other
@@ -1214,6 +1305,18 @@ export function NewEditorShell() {
 		const { pasteClipboard } = await import("@/lib/ai-edition/store/regionClipboard");
 		const snapshot = pasteClipboard();
 		if (!snapshot) return;
+		if (snapshot.kind === "htmlEffect") {
+			const startMs = Math.round(useProjectStore.getState().currentTimeSec * 1000);
+			const graphic = snapshot.region;
+			const id = createId("html");
+			const endMs = startMs + graphic.endMs - graphic.startMs;
+			const saved = await tl.saveHtmlEffects((items) => [
+				...items,
+				{ ...graphic, id, startMs, endMs },
+			]);
+			if (saved) tl.selectRegion("htmlEffect", id);
+			return;
+		}
 		if (snapshot.kind === "cameraFullscreen") {
 			const { applyLayoutSpan } = await import("@/lib/ai-edition/document/layout");
 			const time = useProjectStore.getState().currentTimeSec;
@@ -1225,7 +1328,14 @@ export function NewEditorShell() {
 		}
 		if (snapshot.kind === "layout") {
 			const { isLayoutPreset } = await import("@/lib/layoutTypes");
-			if (isLayoutPreset(snapshot.region.preset)) await tl.addLayoutChange(snapshot.region.preset);
+			const { preset, anchor, transitionMs } = snapshot.region;
+			if (isLayoutPreset(preset))
+				await tl.addLayoutChange(
+					preset,
+					undefined,
+					isWebcamAnchor(anchor) ? anchor : undefined,
+					typeof transitionMs === "number" ? transitionMs : undefined,
+				);
 			return;
 		}
 
@@ -1254,7 +1364,6 @@ export function NewEditorShell() {
 		}
 
 		const { anchorRegionsWithDerivedMs } = await import("@/lib/ai-edition/timeline/timelineMap");
-		const { createId } = await import("@/lib/ai-edition/document/ids");
 
 		// Land it at the playhead, keeping the copied length.
 		const timeMs = Math.round(useProjectStore.getState().currentTimeSec * 1000);
@@ -1357,10 +1466,20 @@ export function NewEditorShell() {
 		const sel = tl.selection;
 		if (!sel) return;
 		const { copyRegion } = await import("@/lib/ai-edition/store/regionClipboard");
+		if (sel.kind === "htmlEffect") {
+			const region = tl.htmlEffects.find((effect) => effect.id === sel.id);
+			if (region) {
+				copyRegion({ kind: "htmlEffect", region });
+				setCopiedClipId(null);
+				toast.success("Graphic copied");
+			}
+			return;
+		}
 		if (sel.kind === "layout") {
 			const run = tl.layoutSegments.find((r) => r.ids.includes(sel.id));
 			if (run) {
-				copyRegion({ kind: "layout", region: { preset: run.member.preset } });
+				const { preset, anchor, transitionMs } = run.member;
+				copyRegion({ kind: "layout", region: { preset, anchor, transitionMs } });
 				setCopiedClipId(null);
 			}
 			return;
@@ -1642,7 +1761,19 @@ export function NewEditorShell() {
 
 	const showTimeline = mode !== "rec";
 	const timelineRow = mode === "media" ? "188px" : `${timelineHeightPx}px`;
-	const bodyColumns = mode === "edit" && chatOpen ? `${chatWidthPx}px 1fr` : "1fr";
+	const bodyColumns =
+		mode !== "edit" ? "1fr" : (chatOpen ? chatWidthPx : collapsed ? 40 : 205) + "px minmax(0,1fr)";
+	const libraryItems = project
+		? [
+				{
+					id: project.id,
+					title: project.title,
+					updatedAt: document?.project.updatedAt ?? "",
+					assetCount: document?.assets.length ?? 0,
+				},
+				...projectSummaries.filter((item) => item.id !== project.id),
+			]
+		: projectSummaries;
 
 	// Drag the chat/stage divider (col-resize) or the timeline's top edge
 	// (row-resize) to resize. Pointer-driven like V4Timeline's pill/nav/clip
@@ -1766,6 +1897,30 @@ export function NewEditorShell() {
 			/>
 
 			<div className={v4.body} style={{ gridTemplateColumns: bodyColumns }}>
+				{mode === "edit" && !chatOpen && (
+					<Library
+						items={libraryItems}
+						id={projectId}
+						dirty={dirty}
+						error={fileError}
+						collapsed={collapsed}
+						onToggle={() => {
+							localStorage.setItem("dawn:compact", String(!collapsed));
+							setCollapsed(!collapsed);
+						}}
+						onNew={() => void requestProjectDialog("new")}
+						onOpen={() => void requestProjectDialog("open")}
+						onReload={() => {
+							if (projectId)
+								void promptUnsaved("open").then((choice) => {
+									if (choice === "discard") void loadProject(projectId);
+								});
+						}}
+						onSelect={(id) => {
+							if (id !== projectId) void handleSelectProject(id);
+						}}
+					/>
+				)}
 				{mode === "edit" && chatOpen ? (
 					<>
 						<aside className={v4.agent} aria-label={te("shell.aiEditor")}>
@@ -1811,6 +1966,9 @@ export function NewEditorShell() {
 								}}
 							>
 								<Preview
+									onMoveCamera={(anchor, time) =>
+										void tl.addLayoutChange("picture-in-picture", time, anchor, 0)
+									}
 									hasProject={hasProject}
 									onRecord={() => setMode("rec")}
 									hasAsset={hasAsset}

@@ -6,6 +6,7 @@ import { I18nProvider } from "@/contexts/I18nContext";
 import { DEFAULT_TEXT_PLATE } from "../annotations/background";
 import { layoutRuns } from "../document/layout";
 import { type RegionKind, readSpeedRegions } from "../document/timeline";
+import { htmlEffectSchema } from "../htmlEffects";
 import type { AxcutDocument } from "../schema";
 import { axcutSchemaVersion, parseDocumentFile } from "../schema";
 import { coalesceRegionsForRuler } from "../timeline/timelineMap";
@@ -166,6 +167,59 @@ describe("layout authoring history", () => {
 		});
 		expect(result.current.layoutSegments).toHaveLength(1);
 		expect(past).toHaveLength(3);
+	});
+	it("saves back-to-back transition and position changes without closing the shot", async () => {
+		const { result } = renderTimeline();
+		await act(async () => {
+			await result.current.addLayoutChange("picture-in-picture", 5, "bottom-right");
+		});
+		const id = result.current.layoutSegments[1].ids[0];
+		await act(async () => {
+			await Promise.all([
+				result.current.setLayoutPreset(id, "picture-in-picture", "bottom-right", 320),
+				result.current.setLayoutPreset(id, "picture-in-picture", "bottom-left"),
+			]);
+		});
+		expect(result.current.layoutSegments[1].member).toMatchObject({
+			anchor: "bottom-left",
+			transitionMs: 320,
+		});
+		expect(result.current.selection).toEqual({ kind: "layout", id });
+		expect(past).toHaveLength(3);
+	});
+	it("preserves code and other layers across graphic edits, delete, undo and clear", async () => {
+		const effect = htmlEffectSchema.parse({
+			id: "one",
+			startMs: 200,
+			endMs: 700,
+			html: "<i>Title</i>",
+			js: "return html",
+		});
+		const { result } = renderTimeline();
+		await act(async () => {
+			await result.current.saveHtmlEffects(() => [effect, { ...effect, id: "two" }]);
+		});
+		await act(async () => {
+			await Promise.all([
+				result.current.updateHtmlEffect("one", { x: 0.2 }),
+				result.current.updateHtmlEffect("one", { startMs: 300 }),
+			]);
+		});
+		expect(result.current.htmlEffects[0]).toEqual({ ...effect, x: 0.2, startMs: 300 });
+		expect(result.current.htmlEffects[1]).toEqual({ ...effect, id: "two" });
+		await act(async () => {
+			await result.current.removeRegion("htmlEffect", "one");
+		});
+		expect(result.current.htmlEffects).toHaveLength(1);
+		act(() => undo());
+		expect(result.current.htmlEffects).toHaveLength(2);
+		await act(async () => {
+			await result.current.clearTimeline();
+		});
+		expect(result.current.htmlEffects).toHaveLength(0);
+		expect(result.current.hasEditRegions).toBe(false);
+		act(() => undo());
+		expect(result.current.htmlEffects).toHaveLength(2);
 	});
 	it("does not record a failed layout save or alter the document", async () => {
 		bridgeMocks.save.mockResolvedValue({ success: false, error: "disk full" });
@@ -1628,7 +1682,16 @@ describe("useTimeline.clearTimeline", () => {
 		annotation: (tl) => tl.addAnnotation(),
 		speed: (tl) => tl.addSpeed(),
 		layout: (tl) => tl.addLayoutChange("no-webcam", 2),
-		// The editor has no effect lane: agents add effects, so this one is written as they do.
+		htmlEffect: (tl) =>
+			tl.saveHtmlEffects(() => [
+				htmlEffectSchema.parse({
+					id: "title",
+					startMs: 100,
+					endMs: 1100,
+					html: "<p>Title</p>",
+				}),
+			]),
+		// Shader definitions live in the document alongside their timed regions.
 		shaderEffect: async () => {
 			const doc = useProjectStore.getState().document as AxcutDocument;
 			const clip = doc.timeline.clips[0];
@@ -1673,6 +1736,7 @@ describe("useTimeline.clearTimeline", () => {
 			annotation: doc?.annotations.length ?? 0,
 			speed: doc ? readSpeedRegions(doc).length : 0,
 			layout: doc ? Math.max(0, layoutRuns(doc).length - 1) : 0,
+			htmlEffect: doc?.htmlEffects?.length ?? 0,
 			shaderEffect: doc?.shaderEffectRanges?.length ?? 0,
 		};
 	};
@@ -1682,6 +1746,7 @@ describe("useTimeline.clearTimeline", () => {
 		annotation: 0,
 		speed: 0,
 		layout: 0,
+		htmlEffect: 0,
 		shaderEffect: 0,
 	};
 
@@ -1842,6 +1907,7 @@ describe("useTimeline.clearTimeline", () => {
 			annotation: 1,
 			speed: 1,
 			layout: 1,
+			htmlEffect: 1,
 			shaderEffect: 1,
 		});
 
@@ -1882,6 +1948,7 @@ describe("useTimeline.clearTimeline", () => {
 			annotation: 1,
 			speed: 1,
 			layout: 1,
+			htmlEffect: 1,
 			shaderEffect: 1,
 		});
 
@@ -2219,7 +2286,7 @@ describe("useTimeline is not re-rendered by playhead ticks", () => {
 			startMs: 4200,
 			endMs: 6200,
 			// Framing what the pointer does, not the middle of the screen.
-			focusMode: "auto",
+			focusMode: "manual",
 		});
 	});
 

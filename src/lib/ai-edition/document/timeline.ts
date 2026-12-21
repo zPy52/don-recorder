@@ -55,6 +55,7 @@ export type RegionKind =
 	| "layout"
 	| "cameraFullscreen"
 	| "audio"
+	| "htmlEffect"
 	| "shaderEffect";
 
 /** Length a clip is given before its media has been probed. Lives here, in the pure
@@ -1347,6 +1348,11 @@ export function removeRegion(document: AxcutDocument, kind: RegionKind, id: stri
 			);
 			return { ...document, legacyEditor: { ...legacy, cameraFullscreenRegions: prev } };
 		}
+		case "htmlEffect":
+			return {
+				...document,
+				htmlEffects: (document.htmlEffects ?? []).filter((effect) => effect.id !== id),
+			};
 		case "shaderEffect":
 			// The definition goes with its last region: no dead code stays in the document.
 			return pruneUnusedShaderEffects({
@@ -1400,6 +1406,10 @@ const EDIT_REGIONS: Record<
 	layout: {
 		count: (d) => Math.max(0, layoutRuns(d).length - 1),
 		clear: (d) => ({ ...d, layoutRegions: [] }),
+	},
+	htmlEffect: {
+		count: (d) => d.htmlEffects?.length ?? 0,
+		clear: (d) => ({ ...d, htmlEffects: [] }),
 	},
 	shaderEffect: {
 		count: (d) => (d.shaderEffectRanges ?? []).length,

@@ -1,7 +1,7 @@
 import {
 	AudioLines,
 	Clock,
-	Crosshair,
+	CodeXml,
 	Eraser,
 	Loader2,
 	Maximize2,
@@ -28,7 +28,7 @@ import {
 	useRef,
 	useState,
 } from "react";
-import { toast } from "sonner";
+
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipProvider } from "@/components/ui/tooltip";
 import { toFileUrl } from "@/components/video-editor/projectPersistence";
@@ -55,7 +55,7 @@ import { useTimelineTranscriptGate } from "@/lib/ai-edition/store/transcriptionS
 import { useChatPromptBus } from "@/lib/ai-edition/store/useChatPromptBus";
 import { useEditorSettings } from "@/lib/ai-edition/store/useEditorSettings";
 import type { useTimeline } from "@/lib/ai-edition/store/useTimeline";
-import { collectAutoZoomSuggestionsForLatestDocument } from "@/lib/ai-edition/timeline/apply-auto-zooms";
+
 import { formatSec } from "@/lib/ai-edition/timeline/format";
 import {
 	newRegionDurationSec,
@@ -85,7 +85,7 @@ import {
 	zoomTransitions,
 } from "@/lib/ai-edition/timeline/zoom-transitions";
 import { formatBinding } from "@/lib/shortcuts";
-import { nativeBridgeClient } from "@/native/client";
+
 import { TransportBar } from "../TransportBar";
 import type { VideoSource } from "../VirtualPreview";
 import styles from "./EditorShellV4.module.css";
@@ -611,7 +611,14 @@ const AudioLanePill = memo(function AudioLanePill({
 
 interface LanePill {
 	id: string;
-	kind: "annotation" | "speed" | "trim" | "zoom" | "cameraFullscreen" | "shaderEffect";
+	kind:
+		| "annotation"
+		| "speed"
+		| "trim"
+		| "zoom"
+		| "cameraFullscreen"
+		| "htmlEffect"
+		| "shaderEffect";
 	start: number;
 	end: number;
 	label: string;
@@ -635,8 +642,9 @@ function LayoutChangeMenu({ tl, onClose }: { tl: TimelineApi; onClose: () => voi
 			<LayoutPicker
 				value={active?.member.preset ?? "picture-in-picture"}
 				hasCamera={Boolean(camera?.visible && camera.sourcePath)}
-				onSelect={(preset) => {
-					void tl.addLayoutChange(preset, time);
+				anchor={active?.member.anchor}
+				onSelect={(preset, anchor) => {
+					void tl.addLayoutChange(preset, time, anchor);
 					onClose();
 				}}
 			/>
@@ -718,7 +726,7 @@ export function V4Timeline({
 		pointerDeltaX: number;
 		shiftPx: number;
 	} | null>(null);
-	const { settings, set: setSettings } = useEditorSettings();
+	const { settings } = useEditorSettings();
 
 	const [autoEnhanceOpen, setAutoEnhanceOpen] = useState(false);
 	const [audioMenuOpen, setAudioMenuOpen] = useState(false);
@@ -743,7 +751,7 @@ export function V4Timeline({
 		window.addEventListener("openscreen:change-layout", open);
 		return () => window.removeEventListener("openscreen:change-layout", open);
 	}, [canChangeLayout]);
-	const [autoBusy, setAutoBusy] = useState(false);
+
 	// The AI cut pass reads the transcript, and the transcript is produced in the
 	// background (see transcriptionStore). Until it is there, the entry says why
 	// rather than handing the agent a prompt it cannot honour — the failure mode
@@ -832,6 +840,18 @@ export function V4Timeline({
 			sourceIds: p.ids,
 		};
 	});
+	const htmlPills: LanePill[] = (tl.htmlEffects ?? [])
+		.filter((graphic) => graphic.startMs < total * 1000)
+		.map((graphic, stackOrder) => ({
+			id: graphic.id,
+			kind: "htmlEffect",
+			start: graphic.startMs / 1000,
+			end: Math.min(total, graphic.endMs / 1000),
+			label: graphic.id,
+			layer: graphic.zIndex,
+			stackOrder,
+			sourceIds: [graphic.id],
+		}));
 	const effectNames = new Map(tl.shaderEffects.map((effect) => [effect.id, effect.name]));
 	const shaderEffectPills: LanePill[] = coalesceRegionsForRuler(tl.shaderEffectRanges).map((p) => ({
 		id: p.ids[0],
@@ -1032,6 +1052,7 @@ export function V4Timeline({
 				speed: tl.speedRegions,
 				zoom: tl.zoomRegions,
 				cameraFullscreen: tl.cameraFullscreenRegions,
+				htmlEffect: tl.htmlEffects ?? [],
 				shaderEffect: tl.shaderEffectRanges,
 				// Nothing to edit on a trim but its span, and a span edit moves the whole pill.
 				trim: [],
@@ -1115,6 +1136,11 @@ export function V4Timeline({
 					else await tl.updateAnnotationSpan(grabbed, s * 1000, en * 1000, drop);
 				} else if (pill.kind === "cameraFullscreen")
 					await tl.updateCameraFullscreenSpan(grabbed, s * 1000, en * 1000);
+				else if (pill.kind === "htmlEffect")
+					await tl.updateHtmlEffect(grabbed, {
+						startMs: Math.round(s * 1000),
+						endMs: Math.round(en * 1000),
+					});
 				else if (pill.kind === "shaderEffect")
 					await tl.updateShaderEffectSpan(grabbed, s * 1000, en * 1000);
 				else {
@@ -1574,9 +1600,11 @@ export function V4Timeline({
 					? styles.laneTrim
 					: kind === "cameraFullscreen"
 						? styles.laneCameraFullscreen
-						: kind === "shaderEffect"
-							? styles.laneShaderEffect
-							: styles.laneZoom;
+						: kind === "htmlEffect"
+							? styles.laneHtmlEffect
+							: kind === "shaderEffect"
+								? styles.laneShaderEffect
+								: styles.laneZoom;
 	const pillIcon = (kind: LanePill["kind"]) =>
 		kind === "annotation" ? (
 			<MessageSquare size={12} />
@@ -1586,6 +1614,8 @@ export function V4Timeline({
 			<Scissors size={12} />
 		) : kind === "cameraFullscreen" ? (
 			<Maximize2 size={12} />
+		) : kind === "htmlEffect" ? (
+			<CodeXml size={12} />
 		) : kind === "shaderEffect" ? (
 			<Sparkles size={12} />
 		) : (
@@ -1711,59 +1741,6 @@ export function V4Timeline({
 		},
 	];
 
-	// Auto-enhance option 1 — the deterministic cursor-telemetry auto-zoom
-	// (ported from main; NOT AI). Reads the clicks recorded with each take and
-	// plans zooms around them.
-	//
-	// Telemetry belongs to a RECORDING, not to a clip: it is fetched per asset and read in
-	// that asset's source time. Projecting it onto the ruler is `buildAutoZoomSuggestionsForClips`'
-	// job — every clip drawing on the asset gets its own zooms, including the second clip over
-	// a recording already used once. Feeding the raw source-time spans to `addZoomsBulk` (which
-	// reads RAW TIMELINE ms) is what confined every suggestion to the first clip's stretch of
-	// ruler. Each asset with clips is asked, not just the first: a second recording on the
-	// timeline was previously never consulted at all.
-	const runAutoZooms = useCallback(async () => {
-		setAutoEnhanceOpen(false);
-		const document = useProjectStore.getState().document;
-		if (!document || document.timeline.clips.length === 0) {
-			toast.error(t("toolbar.importRecordingFirst"));
-			return;
-		}
-		setAutoBusy(true);
-		try {
-			// Collected against the document as it is now, and again if the clips moved
-			// while the telemetry was being read: the suggestions carry timeline spans and
-			// `addZoomsBulk` anchors them against whatever the store holds at write time,
-			// so a trim or a reorder during that multi-second wait would land them on
-			// different media.
-			const collected = await collectAutoZoomSuggestionsForLatestDocument(
-				() => useProjectStore.getState().document,
-				(videoPath) => nativeBridgeClient.cursor.getTelemetry(videoPath),
-			);
-			const suggestions = collected?.suggestions ?? [];
-			if (suggestions.length === 0) {
-				toast.info(t("toolbar.noAutoZoomMoments"), {
-					description: t("toolbar.noAutoZoomMomentsDescription"),
-				});
-				return;
-			}
-			const added = await tl.addZoomsBulk(suggestions);
-			// A failed write returns 0 and has already toasted why. Without this the user
-			// got "Added 0 automatic zooms" stacked on top of "Failed to save project",
-			// with no zoom anywhere -- a success message for something that did not happen.
-			if (added === 0) return;
-			toast.success(
-				t(added === 1 ? "toolbar.addedAutoZoom" : "toolbar.addedAutoZoomPlural", { count: added }),
-			);
-		} catch (err) {
-			toast.error(t("toolbar.autoZoomFailed"), {
-				description: err instanceof Error ? err.message : String(err),
-			});
-		} finally {
-			setAutoBusy(false);
-		}
-	}, [tl, t]);
-
 	// Auto-enhance option 2 — hand a generic prompt to the AI agent (smart
 	// zooms + cuts) via the chat prompt-bus. The chat panel owns the outcome
 	// toast: submitting is not the same as being accepted (no usable provider
@@ -1777,7 +1754,11 @@ export function V4Timeline({
 
 	// Any region under the pill: a click selects the one it lands on, not always the first.
 	const isPillSelected = (p: LanePill) =>
-		p.sourceIds.some((id) => tl.selection?.id === id || tl.multiSelection.some((m) => m.id === id));
+		p.sourceIds.some(
+			(id) =>
+				(tl.selection?.kind === p.kind && tl.selection.id === id) ||
+				tl.multiSelection.some((m) => m.kind === p.kind && m.id === id),
+		);
 	// Optimistic preview: during a clip-reorder drag, slide each region pill by
 	// the same amount as the clip it sits on — mirroring the clip transforms so
 	// zoom/speed/annotation/trim pills travel with their content in real time,
@@ -1908,12 +1889,12 @@ export function V4Timeline({
 		);
 	};
 
-	// Only annotations stack. Pack their live geometry once, for pills and lane height.
+	// Pack overlapping graphics and annotations separately in their own lanes.
 	const effectiveAnnotations = useMemo(
 		() =>
 			annPills.map((p) => ({
 				...p,
-				...(activePillDrag?.id === p.id
+				...(activePillDrag?.kind === p.kind && activePillDrag.id === p.id
 					? { start: activePillDrag.start, end: activePillDrag.end }
 					: {}),
 				layer: activePillDrag?.layers?.get(p.id) ?? p.layer,
@@ -1931,12 +1912,21 @@ export function V4Timeline({
 		onAnnotationRowCountChange?.(annotationRows.rowCount);
 	}, [annotationRows.rowCount, onAnnotationRowCountChange]);
 
-	const liveSpan = <T extends { start: number; end: number }>(id: string, p: T): T =>
-		activePillDrag?.id === id ? { ...p, start: activePillDrag.start, end: activePillDrag.end } : p;
+	const liveSpan = <T extends { start: number; end: number }>(
+		id: string,
+		p: T,
+		kind: LanePill["kind"],
+	): T =>
+		activePillDrag?.kind === kind && activePillDrag.id === id
+			? { ...p, start: activePillDrag.start, end: activePillDrag.end }
+			: p;
 
+	const htmlRows = packRegionRows(htmlPills.map((p) => liveSpan(p.id, p, p.kind)));
 	const renderPills = (pills: LanePill[], emptyLabel: string) => {
 		const annotations = pills === annPills;
-		const effectivePills = annotations ? effectiveAnnotations : pills.map((p) => liveSpan(p.id, p));
+		const effectivePills = annotations
+			? effectiveAnnotations
+			: pills.map((p) => liveSpan(p.id, p, p.kind));
 		return (
 			<>
 				{effectivePills.length === 0 ? (
@@ -1957,7 +1947,8 @@ export function V4Timeline({
 					// instead of moving as one block glued to whichever clip owns its
 					// start. Only fork into fragments when they'd actually move
 					// differently — a pill unaffected by this drag stays one DOM node.
-					if (clipDrag) {
+					// HTML stays on the project clock while clips move underneath.
+					if (clipDrag && p.kind !== "htmlEffect") {
 						const frags = ventilateSpanAcrossClips(p.start, p.end, clips);
 						if (frags.length >= 2) {
 							const clipById = new Map(clips.map((c) => [c.id, c]));
@@ -1994,11 +1985,16 @@ export function V4Timeline({
 							}
 						}
 					}
-					const shift = regionPreviewShift(p.start);
+					const isHtml = p.kind === "htmlEffect";
+					const shift = isHtml ? { px: 0, immediate: false } : regionPreviewShift(p.start);
 					return [
 						renderOnePill({
 							pill: p,
-							row: annotations ? (annotationRows.rowOf.get(p.id) ?? 0) : 0,
+							row: isHtml
+								? (htmlRows.rowOf.get(p.id) ?? 0)
+								: annotations
+									? (annotationRows.rowOf.get(p.id) ?? 0)
+									: 0,
 							key: p.id,
 							segStart: p.start,
 							segEnd: p.end,
@@ -2030,12 +2026,15 @@ export function V4Timeline({
 		const speeds = speedRuns.map((r) => ({
 			id: r.ids[0],
 			speed: r.member.speed,
-			...ms(liveSpan(r.ids[0], r)),
+			...ms(liveSpan(r.ids[0], r, "speed")),
 		}));
-		const trims = trimPills.map((p) => ms(liveSpan(p.id, p)));
+		const trims = trimPills.map((p) => ms(liveSpan(p.id, p, p.kind)));
 		const totalMs = total * 1000;
 		const sec = (cutMs: number) => (cutMs / 1000).toFixed(2);
-		const zooms = zoomRuns.map((r) => ms(liveSpan(r.ids[0], r)));
+		const zooms = zoomRuns.map((r) => ({
+			...ms(liveSpan(r.ids[0], r, "zoom")),
+			motion: r.member.motion,
+		}));
 		const junctions = clips
 			.filter((c) => c.timelineStartSec > 0)
 			.map((c) => ms({ start: c.timelineStartSec, end: c.timelineStartSec }));
@@ -2137,18 +2136,8 @@ export function V4Timeline({
 											type="button"
 											className={styles.tlToolBtn}
 											aria-label={t("toolbar.autoEnhance")}
-											// `aria-disabled`, not `disabled`, so the tooltip still opens while a pass runs; the
-											// click must not open the menu meanwhile (Radix skips a prevented click).
-											aria-disabled={autoBusy || undefined}
-											onClick={(e) => {
-												if (autoBusy) e.preventDefault();
-											}}
 										>
-											{autoBusy ? (
-												<Loader2 className="animate-spin" size={16} />
-											) : (
-												<Wand2 size={16} />
-											)}
+											<Wand2 size={16} />
 										</button>
 									</PopoverTrigger>
 								</Tooltip>
@@ -2162,19 +2151,6 @@ export function V4Timeline({
 										className={styles.recMenu}
 										style={{ position: "relative", bottom: "auto", width: 244 }}
 									>
-										<button
-											type="button"
-											className={styles.recMenuRow}
-											onClick={() => void runAutoZooms()}
-										>
-											<ZoomIn size={16} style={{ flexShrink: 0 }} />
-											<span style={{ display: "flex", flexDirection: "column", gap: 1 }}>
-												<span style={{ fontWeight: 600 }}>{t("toolbar.automaticZooms")}</span>
-												<span style={{ fontSize: 12, color: "var(--muted)" }}>
-													{t("toolbar.automaticZoomsHint")}
-												</span>
-											</span>
-										</button>
 										<button
 											type="button"
 											className={styles.recMenuRow}
@@ -2307,18 +2283,6 @@ export function V4Timeline({
 									onClick={() => void tl.addZoom(newRegionDurationSec())}
 								>
 									<ZoomIn size={16} />
-								</button>
-							</Tooltip>
-							{/* One name and one tip for both states: `aria-pressed` carries which one it is. */}
-							<Tooltip content={t("buttons.autoFocusAllTip")}>
-								<button
-									type="button"
-									className={styles.tlToolBtn}
-									aria-pressed={settings.autoFocusAll}
-									aria-label={t("buttons.autoFocusAll")}
-									onClick={() => void setSettings({ autoFocusAll: !settings.autoFocusAll })}
-								>
-									<Crosshair size={16} />
 								</button>
 							</Tooltip>
 							<Popover open={canChangeLayout && layoutOpen} onOpenChange={setLayoutOpen}>
@@ -2459,6 +2423,15 @@ export function V4Timeline({
 										}),
 									)}
 								</div>
+								{htmlPills.length > 0 && (
+									<div
+										className={styles.tlLane}
+										data-track-kind="html"
+										style={{ height: regionLaneHeight(htmlRows.rowCount) }}
+									>
+										{renderPills(htmlPills, "")}
+									</div>
+								)}
 								<div className={styles.tlLane} data-track-kind="speed">
 									{renderPills(
 										speedPills,

@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { createReadStream, existsSync } from "node:fs";
+import { createReadStream, createWriteStream, existsSync } from "node:fs";
 import { mkdir, rm, stat } from "node:fs/promises";
 import path from "node:path";
 import { Readable } from "node:stream";
@@ -355,15 +355,24 @@ async function ensureFile(
 		const res = await fetchWithRetry(fileUrl, fetcher, controller.signal, (waiting) =>
 			arm(!waiting),
 		);
+		// The first caption model arrives in thousands of chunks. Reporting each
+		// over IPC forces the editor to render the entire timeline for every chunk.
+		// Keep the stall timer precise, but limit the UI to five updates per second.
 		let downloaded = 0;
+		let reported = 0;
+		let nextUpdate = 0;
 		const source = Readable.fromWeb(res.body as never);
 		source.on("data", (chunk: Buffer | Uint8Array) => {
 			arm();
 			downloaded += chunk.length;
-			options.onProgress?.(downloaded);
+			const now = performance.now();
+			if (now < nextUpdate) return;
+			nextUpdate = now + 200;
+			reported = downloaded;
+			options.onProgress?.(reported);
 		});
-		const { createWriteStream } = await import("node:fs");
 		await pipeline(source, createWriteStream(tmp), { signal: controller.signal });
+		if (downloaded !== reported) options.onProgress?.(downloaded);
 	} catch (error) {
 		await rm(tmp, { force: true }).catch(() => undefined);
 		throw controller.signal.aborted ? (controller.signal.reason ?? error) : error;

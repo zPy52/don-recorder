@@ -3,7 +3,7 @@ import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	alignerPath,
 	areModelsPresent,
@@ -180,6 +180,36 @@ describe("modelManager", () => {
 			);
 			expect(await readFile(paths.whisper, "utf8")).toBe("the-only-copy-the-user-has");
 		} finally {
+			STT_MODELS.whisper.files[0].expectedSha256 = originalSha;
+		}
+	});
+
+	it("coalesces a burst of caption model packets without losing bytes or the final update", async () => {
+		const progress: number[] = [];
+		const count = 3200;
+		const data = Buffer.alloc(count, 67);
+		const originalSha = STT_MODELS.whisper.files[0].expectedSha256;
+		STT_MODELS.whisper.files[0].expectedSha256 = createHash("sha256").update(data).digest("hex");
+		const clock = vi.spyOn(performance, "now").mockReturnValue(50);
+		try {
+			await ensureModels({
+				baseDir: dir,
+				only: ["whisper"],
+				fetcher: async () =>
+					new Response(
+						new ReadableStream({
+							start(controller) {
+								for (let i = 0; i < count; i++) controller.enqueue(data.subarray(i, i + 1));
+								controller.close();
+							},
+						}),
+					),
+				onProgress: (ev) => progress.push(ev.downloadedBytes),
+			});
+			expect(progress).toEqual([1, count]);
+			expect(await readFile(modelPaths(dir).whisper)).toEqual(data);
+		} finally {
+			clock.mockRestore();
 			STT_MODELS.whisper.files[0].expectedSha256 = originalSha;
 		}
 	});

@@ -20,6 +20,8 @@ export interface LayoutRegion {
 	sourceStartSec?: number;
 	sourceEndSec?: number;
 	preset: LayoutPreset;
+	anchor?: import("./projectDefaults").WebcamAnchor;
+	transitionMs?: number;
 	/** Migration-only envelopes in the owning clip's SOURCE time. New edits discard them. */
 	legacyCamera?: {
 		basePreset: LayoutPreset;

@@ -5,6 +5,7 @@
  * vue n'est active (pas encore de document/asset chargé, ou addon absent).
  */
 
+import { toast } from "sonner";
 import type { EditorSettingsSnapshot } from "@/lib/ai-edition/store/editorSettings";
 import {
 	setCompositorParam,
@@ -80,9 +81,22 @@ export function setNativeScene(sceneJson: string): void {
 	if (currentViewId === null) {
 		return;
 	}
-	setCompositorScene(currentViewId, sceneJson).catch((error: unknown) => {
-		console.warn("[compositor-view] setNativeScene failed:", error);
-	});
+	const rendering = sceneJson.includes('"htmlEffects"');
+	let pending: string | number | undefined;
+	const timer = rendering
+		? setTimeout(() => {
+				pending = toast.loading("Rendering HTML effects…");
+			}, 300)
+		: undefined;
+	setCompositorScene(currentViewId, sceneJson)
+		.finally(() => {
+			clearTimeout(timer);
+			if (pending !== undefined) toast.dismiss(pending);
+		})
+		.catch((error: unknown) => {
+			if (rendering) toast.error("Could not render effects", { description: String(error) });
+			console.warn("[compositor-view] setNativeScene failed:", error);
+		});
 }
 
 /** Play/pause de la vue native active (lecture libre côté natif). No-op si aucune vue. */
