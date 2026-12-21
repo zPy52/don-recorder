@@ -31,7 +31,11 @@ function cacheDirectory() {
 
 // Sent as a function to a separate, transparent Chromium surface without a
 // preload. Copy only presentation elements. No script, links or event handlers.
-async function paint(html: string, css: string, time: number) {
+async function paint(html: string, css: string, time: number, sequence: number) {
+	// Keep the effect's viewport exactly the authored size. Its selectors and
+	// viewport units cannot address the extra row used to check presentation.
+	const surface = document.querySelector("iframe")?.contentDocument;
+	if (!surface?.body) throw new Error("Missing graphics surface");
 	const markup = new DOMParser().parseFromString(html, "text/html");
 	const allowed = new Set(
 		"div span p ul ol li h1 h2 h3 h4 h5 h6 strong em b i small code pre section article aside header footer main br hr blockquote mark sup sub s u table tr td th tbody thead".split(
@@ -39,10 +43,10 @@ async function paint(html: string, css: string, time: number) {
 		),
 	);
 	const copy = (node: Node, depth: number): Node => {
-		if (node.nodeType === Node.TEXT_NODE) return document.createTextNode(node.textContent ?? "");
+		if (node.nodeType === Node.TEXT_NODE) return surface.createTextNode(node.textContent ?? "");
 		if (depth > 32 || !(node instanceof HTMLElement) || !allowed.has(node.localName))
-			return document.createTextNode("");
-		const el = document.createElement(node.localName);
+			return surface.createTextNode("");
+		const el = surface.createElement(node.localName);
 		for (const attr of node.attributes) {
 			if (["class", "style", "id", "dir"].includes(attr.name) || attr.name.startsWith("data-"))
 				el.setAttribute(attr.name, attr.value);
@@ -50,21 +54,78 @@ async function paint(html: string, css: string, time: number) {
 		for (const child of node.childNodes) el.appendChild(copy(child, depth + 1));
 		return el;
 	};
-	const style = document.createElement("style");
+	const style = surface.createElement("style");
 	style.textContent =
 		"html,body{margin:0;overflow:hidden;background:transparent}body{font-family:system-ui;color:white}*{box-sizing:border-box}" +
 		css;
-	document.head.querySelector("style")?.remove();
-	document.head.append(style);
-	document.body.replaceChildren(...Array.from(markup.body.childNodes, (n) => copy(n, 0)));
-	await document.fonts.ready;
-	for (const animation of document.getAnimations()) {
+	surface.head.querySelector("style")?.remove();
+	surface.head.append(style);
+	surface.body.replaceChildren(...Array.from(markup.body.childNodes, (n) => copy(n, 0)));
+	await surface.fonts.ready;
+	for (const animation of surface.getAnimations()) {
 		animation.pause();
 		animation.currentTime = time;
+	}
+	// requestAnimationFrame runs before pixels are presented. Stamp each update
+	// outside the artwork, so a delayed first paint or repeated old frame can
+	// never become an overlay. Ten bits cover 10 seconds at 60 fps plus a hold.
+	const stamp = document.querySelector("canvas")?.getContext("2d");
+	if (!stamp) throw new Error("Missing graphics frame counter");
+	for (let bit = 0; bit < 10; bit++) {
+		stamp.fillStyle = sequence & (1 << bit) ? "white" : "black";
+		stamp.fillRect(bit * 3, 0, 3, 4);
 	}
 	await new Promise<void>((resolve) =>
 		requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
 	);
+	return window.devicePixelRatio;
+}
+
+async function capturePresentedFrame(
+	win: BrowserWindow,
+	effect: HtmlEffect,
+	sequence: number,
+	scale: number,
+) {
+	const deadline = Date.now() + 5000;
+	const { width, height } = effect;
+	while (Date.now() < deadline) {
+		const image = await win.webContents.capturePage(undefined, { stayHidden: true });
+		if (!image.isEmpty()) {
+			// Read the counter in device pixels. Cropping before downsampling
+			// keeps the counter out of the picture, even on a Retina display.
+			const marker = image
+				.crop({
+					x: 0,
+					y: Math.floor((height + 4) * scale),
+					width: Math.ceil(30 * scale),
+					height: 1,
+				})
+				.toBitmap();
+			let frame = 0;
+			for (let bit = 0; bit < 10; bit++) {
+				const i = Math.floor((3 * bit + 1.5) * scale) * 4;
+				if (marker[i + 3] !== 255) {
+					frame = -1;
+					break;
+				}
+				if (marker[i] > 127) frame |= 1 << bit;
+			}
+			if (frame === sequence) {
+				// Only include full pixels. Chromium rounds its outer surface up
+				// at fractional display scales, adding a partially covered edge.
+				const artwork = image.crop({
+					x: 0,
+					y: 0,
+					width: Math.floor(width * scale),
+					height: Math.floor(height * scale),
+				});
+				return scale === 1 ? artwork : artwork.resize({ width, height });
+			}
+		}
+		await new Promise((resolve) => setTimeout(resolve, 16));
+	}
+	throw new Error(effect.id + ": timed out presenting HTML frame " + sequence);
 }
 
 async function renderFrames(effect: HtmlEffect, key: string) {
@@ -77,7 +138,7 @@ async function renderFrames(effect: HtmlEffect, key: string) {
 	);
 	const win = new BrowserWindow({
 		width: effect.width,
-		height: effect.height,
+		height: effect.height + 8,
 		useContentSize: true,
 		show: false,
 		frame: false,
@@ -101,23 +162,26 @@ async function renderFrames(effect: HtmlEffect, key: string) {
 		if (!win.isDestroyed()) win.destroy();
 	}, 90000);
 	try {
-		const shell =
-			"<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'\"><body></body>";
+		const shell = [
+			"<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; frame-src about:; base-uri 'none'; form-action 'none'\">",
+			'<body style="margin:0;overflow:hidden;background:transparent">',
+			'<iframe sandbox="allow-same-origin" style="border:0;display:block" width="' +
+				effect.width +
+				'" height="' +
+				effect.height +
+				'"></iframe>',
+			'<canvas width="30" height="4" style="display:block;margin-top:2px"></canvas></body>',
+		].join("");
 		await win.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(shell));
 		for (const ms of sampleTimes(effect)) {
 			const markup = await renderMarkup(effect, ms);
-			const args = [markup, effect.css ?? "", ms];
-			await win.webContents.executeJavaScript(
+			const sequence = files.length + 1;
+			const args = [markup, effect.css ?? "", ms, sequence];
+			const scale: number = await win.webContents.executeJavaScript(
 				"(" + paint.toString() + ")(..." + JSON.stringify(args) + ")",
 			);
-			const image = await win.webContents.capturePage(undefined, { stayHidden: true });
-			if (image.isEmpty()) throw new Error("Empty effect frame for " + effect.id);
+			const pixels = await capturePresentedFrame(win, effect, sequence, scale);
 			const file = path.join(dir, key + "-" + files.length + ".png");
-			// Normalize Retina captures to the authored CSS resolution.
-			const pixels =
-				image.getSize().width === effect.width
-					? image
-					: image.resize({ width: effect.width, height: effect.height });
 			await writeFile(file, pixels.toPNG());
 			files.push(file);
 		}
