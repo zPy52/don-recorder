@@ -214,7 +214,7 @@ try {
 	);
 	await fileButton.waitFor();
 	const { stdout: activePath } = await promisify(execFile)(
-		app.process().spawnfile,
+		await app.evaluate(() => process.execPath),
 		[...entry, "--user-data-dir=" + userData, "projects", "--active"],
 		{ env, timeout: 30000 },
 	);
