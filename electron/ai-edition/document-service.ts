@@ -5,6 +5,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import fs, { type FileHandle } from "node:fs/promises";
 import path from "node:path";
+import { FILE_CHANGED_OUTSIDE } from "../../src/lib/ai-edition/document/fileConflict";
 import { createId } from "../../src/lib/ai-edition/document/ids";
 import { programmeDurationSec, removeClip } from "../../src/lib/ai-edition/document/timeline";
 import {
@@ -772,7 +773,7 @@ export class DocumentService {
 			const id = doc.project.id;
 			const expected = this.acknowledged.get(id);
 			if (expected && digest(await fs.readFile(filePath, "utf8")) !== expected) {
-				throw new Error("edit.json changed outside Don Recorder. Review the file before saving.");
+				throw new Error(`${FILE_CHANGED_OUTSIDE}. Review the file before saving.`);
 			}
 			await renameWithRetry(tempPath, filePath);
 			if (this.projectFolders) {

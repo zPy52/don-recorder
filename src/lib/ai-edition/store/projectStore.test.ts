@@ -1,6 +1,12 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { saveWithDeadline, useProjectStore, waitForDocumentSaves } from "./projectStore";
+import { FILE_CHANGED_OUTSIDE } from "../document/fileConflict";
+import {
+	saveInBackground,
+	saveWithDeadline,
+	useProjectStore,
+	waitForDocumentSaves,
+} from "./projectStore";
 import { clearHistory, future, past, pushFuture, pushHistory } from "./undoStack";
 
 const bridgeMocks = vi.hoisted(() => ({
@@ -693,6 +699,62 @@ describe("useProjectStore", () => {
 			const state = useProjectStore.getState();
 			expect(state.document?.project.title).toBe("Saved");
 			expect(state.dirty).toBe(false);
+		});
+	});
+
+	describe("saveInBackground", () => {
+		const conflict = {
+			success: false,
+			error: `Failed to save project proj_test: ${FILE_CHANGED_OUTSIDE}. Review the file.`,
+		};
+		const titled = (title: string) => ({
+			...sampleDoc,
+			project: { ...sampleDoc.project, title },
+		});
+
+		beforeEach(() => {
+			vi.useFakeTimers();
+			useProjectStore.setState({ projectId: "proj_test", document: sampleDoc, status: "ready" });
+		});
+		afterEach(() => {
+			vi.useRealTimers();
+		});
+
+		it("lands on top of an edit that an agent made meanwhile, without an error", async () => {
+			bridgeMocks.save.mockResolvedValueOnce(conflict);
+			bridgeMocks.save.mockImplementation(async (document: unknown) => ({
+				success: true,
+				document,
+			}));
+			const saved = saveInBackground((current) => ({
+				...current,
+				project: { ...current.project, title: `${current.project.title} + transcript` },
+			}));
+			await vi.advanceTimersByTimeAsync(100);
+			useProjectStore.setState({ document: titled("Agent edit") });
+			await vi.advanceTimersByTimeAsync(1000);
+
+			await expect(saved).resolves.toBe(true);
+			expect(useProjectStore.getState().document?.project.title).toBe("Agent edit + transcript");
+			expect(toastMocks.error).not.toHaveBeenCalled();
+		});
+
+		it("gives up once the write is pointless", async () => {
+			bridgeMocks.save.mockResolvedValue(conflict);
+			let open = true;
+			const saved = saveInBackground((current) => (open ? current : null));
+			await vi.advanceTimersByTimeAsync(100);
+			open = false;
+			await vi.advanceTimersByTimeAsync(1000);
+			await expect(saved).resolves.toBe(false);
+		});
+
+		it("still reports any other failure", async () => {
+			bridgeMocks.save.mockResolvedValue({ success: false, error: "ENOSPC" });
+			await expect(saveInBackground((current) => current)).resolves.toBe(false);
+			expect(toastMocks.error).toHaveBeenCalledWith("Failed to save project", {
+				description: "ENOSPC",
+			});
 		});
 	});
 

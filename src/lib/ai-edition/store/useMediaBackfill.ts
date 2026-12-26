@@ -3,7 +3,12 @@
 import { useEffect, useRef } from "react";
 import { toFileUrl } from "@/components/video-editor/projectPersistence";
 import { probeAudioDuration, probeVideoDimensions } from "../timeline/duration";
-import { saveWithDeadline, useProjectStore, waitForDocumentSaves } from "./projectStore";
+import {
+	saveInBackground,
+	saveWithDeadline,
+	useProjectStore,
+	waitForDocumentSaves,
+} from "./projectStore";
 
 // The on-load dimension backfill runs in the background, so it can wait far longer than an
 // insert's 5 s probe. It has to: the Linux recorder writes fragmented MP4 with no index, and
@@ -135,7 +140,8 @@ export function useMediaBackfill(): void {
 									};
 								}),
 							},
-							{ history: false },
+							// Loading the edit an agent just made runs this again.
+							{ history: false, onFileChanged: () => undefined },
 						),
 					);
 					// A failed save (disk full, say), or one that never settles, leaves the dims unwritten:
@@ -183,21 +189,20 @@ export function useMediaBackfill(): void {
 			}
 			if (Object.keys(probed).length === 0) return;
 			if ((await waitForDocumentSaves()) === "timeout") return;
-			const current = useProjectStore.getState().document;
-			if (current?.project.id !== originatingProjectId) return;
-			await useProjectStore.getState().saveDocument(
-				{
-					...current,
-					assets: current.assets.map((a) =>
-						probed[a.id] ? { ...a, durationSec: probed[a.id] } : a,
-					),
-					audioTracks: current.audioTracks.map((t) =>
-						probed[t.assetId] && !(t.durationSec > 0)
-							? { ...t, durationSec: probed[t.assetId] }
-							: t,
-					),
-				},
-				{ history: false },
+			await saveInBackground((current) =>
+				current.project.id === originatingProjectId
+					? {
+							...current,
+							assets: current.assets.map((a) =>
+								probed[a.id] ? { ...a, durationSec: probed[a.id] } : a,
+							),
+							audioTracks: current.audioTracks.map((t) =>
+								probed[t.assetId] && !(t.durationSec > 0)
+									? { ...t, durationSec: probed[t.assetId] }
+									: t,
+							),
+						}
+					: null,
 			);
 		})();
 	}, [document]);

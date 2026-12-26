@@ -3,6 +3,7 @@ import { create } from "zustand";
 import { toFileUrl } from "@/components/video-editor/projectPersistence";
 import { toastText } from "@/i18n/toastText";
 import { nativeBridgeClient } from "@/native/client";
+import { FILE_CHANGED_OUTSIDE } from "../document/fileConflict";
 import { type Interval, replaceTimeline as replaceTimelineOp } from "../document/timeline";
 import { type AxcutAsset, type AxcutDocument, documentSchema } from "../schema";
 import { probeVideoDimensions, probeVideoDuration } from "../timeline/duration";
@@ -133,6 +134,11 @@ export interface DocumentWriteOptions {
 	 * ordinary edit wants.
 	 */
 	historyBase?: AxcutDocument | null;
+	/**
+	 * Called instead of telling the user when the save was refused because edit.json holds
+	 * an edit the window has not loaded yet. For writes nobody made: see `saveInBackground`.
+	 */
+	onFileChanged?: () => void;
 }
 
 export interface ProjectState {
@@ -541,6 +547,14 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
 			} catch (error) {
 				// Logged as well as toasted: a toast is gone in five seconds, and "my edit
 				// disappeared" gets reported much later than that.
+				if (
+					opts.onFileChanged &&
+					error instanceof Error &&
+					error.message.includes(FILE_CHANGED_OUTSIDE)
+				) {
+					opts.onFileChanged();
+					return false;
+				}
 				console.error("[project] failed to save document:", error);
 				toast.error(toastText("editor", "project.failedToSave"), {
 					description: error instanceof Error ? error.message : String(error),
@@ -621,3 +635,30 @@ export const useProjectStore = create<ProjectState>((set, get) => ({
 		set({ dirty: false, lastSavedAt: new Date() });
 	},
 }));
+
+/** `useDonFile` looks at the file about twice a second. */
+const FILE_CHANGED_RETRY_MS = 500;
+
+/**
+ * Saves something the app worked out by itself, such as a transcript. When an agent has just
+ * changed edit.json, waits until the window has loaded that edit and saves on top of it.
+ * `change` gets the open document each time, and returns null once the write is pointless.
+ */
+export async function saveInBackground(
+	change: (current: AxcutDocument) => AxcutDocument | null,
+): Promise<boolean> {
+	for (;;) {
+		const { document, saveDocument } = useProjectStore.getState();
+		const next = document && change(document);
+		if (!next) return false;
+		let fileChanged = false;
+		const saved = await saveDocument(next, {
+			history: false,
+			onFileChanged: () => {
+				fileChanged = true;
+			},
+		});
+		if (!fileChanged) return saved;
+		await new Promise((resolve) => setTimeout(resolve, FILE_CHANGED_RETRY_MS));
+	}
+}

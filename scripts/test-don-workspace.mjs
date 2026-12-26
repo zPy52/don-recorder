@@ -245,6 +245,8 @@ try {
 		async () => (await read("first")).layoutRegions[1].anchor === "bottom-left",
 		"redo on disk",
 	);
+	// Whatever the app saves by itself must not turn an agent's edit into an error.
+	assert.equal(await viewer.getByText("Failed to save project").count(), 0);
 	console.log("undo and redo reach the file");
 
 	const backups = path.join(userData, "backups");

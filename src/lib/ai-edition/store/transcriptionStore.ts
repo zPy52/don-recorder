@@ -51,7 +51,7 @@ import {
 	transcriptRelevantAssetIds,
 	withTranscriptionFailure,
 } from "../transcription/status";
-import { useProjectStore } from "./projectStore";
+import { saveInBackground, useProjectStore } from "./projectStore";
 
 export interface TranscriptionJob {
 	status: "queued" | "running" | "failed";
@@ -387,10 +387,10 @@ async function persistPermanentFailure(
 	// Best-effort bookkeeping: `saveDocument` reports its own failures and resolves
 	// false rather than throwing, and a note on the asset is not worth a second
 	// message on top of the one the user already got.
-	const persisted = await project.saveDocument(
-		withTranscriptionFailure(doc, assetId, failure),
-		// Bookkeeping, not an edit — it must not become an undo step.
-		{ history: false },
+	const persisted = await saveInBackground((current) =>
+		current.project.id === projectId && current.assets.some((a) => a.id === assetId)
+			? withTranscriptionFailure(current, assetId, failure)
+			: null,
 	);
 	if (!persisted) {
 		console.warn("[transcription] could not persist the failure on the asset");
@@ -463,16 +463,23 @@ async function runJob(assetId: string, job: TranscriptionJob): Promise<void> {
 		// strictly, so nothing is invented (see `carryOverWordEdits`). What could not be
 		// carried is lost; telling the user so is the UI's job, and there is no surface
 		// for it yet. The same save clears the verdict remembered on the asset.
-		const landed = applyTranscriptionResult(current, transcript);
-		if (landed.dropped > 0) {
-			console.warn(
-				`[transcription] ${landed.dropped} word correction(s) on asset ${assetId} could not be carried over to the new transcript.`,
-			);
-		}
-		// `history: false`: a transcript landing from a background job is not an edit
-		// the user made, and making it the target of the next Ctrl+Z would both surprise
-		// them and throw the transcript away.
-		await useProjectStore.getState().saveDocument(landed.document, { history: false });
+		// In the background: a transcript is not an edit the user made, so Ctrl+Z must not
+		// throw it away, and an agent may be writing the file right now.
+		await saveInBackground((latest) => {
+			if (
+				controller.signal.aborted ||
+				latest.project.id !== projectId ||
+				!latest.assets.some((a) => a.id === assetId)
+			)
+				return null;
+			const landed = applyTranscriptionResult(latest, transcript);
+			if (landed.dropped > 0) {
+				console.warn(
+					`[transcription] ${landed.dropped} word correction(s) on asset ${assetId} could not be carried over to the new transcript.`,
+				);
+			}
+			return landed.document;
+		});
 		dropJob(assetId, runId);
 		if (job.manual) toast.success(toastText("mediaStage.transcriptReady"));
 	} catch (error) {

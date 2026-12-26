@@ -158,15 +158,9 @@ const DECLARED: WritePath[] = [
 	// writes on someone else's behalf. It forwards now, so its callers decide.
 	w("src/lib/ai-edition/store/projectStore.ts", "replaceTimeline", "save", "forwarded"),
 
-	// A transcription verdict remembered on the asset, and a transcript arriving
-	// from a background whisper job. Neither is an edit.
-	w(
-		"src/lib/ai-edition/store/transcriptionStore.ts",
-		"persistPermanentFailure",
-		"save",
-		"automatic",
-	),
-	w("src/lib/ai-edition/store/transcriptionStore.ts", "runJob", "save", "automatic"),
+	// A transcription verdict remembered on the asset, a transcript arriving from a
+	// background whisper job, and an audio length probed on load. None is an edit.
+	w("src/lib/ai-edition/store/projectStore.ts", "saveInBackground", "save", "automatic"),
 
 	// Ctrl+Z / Ctrl+Shift+Z putting a snapshot back on screen. The one write in the
 	// tree that MUST go around both recording writers: routing it through one meant an
@@ -174,9 +168,8 @@ const DECLARED: WritePath[] = [
 	// way past, so redo was gone before the user could reach for it.
 	w("src/lib/ai-edition/store/undo.ts", "restore", "state", "unrecorded"),
 
-	// Source dimensions and audio lengths a migration or an import left unprobed. On load,
+	// Source dimensions a migration or an import left unprobed. On load,
 	// for every project, whether or not the user touches anything.
-	w("src/lib/ai-edition/store/useMediaBackfill.ts", "useMediaBackfill", "save", "automatic"),
 	w("src/lib/ai-edition/store/useMediaBackfill.ts", "useMediaBackfill", "save", "automatic"),
 ];
 
