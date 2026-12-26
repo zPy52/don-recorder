@@ -1,0 +1,158 @@
+name: Windows release
+
+# Builds the Windows installer, installs it on a clean runner, tests the installed app and
+# publishes it as a GitHub release. It needs no secrets: the installer is not signed.
+#
+# `build.yml` is OpenScreen's release: it also needs an Apple certificate and its own tokens.
+#
+# The speech helper comes from build-whisper-stt.yml. Run that first when its sources changed or
+# its artifacts have expired.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release to create, e.g. v2.6.0 or v2.5.0+don.2. Empty: build and test only."
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-release-${{ github.ref_name }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build the installer
+    runs-on: windows-latest
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v7
+
+      # The app compares versions to look for updates, so the tag must carry the one it was built as.
+      - name: Check the tag
+        if: inputs.tag != ''
+        shell: bash
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          VERSION="$(node -p 'require("./package.json").version')"
+          [[ "$TAG" == "v$VERSION" || "$TAG" =~ ^"v$VERSION+"[0-9A-Za-z.-]+$ ]] \
+            || { echo "::error::$TAG is not version $VERSION of package.json"; exit 1; }
+
+      - uses: ./.github/actions/setup
+
+      - name: Stage the speech helper
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/stage-whisper-stt.sh win32-x64
+
+      - run: npm run build:win -- --publish never
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-installer
+          path: |
+            release/**/Don-Recorder.Setup.*.exe
+            release/**/Don-Recorder.Setup.*.exe.blockmap
+            release/**/latest.yml
+          if-no-files-found: error
+
+  test:
+    name: Test the installed app
+    needs: build
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    env:
+      DON_TEST_APP: C:\don-recorder\Don Recorder.exe
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/setup
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-installer
+          path: installer
+
+      - name: Install it
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem installer -Recurse -Filter *.exe | Select-Object -First 1
+          $run = Start-Process $setup.FullName -ArgumentList "/S", "/currentuser", "/D=C:\don-recorder" -Wait -PassThru
+          if ($run.ExitCode -ne 0) { throw "The installer exited $($run.ExitCode)" }
+          if (-not (Test-Path $env:DON_TEST_APP)) { throw "The app is not where it was installed" }
+
+      - name: Get ffmpeg for the tests
+        run: |
+          command -v ffmpeg || choco install ffmpeg -y --no-progress
+          ffmpeg -version | head -1
+
+      # Outside the checkout, where nothing missing from the package can be found in node_modules.
+      - name: Start it
+        working-directory: C:\
+        run: timeout 90 "$DON_TEST_APP" "--user-data-dir=C:\don-profile" projects --json | tee /dev/stderr | grep -q '"projects"'
+
+      - run: npm run demo:don
+
+      - name: Render and export
+        run: |
+          timeout 300 "$DON_TEST_APP" "--user-data-dir=C:\don-profile" frame release/don-demo/edit.json --at 1 -o release/don-demo/frame.jpg --json
+          timeout 600 "$DON_TEST_APP" "--user-data-dir=C:\don-profile" export release/don-demo/edit.json -o release/don-demo/export.mp4 --json | tail -1
+          ffprobe -v error -show_entries stream=codec_type,width,height,duration -of csv=p=0 release/don-demo/export.mp4
+
+      - name: Editor
+        if: success() || failure()
+        run: npm run test:workspace
+
+      - name: Tracks
+        if: success() || failure()
+        run: npm run test:tracks
+
+      - name: Record the screen
+        if: success() || failure()
+        run: node scripts/test-don-take.mjs
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: test-pictures
+          path: |
+            release/don-demo/*.png
+            release/don-demo/*.jpg
+          if-no-files-found: ignore
+          retention-days: 7
+
+  publish:
+    name: Publish the release
+    if: inputs.tag != ''
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-installer
+          path: installer
+
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          VERSION="${TAG#v}"; VERSION="${VERSION%%+*}"
+          mapfile -t FILES < <(find installer -type f)
+          cat > notes.md <<NOTES
+          Download **Don-Recorder.Setup.${VERSION}-x64.exe** and open it. It is for 64-bit Windows.
+
+          The installer is not signed, so Windows may say it protected your PC. Choose **More info**, then **Run anyway**.
+          NOTES
+          gh release create "$TAG" "${FILES[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Don Recorder ${VERSION} for Windows" --notes-file notes.md --latest
