@@ -18,7 +18,8 @@ import path from "node:path";
 import { promisify } from "node:util";
 import { _electron as electron } from "playwright";
 
-const userData = await mkdtemp(path.join(tmpdir(), "don-workspace-"));
+// The real path: Windows and macOS both hand out a temporary folder under another name.
+const userData = await realpath(await mkdtemp(path.join(tmpdir(), "don-workspace-")));
 const dir = path.resolve(process.argv[2] ?? "release/don-demo");
 const demo = JSON.parse(await readFile(path.join(dir, "edit.json"), "utf8"));
 const file = (id) => path.join(userData, "projects", id, "edit.json");
@@ -49,7 +50,7 @@ async function launch() {
 		env,
 		timeout: 60000,
 	});
-	assert.equal(await app.evaluate(({ app }) => app.getPath("userData")), await realpath(userData));
+	assert.equal(await app.evaluate(({ app }) => app.getPath("userData")), userData);
 	const hud = await waitForWindow("hud-overlay");
 	// Synthetic takes contain no speech. Avoid downloading a whole speech model into a
 	// disposable profile for every test run.
