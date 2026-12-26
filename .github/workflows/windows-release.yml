@@ -15,6 +15,10 @@ on:
         description: "Release to create, e.g. v2.6.0 or v2.5.0+don.2. Empty: build and test only."
         required: false
         type: string
+      installer_run:
+        description: "Only test the installer of this earlier run (its number in the URL)"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -26,6 +30,7 @@ concurrency:
 jobs:
   build:
     name: Build the installer
+    if: inputs.installer_run == ''
     runs-on: windows-latest
     permissions:
       contents: read
@@ -66,7 +71,11 @@ jobs:
   test:
     name: Test the installed app
     needs: build
+    if: ${{ !cancelled() && needs.build.result != 'failure' }}
     runs-on: windows-latest
+    permissions:
+      contents: read
+      actions: read
     defaults:
       run:
         shell: bash
@@ -80,6 +89,8 @@ jobs:
         with:
           name: windows-installer
           path: installer
+          run-id: ${{ inputs.installer_run || github.run_id }}
+          github-token: ${{ github.token }}
 
       - name: Install it
         shell: pwsh
@@ -97,11 +108,17 @@ jobs:
       # Outside the checkout, where nothing missing from the package can be found in node_modules.
       - name: Start it
         working-directory: C:\
-        run: timeout 90 "$DON_TEST_APP" "--user-data-dir=C:\don-profile" projects --json | tee /dev/stderr | grep -q '"projects"'
+        run: |
+          timeout 90 "$DON_TEST_APP" "--user-data-dir=C:\don-profile" projects --json > "$RUNNER_TEMP/projects.json" || echo "exit $?"
+          cat "$RUNNER_TEMP/projects.json"
+          grep -q '"projects"' "$RUNNER_TEMP/projects.json"
 
-      - run: npm run demo:don
+      - name: Make the example
+        if: success() || failure()
+        run: npm run demo:don
 
       - name: Render and export
+        if: success() || failure()
         run: |
           timeout 300 "$DON_TEST_APP" "--user-data-dir=C:\don-profile" frame release/don-demo/edit.json --at 1 -o release/don-demo/frame.jpg --json
           timeout 600 "$DON_TEST_APP" "--user-data-dir=C:\don-profile" export release/don-demo/edit.json -o release/don-demo/export.mp4 --json | tail -1
@@ -131,7 +148,8 @@ jobs:
 
   publish:
     name: Publish the release
-    if: inputs.tag != ''
+    # Only what this run built from this commit.
+    if: ${{ inputs.tag != '' && inputs.installer_run == '' && needs.test.result == 'success' }}
     needs: test
     runs-on: ubuntu-latest
     permissions:

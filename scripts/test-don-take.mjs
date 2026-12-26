@@ -61,8 +61,11 @@ try {
 	const projects = path.join(userData, "projects");
 	const doc = await until(
 		async () => {
-			const [id] = await readdir(projects).catch(() => []);
-			const text = id && (await readFile(path.join(projects, id, "edit.json"), "utf8"));
+			// The folder also holds files of the app's own.
+			const entries = await readdir(projects, { withFileTypes: true }).catch(() => []);
+			const id = entries.find((entry) => entry.isDirectory())?.name;
+			const text =
+				id && (await readFile(path.join(projects, id, "edit.json"), "utf8").catch(() => ""));
 			const project = text && JSON.parse(text);
 			return project?.timeline.clips.length === 1 && project;
 		},
