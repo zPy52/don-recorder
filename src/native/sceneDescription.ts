@@ -17,7 +17,6 @@
 import type {
 	Rotation3DPreset,
 	SpeedRegion,
-	WallpaperMotion,
 	WebcamBackgroundMode,
 } from "@/components/video-editor/types";
 import { DEFAULT_CROP_REGION, getZoomScale } from "@/components/video-editor/types";
@@ -35,20 +34,18 @@ import { createId } from "@/lib/ai-edition/document/ids";
 import { legacyCameraRegions, materializeLayouts } from "@/lib/ai-edition/document/layout";
 import { isFormatFillActive, pickOutputDims } from "@/lib/ai-edition/document/outputFormat";
 import {
-	type PlaybackSegment,
 	projectRawTimelineSecToPlayback,
 	readSpeedRegions,
 	resolvePlaybackSegments,
 } from "@/lib/ai-edition/document/timeline";
 import { planHtmlEffects } from "@/lib/ai-edition/htmlEffects";
-import type { AxcutAudioTrack, AxcutClip, AxcutDocument } from "@/lib/ai-edition/schema";
+import type { AxcutAudioTrack, AxcutDocument } from "@/lib/ai-edition/schema";
 import {
 	type NativeShaderKeyframe,
 	nativeShaderEffectTrack,
 	nativeShaderEffectValue,
 } from "@/lib/ai-edition/shaderEffects";
 import { getEditorSettings } from "@/lib/ai-edition/store/editorSettings";
-import { assetCameraSource } from "@/lib/ai-edition/timeline/camera";
 import { resolveClipSourceEndSec } from "@/lib/ai-edition/timeline/clipDuration";
 import { removedHeadSec, removedRawSpans } from "@/lib/ai-edition/timeline/programme-time";
 import { takeProgramme } from "@/lib/ai-edition/timeline/take-programme";
@@ -62,6 +59,14 @@ import {
 	maxZoomScaleFor,
 } from "@/lib/ai-edition/timeline/zoom-scale";
 import {
+	cameraOf,
+	type NativeSegment,
+	nativeClipInput,
+	pictureAsset,
+	pictureShiftSec,
+	splitAtVideoTracks,
+} from "@/lib/ai-edition/tracks/videoTracks";
+import {
 	computeCompositeLayout,
 	isWebcamBlockLayout,
 	paddedContentSize,
@@ -71,30 +76,17 @@ import {
 	webcamSizeToFraction,
 } from "@/lib/compositeLayout";
 import type { CursorKind } from "@/lib/cursor/cursorThemes";
-import { parseCssGradient, resolveLinearGradientAngle } from "@/lib/exporter/gradientParser";
 import { LAYOUT_TRANSITION_SECONDS, type LayoutPreset } from "@/lib/layoutTypes";
 import type { FrameTheme, RecordingFrame, WebcamAnchor } from "@/lib/projectDefaults";
 import { resolveTextFontFamily } from "@/lib/textFonts";
-import { classifyWallpaper } from "@/lib/wallpaper";
 import type { CompositorClipInput } from "./contracts";
 import { ROUNDNESS_REFERENCE_PX } from "./paramUnits";
 
 /** Background behind the screen. Parsed from `settings.wallpaper`. */
 export type SceneBackground =
 	| { kind: "color"; color: string } // "#rrggbb"
-	// linear-gradient(deg, c1, c2, …). `motion` is omitted when still, so a project without
-	// animation sends the same payload as before the setting existed. `offsets` (0..1, one per
-	// stop) place the stops where CSS puts them: the thumbnail draws a middle stop at its
-	// offset, and so must the compositor.
-	| {
-			kind: "gradient";
-			angleDeg: number;
-			stops: string[];
-			offsets: number[];
-			motion?: Exclude<WallpaperMotion, "none">;
-	  }
-	// "/wallpapers/…" or a data: URL. `motion` as for the gradient: omitted when still.
-	| { kind: "image"; path: string; motion?: Exclude<WallpaperMotion, "none"> };
+	// A path on disk or a data: URL.
+	| { kind: "image"; path: string };
 
 /** A timeline zoom region (from `document.zoomRanges`). Times in seconds. */
 export interface SceneZoomRegion {
@@ -652,49 +644,11 @@ export interface SceneWebcamEffect {
 	background?: SceneBackground;
 }
 
-/** Parse the settings wallpaper string into the discriminated SceneBackground union. */
-function parseWallpaper(wallpaper: string) {
-	if (wallpaper.startsWith("#")) {
-		return { kind: "color", color: wallpaper } as const;
-	}
-	if (wallpaper.startsWith("linear-gradient(")) {
-		// parseCssGradient handles nested parens (rgba()/hsl() stops) and the
-		// "to bottom right" keyword directions that a flat comma split drops.
-		// It's anchored on a trailing ")", so it rejects strings this branch
-		// accepts (a trailing space is enough) — stay a gradient when it does,
-		// rather than falling through and handing the native side a CSS string
-		// as an image path.
-		const parsed = parseCssGradient(wallpaper);
-		return {
-			kind: "gradient",
-			angleDeg: resolveLinearGradientAngle(parsed?.descriptor ?? null),
-			stops: parsed?.stops.map((stop) => stop.color) ?? [],
-			offsets: parsed?.stops.map((stop) => stop.offset) ?? [],
-		} as const;
-	}
-	return { kind: "image", path: wallpaper } as const;
-}
-
-/**
- * True when `settings.wallpaperMotion` has something to move: a linear gradient the compositor
- * draws itself, or an image it loads. A colour has nothing to move, and any other string (a
- * radial gradient, a colour function) reaches the compositor as an image path that does not
- * load. The motion control asks this, not its own guess, so it is shown exactly when the export
- * would move.
- */
-export function wallpaperAcceptsMotion(wallpaper: string): boolean {
-	return (
-		parseWallpaper(wallpaper).kind === "gradient" || classifyWallpaper(wallpaper).kind === "image"
-	);
-}
-
-/** The screen background with the chosen motion attached, when there is one to attach. */
-function sceneBackground(wallpaper: string, motion: WallpaperMotion): SceneBackground {
-	const background = parseWallpaper(wallpaper);
-	if (motion === "none" || background.kind === "color" || !wallpaperAcceptsMotion(wallpaper)) {
-		return background;
-	}
-	return { ...background, motion };
+/** The background behind the recording, from a value `readWallpaper` has read. */
+function sceneBackground(wallpaper: string): SceneBackground {
+	return wallpaper.startsWith("#")
+		? { kind: "color", color: wallpaper }
+		: { kind: "image", path: wallpaper };
 }
 
 /**
@@ -717,49 +671,70 @@ function clipAssetIsResolvable(
 	return Boolean(assetById.get(clip.assetId)?.originalPath);
 }
 
-/**
- * Returns `PlaybackSegment[]`, not `AxcutClip[]`: a held segment carries `heldSec`, and
- * widening it away here is what kept the pause from ever reaching the compositor. Every
- */
-export function resolveVisibleClips(document: AxcutDocument): PlaybackSegment[] {
+export function resolveVisibleClips(document: AxcutDocument): NativeSegment[] {
+	return resolveNativeClips(document).clips;
+}
+
+/** `resolveVisibleClips`, with the kept segments it was split from where an added video track
+ *  starts or ends (`splitAtVideoTracks`). Regions are projected onto `kept`, then handed to the
+ *  pieces whole, so an effect in flight does not restart where only the picture changes. */
+function resolveNativeClips(document: AxcutDocument) {
 	const assetById = new Map(document.assets.map((a) => [a.id, a]));
-	return resolvePlaybackSegments(document.timeline.clips, document.timeline.trimRanges)
+	const kept = resolvePlaybackSegments(document.timeline.clips, document.timeline.trimRanges)
 		.sort((a, b) => a.timelineStartSec - b.timelineStartSec)
 		.filter((clip) => clipAssetIsResolvable(clip, assetById));
+	const { clips, keptIndex } = splitAtVideoTracks(document, kept);
+
+	/** A region projected onto `kept`, on every piece it reaches: same span, in the time of the
+	 *  file that piece shows. `reach: "clip"` keeps it on every piece of its segment, for what
+	 *  acts outside its own span (a zoom's ramps). */
+	const ontoPieces = <T extends { startMs: number; endMs: number; clipIndex?: number }>(
+		regions: (T & { underTrim?: boolean })[],
+		reach: "span" | "clip" = "span",
+	): T[] =>
+		regions.flatMap((region) =>
+			region.clipIndex === undefined
+				? [region]
+				: clips.flatMap((clip, clipIndex) => {
+						if (keptIndex[clipIndex] !== region.clipIndex) return [];
+						const overlaps =
+							region.startMs < (clip.sourceEndSec ?? clip.sourceStartSec) * 1000 &&
+							region.endMs > clip.sourceStartSec * 1000;
+						if (clip.added && reach === "span" && !region.underTrim && !overlaps) return [];
+						const shiftMs = pictureShiftSec(clip) * 1000;
+						return [
+							{
+								...region,
+								clipIndex,
+								startMs: region.startMs + shiftMs,
+								endMs: region.endMs + shiftMs,
+							},
+						];
+					}),
+		);
+	return { clips, kept, ontoPieces };
 }
 
 /**
  * The clip list a native export renders: the trim-narrowed visible clips, mapped onto the native
  * multiclip contract. `openscreen export` and getFrames share it, beside `buildSceneDescription`
  * so that the clip stream and the scene agree.
- * ponytail: the Export dialog keeps an identical copy, which its tests' module mocks rely on.
  */
 export function buildNativeClipList(document: AxcutDocument): CompositorClipInput[] {
 	const assetById = new Map(document.assets.map((a) => [a.id, a]));
+	// A muted recording leaves its own sound out; the added tracks still mix (#1104).
 	const hasAudio = !getEditorSettings(document).recordingMuted;
 	return resolveVisibleClips(document).flatMap((clip) => {
 		const asset = assetById.get(clip.assetId);
-		if (!asset?.originalPath) {
-			return [];
-		}
-		const camera = assetCameraSource(asset);
-		// sourceEndSec is optional in the schema (unknown until probed) — fall back through
-		// the single canonical precedence used by every consumer (clip.probe → asset.duration
-		// → timeline-length guess). See `resolveClipSourceEndSec` for the full order.
-		const sourceEndSec = resolveClipSourceEndSec(clip, asset);
-		// ponytail: `hasAudio` stays optimistic for the same reason as in
-		// `buildSceneDescription` — nothing populates `asset.audio` yet, and the
-		// native side degrades cleanly on a stream-less file.
-		return [
-			{
-				screenPath: asset.originalPath,
-				webcamPath: camera.path,
-				sourceStartSec: clip.sourceStartSec,
-				sourceEndSec,
-				webcamOffsetSec: camera.offsetSec,
-				hasAudio,
-			},
-		];
+		if (!asset?.originalPath) return [];
+		// `sourceEndSec` is optional in the schema (unknown until probed): `resolveClipSourceEndSec`
+		// is the one precedence every consumer falls back through.
+		// ponytail: `asset.audio` exists in the schema but the probe pipeline never populates it, so
+		// there is no per-asset "is there a track?" signal to read yet. Every consumer downstream
+		// degrades on a stream-less file (audio.rs returns Ok(None)), so `hasAudio` stays
+		// optimistic. NOT "recordings always carry audio" — a capture made with no mic and no
+		// system audio has no audio stream at all (issue #348).
+		return [nativeClipInput(clip, asset, resolveClipSourceEndSec(clip, asset), hasAudio)];
 	});
 }
 
@@ -811,15 +786,18 @@ export function zoomScaleLimit(document: AxcutDocument, regionId: string): numbe
 	const region = (document.zoomRanges ?? []).find((z) => z.id === regionId);
 	if (!region) return MAX_ZOOM_SCALE;
 	const scene = buildSceneDescription(document);
-	const visibleClips = resolveVisibleClips(document);
+	const { clips: visibleClips, kept, ontoPieces } = resolveNativeClips(document);
 	// A region straddling a cut becomes one piece per clip, each with its own id: the same
 	// projection as the scene, and the tightest of their limits.
-	const pieces = projectRegionsToSource([region], visibleClips, document.timeline.clips, () => "");
+	const pieces = ontoPieces(
+		projectRegionsToSource([region], kept, document.timeline.clips, () => ""),
+	);
 	let limit = MAX_ZOOM_SCALE;
 	for (const { clipIndex = 0 } of pieces) {
 		const clip = visibleClips[clipIndex];
 		if (!clip) continue;
-		const video = document.assets.find((a) => a.id === clip.assetId)?.video;
+		const recording = document.assets.find((a) => a.id === clip.assetId);
+		const video = pictureAsset(clip, recording)?.video;
 		limit = Math.min(
 			limit,
 			zoomScaleLimitOf(
@@ -845,11 +823,9 @@ export function annotationFootageRect(
 ): SceneRect | null {
 	const region = (document.annotations ?? []).find((a) => a.id === annotationId);
 	if (!region) return null;
-	const [piece] = projectRegionsToSource(
-		[region],
-		resolveVisibleClips(document),
-		document.timeline.clips,
-		() => "",
+	const { kept, ontoPieces } = resolveNativeClips(document);
+	const [piece] = ontoPieces(
+		projectRegionsToSource([region], kept, document.timeline.clips, () => ""),
 	);
 	if (piece?.clipIndex === undefined) return null;
 	const scene = buildSceneDescription(document);
@@ -1073,32 +1049,8 @@ export function buildSceneDescription(
 		}
 		return entries;
 	});
-	const visibleClips = resolveVisibleClips(document);
-	const clips: CompositorClipInput[] = visibleClips.flatMap((clip) => {
-		const asset = assetById.get(clip.assetId);
-		if (!asset?.originalPath) return [];
-		const camera = assetCameraSource(asset);
-		// ponytail: `asset.audio` exists in the schema but the probe pipeline never
-		// populates it, so there is no per-asset "is there a track?" signal to read
-		// yet. Every consumer downstream degrades on a stream-less file (audio.rs
-		// returns Ok(None)), so this stays optimistic. NOT "recordings always carry
-		// audio" — a capture made with no mic and no system audio has no audio
-		// stream at all (issue #348). Swap to `Boolean(asset.audio)` the day the
-		// probe fills it in.
-		return [
-			{
-				screenPath: asset.originalPath,
-				webcamPath: camera.path,
-				sourceStartSec: clip.sourceStartSec,
-				sourceEndSec: resolveClipSourceEndSec(clip, asset),
-				webcamOffsetSec: camera.offsetSec,
-				// A muted recording leaves its own sound out; the added tracks still mix (#1104).
-				hasAudio: !settings.recordingMuted,
-				// A held segment has an empty source window and exists only for the frames it
-				// holds; every other clip holds nothing.
-			},
-		];
-	});
+	const { clips: visibleClips, kept: keptClips, ontoPieces } = resolveNativeClips(document);
+	const clips = buildNativeClipList(document);
 	const cropByClip = visibleClips.map(
 		(clip): { x: number; y: number; width: number; height: number } | null => {
 			const cropRegion = clip.cropRegion;
@@ -1137,11 +1089,11 @@ export function buildSceneDescription(
 	// dépassait la position compressée de Δ → la région se déclenchait Δ trop tôt (offset
 	// visible en preview ET au rendu). On passe désormais le layout RAW pour le mapping
 	// raw→source et on ne garde `visibleClips` que pour l'ordre/`clipIndex`.
-	const projectedZoomRegions = projectRegionsToSource(
-		document.zoomRanges ?? [],
-		visibleClips,
-		document.timeline.clips,
-		() => createId("zoom"),
+	const projectedZoomRegions = ontoPieces(
+		projectRegionsToSource(document.zoomRanges ?? [], keptClips, document.timeline.clips, () =>
+			createId("zoom"),
+		),
+		"clip",
 	);
 	// Same raw→source projection as the zoom regions above, for the same reason: annotations are
 	// authored in RAW document time and the compositor matches each frame's SOURCE time.
@@ -1171,20 +1123,21 @@ export function buildSceneDescription(
 		captionSettings,
 		captionAspect,
 	);
-	const projectedAnnotations = projectRegionsToSource(
-		[
-			...(document.annotations ?? []),
-			...(captionRegions as unknown as NonNullable<AxcutDocument["annotations"]>),
-		],
-		visibleClips,
-		document.timeline.clips,
-		() => createId("ann"),
+	const projectedAnnotations = ontoPieces(
+		projectRegionsToSource(
+			[
+				...(document.annotations ?? []),
+				...(captionRegions as unknown as NonNullable<AxcutDocument["annotations"]>),
+			],
+			keptClips,
+			document.timeline.clips,
+			() => createId("ann"),
+		),
 	);
-	const projectedCameraFullscreenRegions = projectRegionsToSource(
-		legacyCameraRegions(document),
-		visibleClips,
-		document.timeline.clips,
-		() => createId("camfull"),
+	const projectedCameraFullscreenRegions = ontoPieces(
+		projectRegionsToSource(legacyCameraRegions(document), keptClips, document.timeline.clips, () =>
+			createId("camfull"),
+		),
 	);
 	// Speed regions carry an extra `speed` field the standard `rangeSchema` does not, so we
 	// can't read from `document.timeline.speedRanges` today (see SceneDescription.speedRegions
@@ -1192,11 +1145,13 @@ export function buildSceneDescription(
 	// `projectRegionsToSource` accepts any `T extends { id; startMs; endMs }` and copies
 	// every other field verbatim via `{...region}` — so the `speed` field passes through,
 	// and the splitting-across-clips semantics match zoomRegions / cameraFullscreenRegions.
-	const projectedSpeedRegions = projectRegionsToSource(
-		readSpeedRegions<SpeedRegion>(document),
-		visibleClips,
-		document.timeline.clips,
-		() => createId("speed"),
+	const projectedSpeedRegions = ontoPieces(
+		projectRegionsToSource(
+			readSpeedRegions<SpeedRegion>(document),
+			keptClips,
+			document.timeline.clips,
+			() => createId("speed"),
+		),
 	);
 
 	// Shader effects: projected like the zooms, and each fragment told where its WHOLE pill sits
@@ -1218,14 +1173,16 @@ export function buildSceneDescription(
 		};
 		for (const id of pill.ids) pillSpanById.set(id, span);
 	}
-	const projectedShaderEffects = projectRegionsToSource(
-		(document.shaderEffectRanges ?? []).map((range) => ({
-			...range,
-			...pillSpanById.get(range.id),
-		})),
-		visibleClips,
-		document.timeline.clips,
-		() => createId("fxr"),
+	const projectedShaderEffects = ontoPieces(
+		projectRegionsToSource(
+			(document.shaderEffectRanges ?? []).map((range) => ({
+				...range,
+				...pillSpanById.get(range.id),
+			})),
+			keptClips,
+			document.timeline.clips,
+			() => createId("fxr"),
+		),
 	);
 	const sceneShaderEffects: SceneShaderEffect[] = projectedShaderEffects.flatMap((region) => {
 		const effect = effectsById.get(region.effectId);
@@ -1306,15 +1263,15 @@ export function buildSceneDescription(
 	 * was already wrong for a document mixing recording resolutions — the crop only
 	 * made the existing defect visible, by letting one document hold two shapes.
 	 */
-	const screenSourceSizeOf = (clip: AxcutClip, index: number) =>
+	const screenSourceSizeOf = (clip: NativeSegment, index: number) =>
 		// index-aligned; null = identity crop
-		screenSourceSize(assetById.get(clip.assetId)?.video, cropByClip[index]);
+		screenSourceSize(pictureAsset(clip, assetById.get(clip.assetId))?.video, cropByClip[index]);
 	/** Does THIS clip have a camera to lay out? Same expression as the `webcamPath` sent
 	 *  with the clip above, so the layout and the decoder can never disagree about it.
 	 *  Note this is NOT `hasAnyClipWithCamera` (which gates the Layout panel): that one
 	 *  ignores `visible` on purpose, so the panel stays reachable to un-hide a camera. */
-	const clipHasCamera = (clip: AxcutClip) =>
-		assetCameraSource(assetById.get(clip.assetId)).path !== "";
+	const clipHasCamera = (clip: NativeSegment) =>
+		cameraOf(clip, assetById.get(clip.assetId)).path !== "";
 	/**
 	 * The layout preset is GLOBAL — one panel for the whole timeline — but the camera is
 	 * per clip: a project mixes a screen+webcam recording with a plain import that has
@@ -1330,12 +1287,15 @@ export function buildSceneDescription(
 	 * as `screenSourceSizeOf` above: per clip, because two clips need not have been
 	 * recorded with the same camera.
 	 */
-	const webcamSourceSizeOf = (clip: AxcutClip) =>
-		webcamBoxSourceSize(
-			assetById.get(clip.assetId)?.cameraTrack,
-			webcamSourceSize,
+	const webcamSourceSizeOf = (clip: NativeSegment) => {
+		const camera = cameraOf(clip, assetById.get(clip.assetId));
+		// The probed size is the recording's own camera: it says nothing about an added one.
+		return webcamBoxSourceSize(
+			camera.size,
+			camera.added ? null : webcamSourceSize,
 			settings.webcamCropRegion,
 		);
+	};
 	const layoutForClip = (
 		screenSize: { width: number; height: number },
 		hasCamera: boolean,
@@ -1393,8 +1353,10 @@ export function buildSceneDescription(
 	);
 	const storedLayouts = materializeLayouts(document);
 	const projectedLayouts = document.layoutRegions?.length
-		? projectRegionsToSource(storedLayouts, visibleClips, document.timeline.clips, () =>
-				createId("layout"),
+		? ontoPieces(
+				projectRegionsToSource(storedLayouts, keptClips, document.timeline.clips, () =>
+					createId("layout"),
+				),
 			)
 		: [];
 	const layoutRegions: SceneLayoutRegion[] = projectedLayouts.flatMap((region) => {
@@ -1404,6 +1366,8 @@ export function buildSceneDescription(
 		if (!clip) return [];
 		const requested = region.legacyCamera?.basePreset ?? region.preset;
 		const hasCamera = clipHasCamera(clip);
+		// The anchors below are in the recording's time; the compositor reads the shown file's.
+		const shiftSec = pictureShiftSec(clip);
 		const preset = resolveWebcamLayoutPreset(requested, hasCamera);
 		const resolve = (p: LayoutPreset, anchor?: WebcamAnchor) =>
 			resolvedLayoutOf(
@@ -1452,7 +1416,9 @@ export function buildSceneDescription(
 				preset,
 				layout,
 				webcamReactiveZoom: resolveWebcamReactiveZoom(preset, settings.webcamReactiveZoom),
-				...(keepScreenClipFromSec === undefined ? {} : { keepScreenClipFromSec }),
+				...(keepScreenClipFromSec === undefined
+					? {}
+					: { keepScreenClipFromSec: keepScreenClipFromSec + shiftSec }),
 				...(fromLayout && previous
 					? {
 							fromLayout,
@@ -1463,7 +1429,10 @@ export function buildSceneDescription(
 							),
 						}
 					: {}),
-				transitionStartSec: region.sourceStartSec ?? region.startMs / 1000,
+				transitionStartSec:
+					region.sourceStartSec === undefined
+						? region.startMs / 1000
+						: region.sourceStartSec + shiftSec,
 				transitionSec: fromLayout
 					? Math.min(
 							region.transitionMs === undefined
@@ -1583,7 +1552,7 @@ export function buildSceneDescription(
 		},
 		audioTracks,
 		...(clickSound ? { clickSound } : {}),
-		background: sceneBackground(settings.wallpaper, settings.wallpaperMotion),
+		background: sceneBackground(settings.wallpaper),
 		zoomRegions: projectedZoomRegions.map((region) => ({
 			id: region.id,
 			startSec: region.startMs / 1000,
@@ -1624,9 +1593,10 @@ export function buildSceneDescription(
 			? {
 					htmlEffects: planHtmlEffects(
 						document.htmlEffects,
-						visibleClips,
+						keptClips,
 						document.timeline.clips,
 						outputDims,
+						ontoPieces,
 					),
 				}
 			: {}),
@@ -1758,7 +1728,7 @@ export function buildSceneDescription(
 					webcamEffect: {
 						mode: settings.webcamBackgroundMode,
 						blurIntensity: settings.webcamBlurIntensity,
-						background: parseWallpaper(settings.webcamWallpaper),
+						background: sceneBackground(settings.webcamWallpaper),
 					},
 				}
 			: {}),

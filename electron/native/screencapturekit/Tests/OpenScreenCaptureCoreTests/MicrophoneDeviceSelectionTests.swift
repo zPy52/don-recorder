@@ -5,15 +5,15 @@ final class MicrophoneDeviceSelectionTests: XCTestCase {
 	private let devices = [(id: "studio", name: "Studio Display"), (id: "mv7", name: "Shure MV7")]
 
 	func testChromiumUSBLabelResolvesToSelectedMicrophone() {
-		XCTAssertEqual(resolveMicrophoneDeviceID(deviceID: "browser-hash", deviceName: "Shure MV7 (14ed:1012)", devices: devices), "mv7")
+		XCTAssertEqual(resolveCaptureDeviceID(deviceID: "browser-hash", deviceName: "Shure MV7 (14ed:1012)", devices: devices), "mv7")
 	}
 
 	func testNativeIDTakesPrecedenceOverStaleName() {
-		XCTAssertEqual(resolveMicrophoneDeviceID(deviceID: "mv7", deviceName: "Studio Display", devices: devices), "mv7")
+		XCTAssertEqual(resolveCaptureDeviceID(deviceID: "mv7", deviceName: "Studio Display", devices: devices), "mv7")
 	}
 
 	func testExactNameAndWhitespace() {
-		XCTAssertEqual(resolveMicrophoneDeviceID(deviceID: nil, deviceName: " Shure MV7 ", devices: devices), "mv7")
+		XCTAssertEqual(resolveCaptureDeviceID(deviceID: nil, deviceName: " Shure MV7 ", devices: devices), "mv7")
 	}
 
 	func testDoesNotGuessMissingOrPartialNames() {
@@ -21,16 +21,16 @@ final class MicrophoneDeviceSelectionTests: XCTestCase {
 			nil, "", "Shure", "Shure MV7 (14ed:1012) extra", "Shure MV7 (USB)", "Shure MV7 (virtual)",
 			"Shure MV7 (Virtual) (Virtual)", "(Virtual)",
 		] as [String?] {
-			XCTAssertNil(resolveMicrophoneDeviceID(deviceID: "browser-hash", deviceName: name, devices: devices))
+			XCTAssertNil(resolveCaptureDeviceID(deviceID: "browser-hash", deviceName: name, devices: devices))
 		}
 	}
 
 	func testAmbiguousNamesDoNotPickFirstDevice() {
 		let duplicates = devices + [(id: "other", name: "Shure MV7")]
 		for name in ["Shure MV7", "Shure MV7 (14ED:1012)"] {
-			XCTAssertNil(resolveMicrophoneDeviceID(deviceID: nil, deviceName: name, devices: duplicates))
+			XCTAssertNil(resolveCaptureDeviceID(deviceID: nil, deviceName: name, devices: duplicates))
 		}
-		XCTAssertEqual(resolveMicrophoneDeviceID(deviceID: "other", deviceName: "Shure MV7", devices: duplicates), "other")
+		XCTAssertEqual(resolveCaptureDeviceID(deviceID: "other", deviceName: "Shure MV7", devices: duplicates), "other")
 	}
 
 	func testNoInputRecordsWithoutTheMicrophone() {
@@ -68,7 +68,7 @@ final class MicrophoneDeviceSelectionTests: XCTestCase {
 		]
 		for (label, id) in labels {
 			XCTAssertEqual(
-				resolveMicrophoneDeviceID(deviceID: "40657edc-browser-hash", deviceName: label, devices: macInputs),
+				resolveCaptureDeviceID(deviceID: "40657edc-browser-hash", deviceName: label, devices: macInputs),
 				id,
 				label
 			)
@@ -89,21 +89,21 @@ final class MicrophoneDeviceSelectionTests: XCTestCase {
 	}
 
 	func testChromiumDefaultEntryIsNotADevice() {
-		XCTAssertNil(resolveMicrophoneDeviceID(deviceID: "default", deviceName: "Default - BlackHole 2ch (Virtual)", devices: macInputs))
+		XCTAssertNil(resolveCaptureDeviceID(deviceID: "default", deviceName: "Default - BlackHole 2ch (Virtual)", devices: macInputs))
 	}
 
 	func testDecoratedLabelSharedByTwoInputsStaysAmbiguous() {
 		let twins = macInputs + [(id: "BlackHole2ch_UID_2", name: "BlackHole 2ch")]
-		XCTAssertNil(resolveMicrophoneDeviceID(deviceID: nil, deviceName: "BlackHole 2ch (Virtual)", devices: twins))
+		XCTAssertNil(resolveCaptureDeviceID(deviceID: nil, deviceName: "BlackHole 2ch (Virtual)", devices: twins))
 	}
 
 	func testExactDecoratedDeviceNameIsPreserved() {
 		let decorated = devices + [(id: "literal", name: "Shure MV7 (14ed:1012)")]
-		XCTAssertEqual(resolveMicrophoneDeviceID(deviceID: nil, deviceName: "Shure MV7 (14ed:1012)", devices: decorated), "literal")
+		XCTAssertEqual(resolveCaptureDeviceID(deviceID: nil, deviceName: "Shure MV7 (14ed:1012)", devices: decorated), "literal")
 	}
 
 	func testExactBluetoothNamedDeviceIsPreserved() {
 		let decorated = macInputs + [(id: "literal", name: "AirPods Pro (Bluetooth)")]
-		XCTAssertEqual(resolveMicrophoneDeviceID(deviceID: nil, deviceName: "AirPods Pro (Bluetooth)", devices: decorated), "literal")
+		XCTAssertEqual(resolveCaptureDeviceID(deviceID: nil, deviceName: "AirPods Pro (Bluetooth)", devices: decorated), "literal")
 	}
 }

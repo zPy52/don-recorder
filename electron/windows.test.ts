@@ -70,8 +70,9 @@ const electron = vi.hoisted(() => {
 	return { scale, FakeWindow, display, handlers };
 });
 
+vi.mock("./macPanel", () => ({ neverActivate: vi.fn(), takeKeyboard: vi.fn() }));
 vi.mock("electron", () => ({
-	app: {},
+	app: { getPath: () => "/nonexistent" },
 	BrowserWindow: electron.FakeWindow,
 	ipcMain: {
 		on: (channel: string, handler: (event: unknown, ...args: unknown[]) => void) =>

@@ -52,8 +52,9 @@ import type {
 	CursorRecordingSample,
 } from "../../src/native/contracts";
 import { buildNativeClipList, buildSceneDescription } from "../../src/native/sceneDescription";
-import { runDocumentTool } from "../ai-edition/deep-agent/service";
+import { EDITS_SETTING } from "../ai-edition/agent-tools";
 import type { DocumentService } from "../ai-edition/document-service";
+import { runDocumentTool } from "../ai-edition/document-tools";
 import { writeFileReplacing } from "../atomic-rename";
 import type { RunnerHandlers } from "../cli/runnerHost";
 import { EXPORT_FPS, programmeSecOf, projectFrameIndices } from "../media/projectFrames";
@@ -68,7 +69,6 @@ import {
 } from "./contact-sheet";
 import type { OpenedVideo } from "./hidden-video";
 import {
-	MCP_EDITS_SETTING,
 	type McpToolRunner,
 	type McpTransport,
 	READ_CHECKPOINT_TOOL,
@@ -123,7 +123,7 @@ export interface MediaToolDeps {
 
 	/** The server these tools are served by: their texts say what is true on it. */
 	transport: McpTransport;
-	/** Whether a client may record and export: the in-app server's "MCP edits". */
+	/** Whether a client may record and export: "Allow edits" in the app's MCP server menu. */
 	editsAllowed(): boolean;
 	/** Records the takes. Default: a hidden record runner, as `openscreen mcp` does. */
 	recorder?: TakeRecorder;
@@ -446,7 +446,7 @@ const CAPTIONS_PATH_DESCRIPTIONS: Record<McpTransport, string> = {
 		"Where to write the subtitles: an absolute path, or one relative to this server's working directory, ending in .srt or .vtt.",
 };
 
-const GATED_MESSAGE = `Nothing was recorded or exported: Don Recorder lets MCP clients record and export only while the user allows it. Ask the user to turn on ${MCP_EDITS_SETTING}.`;
+const GATED_MESSAGE = `Nothing was recorded or exported: Don Recorder lets MCP clients record and export only while the user allows it. Ask the user to turn on ${EDITS_SETTING}.`;
 
 /** A path a client passed, resolved; `null` for a relative one the in-app server cannot place. */
 function clientPath(transport: McpTransport, value: string): string | null {
@@ -1741,7 +1741,7 @@ export function createMediaTools(deps: MediaToolDeps): MediaTools {
 			async (args) => {
 				if (!deps.editsAllowed()) {
 					return text(
-						`No project was created: Don Recorder lets MCP clients create projects only while the user allows it. Ask the user to turn on ${MCP_EDITS_SETTING}.`,
+						`No project was created: Don Recorder lets MCP clients create projects only while the user allows it. Ask the user to turn on ${EDITS_SETTING}.`,
 						true,
 					);
 				}

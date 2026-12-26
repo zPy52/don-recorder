@@ -12,7 +12,6 @@
 		"checkForUpdates": "Проверить обновления",
 		"update": "Обновить",
 		"updateTo": "Обновить до {{version}}",
-		"usagePing": "Отправлять анонимный счётчик использования",
 		"viewRelease": "Открыть выпуск",
 		"downloadUpdate": "Загрузить обновление",
 		"restartNow": "Перезапустить",
@@ -59,9 +58,6 @@
 		"blockedLocation": "Переместите Don Recorder в папку «Программы» перед обновлением.",
 		"failed": "Не удалось проверить наличие обновлений.",
 		"downloadFailed": "Не удалось загрузить обновление."
-	},
-	"usagePing": {
-		"notSaved": "Don Recorder не удалось сохранить этот выбор, поэтому он не изменился."
 	},
 	"units": {
 		"pixelsPerSecond": "{{value}} пикс/с",

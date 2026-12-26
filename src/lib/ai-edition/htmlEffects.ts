@@ -64,6 +64,10 @@ export function planHtmlEffects(
 	visible: AxcutClip[],
 	clips: AxcutClip[],
 	output: { width: number; height: number },
+	/** Moves the projected samples onto the clips the compositor plays (`resolveNativeClips`). */
+	place: <T extends { startMs: number; endMs: number; clipIndex?: number }>(spans: T[]) => T[] = (
+		spans,
+	) => spans,
 ) {
 	return effects.map((effect) => {
 		const times = sampleTimes(effect);
@@ -73,13 +77,15 @@ export function planHtmlEffects(
 			startMs: effect.startMs + ms,
 			endMs: times[frame + 1] === undefined ? effect.endMs : effect.startMs + times[frame + 1],
 		}));
-		const spans = projectRegionsToSource(samples, visible, clips, () => effect.id).map((s) => ({
-			frame: s.frame,
-			startSec: s.startMs / 1000,
-			endSec: s.endMs / 1000,
-			clipIndex: s.clipIndex,
-			...(s.underTrim ? { underTrim: true } : {}),
-		}));
+		const spans = place(projectRegionsToSource(samples, visible, clips, () => effect.id)).map(
+			(s) => ({
+				frame: s.frame,
+				startSec: s.startMs / 1000,
+				endSec: s.endMs / 1000,
+				clipIndex: s.clipIndex,
+				...(s.underTrim ? { underTrim: true } : {}),
+			}),
+		);
 		return {
 			effect,
 			spans,

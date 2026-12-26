@@ -14,7 +14,6 @@ function makeV2Project(overrides: Partial<EditorProjectData> = {}): EditorProjec
 		media: { screenVideoPath: "/recordings/screen.webm" },
 		editor: {
 			wallpaper: "/wallpapers/wallpaper1.jpg",
-			wallpaperMotion: "none",
 			shadowIntensity: 0,
 			backgroundBlur: 0,
 			motionBlurAmount: 0,
@@ -362,21 +361,6 @@ describe("migrateAxcutDocumentToProjectData", () => {
 			legacyEditor: { ...legacy, showBlur: true },
 		});
 		expect(back.editor.backgroundBlur).toBe(0.5);
-	});
-
-	it("defaults wallpaperMotion to none when legacyEditor lacks it", () => {
-		const doc = migrateProjectDataToAxcutDocument(makeV2Project());
-		const { wallpaperMotion: _omitted, ...legacy } = doc.legacyEditor as Record<string, unknown>;
-		const back = migrateAxcutDocumentToProjectData({ ...doc, legacyEditor: legacy });
-		expect(back.editor.wallpaperMotion).toBe("none");
-	});
-
-	it("keeps a legacy wallpaperMotion over the default", () => {
-		const v2 = makeV2Project({
-			editor: { ...makeV2Project().editor, wallpaperMotion: "aurora" },
-		});
-		const back = migrateAxcutDocumentToProjectData(migrateProjectDataToAxcutDocument(v2));
-		expect(back.editor.wallpaperMotion).toBe("aurora");
 	});
 
 	it("round-trips depthOfField: on by default, an explicit off stays off", () => {

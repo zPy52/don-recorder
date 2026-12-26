@@ -1,4 +1,6 @@
 import { contextBridge, ipcRenderer, sharedTexture, webUtils } from "electron";
+import type { Area, CaptureFrameState } from "../src/lib/captureArea";
+import type { EditorMenuAction } from "../src/lib/editorMenu";
 import type { NativeLinuxRecordingRequest } from "../src/lib/nativeLinuxRecording";
 import type {
 	NativeMacPresenterOverlayEvent,
@@ -6,9 +8,7 @@ import type {
 } from "../src/lib/nativeMacRecording";
 import type { NativeWindowsRecordingRequest } from "../src/lib/nativeWindowsRecording";
 import type { RecordingSession, StoreRecordedSessionInput } from "../src/lib/recordingSession";
-import type { ShortcutBinding } from "../src/lib/shortcuts";
 import type {
-	AiEditionChatEvent,
 	AiEditionMcpHostRequest,
 	AiEditionMcpHostResponse,
 	CompositorSharedFrameMeta,
@@ -57,49 +57,24 @@ sharedTexture?.setSharedTextureReceiver(async ({ importedSharedTexture }, meta) 
 	}
 });
 
+// A menu item can open the editor window, so its action may arrive before the page listens.
+let onEditorMenuAction: ((action: EditorMenuAction) => void) | null = null;
+let waitingMenuAction: EditorMenuAction | null = null;
+ipcRenderer.on("editor-menu", (_event, action: EditorMenuAction) => {
+	if (onEditorMenuAction) onEditorMenuAction(action);
+	else waitingMenuAction = action;
+});
+
 contextBridge.exposeInMainWorld("electronAPI", {
 	assetBaseUrl,
 
 	// The renderer's navigator.clipboard.writeText is denied by Electron's
-	// permission gate (clipboard-sanitized-write), which left chat's Copy
-	// message permanently on its error toast (issue #738). Main's clipboard
+	// permission gate (clipboard-sanitized-write), which failed every
+	// copy (issue #738). Main's clipboard
 	// module has no such gate, so the write crosses here.
 	copyToClipboard: (text: string) =>
 		ipcRenderer.invoke("clipboard:write-text", text) as Promise<void>,
 
-	// --- Native export encoder -------------------------------------------------
-	// The renderer composites and extracts frames but cannot spawn ffmpeg (it is
-	// sandboxed, deliberately), so frames cross to main and it feeds ffmpeg's
-	// stdin. Frames go one-way via send(); flow control is the caller's credit
-	// window, acked on exportOnFrameAck.
-	exportCapabilities: () =>
-		ipcRenderer.invoke("export:capabilities") as Promise<{ encoder: string }>,
-	exportStart: (req: unknown) =>
-		ipcRenderer.invoke("export:start", req) as Promise<{
-			sessionId: string;
-			encoder: string;
-			outputPath: string;
-		}>,
-	exportWriteFrame: (sessionId: string, frame: ArrayBuffer) => {
-		// send() structured-clones, i.e. copies the frame. That is not an oversight
-		// and it is not fixable here: Electron's transfer list takes MessagePort[]
-		// only, and transferring an ArrayBuffer renderer->main silently drops the
-		// whole message (electron#34905 - it works renderer->renderer, not to main).
-		// The copy is what caps the crossing at ~390 MB/s, which is why the export
-		// ships NV12 (3.0 MB/frame) rather than BGRA (7.9 MB).
-		ipcRenderer.send("export:frame", sessionId, frame);
-	},
-	exportOnFrameAck: (cb: (sessionId: string, error: string | null) => void) => {
-		const handler = (_e: unknown, sessionId: string, error: string | null) => cb(sessionId, error);
-		ipcRenderer.on("export:frame-ack", handler);
-		return () => ipcRenderer.off("export:frame-ack", handler);
-	},
-	exportFinish: (sessionId: string) =>
-		ipcRenderer.invoke("export:finish", sessionId) as Promise<{ outputPath: string }>,
-	exportCancel: (sessionId: string) =>
-		ipcRenderer.invoke("export:cancel", sessionId) as Promise<void>,
-	/** Export bench only (--bench=): tells main the run is over so it can quit. */
-	benchFinished: () => ipcRenderer.invoke("bench:finished") as Promise<void>,
 	/** Native (D3D) export progress — frames encoded so far, pushed at ~10 Hz max while
 	 *  `compositor.export`/`compositor.exportMulti` runs. Distinct from `exportOnFrameAck`
 	 *  above, which is the OLD web/CPU pipeline's per-frame ack, not a progress signal. */
@@ -148,8 +123,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		ipcRenderer.on("hud-notifications-closed", listener);
 		return () => ipcRenderer.removeListener("hud-notifications-closed", listener);
 	},
-	showHudLanguageMenu: (activeLocale: string, x: number, y: number) =>
-		ipcRenderer.invoke("hud-overlay-language-menu", activeLocale, x, y) as Promise<string | null>,
 	setHudOverlaySize: (
 		width: number,
 		height: number,
@@ -165,8 +138,24 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	},
 	donEdit: (id: string, action: string, version?: string) =>
 		ipcRenderer.invoke("don:edit", id, action, version),
+	pickMedia: () => ipcRenderer.invoke("don:pick-media"),
+	readMedia: (filePath: string, project: object) =>
+		ipcRenderer.invoke("don:read-media", filePath, project),
 	openArea: () => ipcRenderer.invoke("don:open-area"),
-	finishArea: (area?: Electron.Rectangle) => ipcRenderer.send("don:finish-area", area),
+	finishArea: (choice?: Area | "screen") => ipcRenderer.send("don:finish-area", choice),
+	claimArea: () => ipcRenderer.send("don:claim-area"),
+	importAreas: (areas: Record<string, unknown>) => ipcRenderer.invoke("don:import-areas", areas),
+	selectScreen: () => ipcRenderer.invoke("don:select-screen"),
+	ensureSource: () => ipcRenderer.invoke("don:ensure-source"),
+	holdKeyboard: (hold: boolean) => ipcRenderer.send("don:hold-keyboard", hold),
+	setRecorderState: (recording: boolean, paused: boolean) =>
+		ipcRenderer.send("don:recorder-state", recording, paused),
+	getCaptureFrame: () => ipcRenderer.invoke("don:frame-state"),
+	onCaptureFrame: (callback: (state: CaptureFrameState | null) => void) => {
+		const listener = (_event: unknown, state: CaptureFrameState | null) => callback(state);
+		ipcRenderer.on("don:frame", listener);
+		return () => ipcRenderer.removeListener("don:frame", listener);
+	},
 	onRecordingReady: (callback: () => void) => {
 		const listener = () => callback();
 		ipcRenderer.on("don:recording-ready", listener);
@@ -185,12 +174,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	},
 	openSourceSelector: () => {
 		return ipcRenderer.invoke("open-source-selector");
-	},
-	usesSystemSourcePicker: (): Promise<boolean> => {
-		return ipcRenderer.invoke("uses-system-source-picker");
-	},
-	getLastPickedSource: (): Promise<string | null> => {
-		return ipcRenderer.invoke("get-last-picked-source");
 	},
 	prepareCameraPreviewCapture: () =>
 		ipcRenderer.invoke("camera-preview:prepare-capture") as Promise<number | undefined>,
@@ -243,11 +226,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		ipcRenderer.on("selected-source-changed", listener);
 		return () => ipcRenderer.removeListener("selected-source-changed", listener);
 	},
-	onSourceSelectorClosed: (callback: () => void) => {
-		const listener = () => callback();
-		ipcRenderer.on("source-selector-closed", listener);
-		return () => ipcRenderer.removeListener("source-selector-closed", listener);
-	},
 	onAutoStartRecording: (callback: () => void) => {
 		const listener = () => callback();
 		ipcRenderer.on("hud-auto-start-recording", listener);
@@ -266,9 +244,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	requestNativeMacCursorAccess: () => {
 		return ipcRenderer.invoke("request-native-mac-cursor-access");
 	},
-	storeRecordedVideo: (videoData: ArrayBuffer, fileName: string) => {
-		return ipcRenderer.invoke("store-recorded-video", videoData, fileName);
-	},
 	storeRecordedSession: (payload: StoreRecordedSessionInput) => {
 		return ipcRenderer.invoke("store-recorded-session", payload);
 	},
@@ -282,9 +257,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		return ipcRenderer.invoke("close-recording-stream", fileName);
 	},
 
-	getRecordedVideoPath: () => {
-		return ipcRenderer.invoke("get-recorded-video-path");
-	},
 	reportRecordingOutcome: (outcome: import("../src/lib/recordingSession").RecordingOutcome) =>
 		ipcRenderer.invoke("recording-outcome", outcome),
 
@@ -351,6 +323,12 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	resumeNativeWindowsRecording: () => {
 		return ipcRenderer.invoke("resume-native-windows-recording");
 	},
+	prepareNativeMacRecording: (request: NativeMacRecordingRequest) => {
+		return ipcRenderer.invoke("prepare-native-mac-recording", request);
+	},
+	cancelNativeMacPrepare: () => {
+		return ipcRenderer.invoke("cancel-native-mac-prepare");
+	},
 	startNativeMacRecording: (request: NativeMacRecordingRequest) => {
 		return ipcRenderer.invoke("start-native-mac-recording", request);
 	},
@@ -385,9 +363,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	}) => {
 		return ipcRenderer.invoke("attach-native-mac-webcam-recording", payload);
 	},
-	getCursorTelemetry: (videoPath?: string) => {
-		return ipcRenderer.invoke("get-cursor-telemetry", videoPath);
-	},
 	discardCursorTelemetry: (recordingId: number) => {
 		return ipcRenderer.invoke("discard-cursor-telemetry", recordingId);
 	},
@@ -395,24 +370,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		const listener = () => callback();
 		ipcRenderer.on("stop-recording-from-tray", listener);
 		return () => ipcRenderer.removeListener("stop-recording-from-tray", listener);
-	},
-	openExternalUrl: (url: string) => {
-		return ipcRenderer.invoke("open-external-url", url);
-	},
-	// The star ask. The renderer reports that an export finished and is told yes or no; the
-	// counters, the take flag and the install channel stay in the main process.
-	openRepoPage: () => {
-		return ipcRenderer.invoke("star-prompt:open-repo");
-	},
-	starPromptExportFinished: () => {
-		return ipcRenderer.invoke("star-prompt:export-finished");
-	},
-	dismissStarPrompt: () => {
-		return ipcRenderer.invoke("star-prompt:dismiss");
-	},
-	// No URL argument on purpose: main builds the `ms-windows-store:` link from a constant.
-	openStoreReview: () => {
-		return ipcRenderer.invoke("star-prompt:open-store-review");
 	},
 	pickExportSavePath: (fileName: string, exportFolder?: string) => {
 		return ipcRenderer.invoke("pick-export-save-path", fileName, exportFolder);
@@ -422,12 +379,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	},
 	openVideoFilePicker: () => {
 		return ipcRenderer.invoke("open-video-file-picker");
-	},
-	openAudioFilePicker: () => {
-		return ipcRenderer.invoke("open-audio-file-picker");
-	},
-	saveRecordedVoiceover: (data: ArrayBuffer) => {
-		return ipcRenderer.invoke("save-recorded-voiceover", data);
 	},
 	stageClickSoundHit: (name: string, data: ArrayBuffer) => {
 		return ipcRenderer.invoke("stage-click-sound-hit", name, data);
@@ -490,30 +441,16 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	loadCurrentProjectFile: () => {
 		return ipcRenderer.invoke("load-current-project-file");
 	},
-	onMenuNewProject: (callback: () => void) => {
-		const listener = () => callback();
-		ipcRenderer.on("menu-new-project", listener);
-		return () => ipcRenderer.removeListener("menu-new-project", listener);
+	onEditorMenu: (callback: (action: EditorMenuAction) => void) => {
+		onEditorMenuAction = callback;
+		if (waitingMenuAction) callback(waitingMenuAction);
+		waitingMenuAction = null;
+		return () => {
+			onEditorMenuAction = null;
+		};
 	},
-	onMenuImportVideo: (callback: () => void) => {
-		const listener = () => callback();
-		ipcRenderer.on("menu-import-video", listener);
-		return () => ipcRenderer.removeListener("menu-import-video", listener);
-	},
-	onMenuLoadProject: (callback: () => void) => {
-		const listener = () => callback();
-		ipcRenderer.on("menu-load-project", listener);
-		return () => ipcRenderer.removeListener("menu-load-project", listener);
-	},
-	onMenuSaveProject: (callback: () => void) => {
-		const listener = () => callback();
-		ipcRenderer.on("menu-save-project", listener);
-		return () => ipcRenderer.removeListener("menu-save-project", listener);
-	},
-	onMenuSaveProjectAs: (callback: () => void) => {
-		const listener = () => callback();
-		ipcRenderer.on("menu-save-project-as", listener);
-		return () => ipcRenderer.removeListener("menu-save-project-as", listener);
+	setAutoTranscribe: (enabled: boolean) => {
+		ipcRenderer.send("auto-transcribe-changed", enabled);
 	},
 	// The Edit menu's Undo/Redo. On macOS this is the ONLY way Cmd+Z reaches the
 	// renderer: AppKit matches the menu's key equivalent before the key event is
@@ -528,12 +465,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
 		const listener = () => callback();
 		ipcRenderer.on("menu-redo", listener);
 		return () => ipcRenderer.removeListener("menu-redo", listener);
-	},
-	quitApp: () => {
-		ipcRenderer.send("app-quit");
-	},
-	setTitleBarOverlay: (color: string, symbolColor: string) => {
-		ipcRenderer.send("set-titlebar-overlay", color, symbolColor);
 	},
 	getPlatform: () => PLATFORM,
 	/** The OS version, as the main process reads it: "14.6.1" on macOS, not the Darwin
@@ -554,8 +485,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	 *  the box is up, NOT when it is dismissed — there is no verdict to wait for, unlike
 	 *  `checkForUpdates` above. */
 	showAbout: () => ipcRenderer.invoke("show-about") as Promise<void>,
-	/** The tray's and the app menu's Save Diagnostics: main asks where, then shows the file. */
-	saveDiagnostics: () => ipcRenderer.invoke("save-diagnostics") as Promise<void>,
 	/** The full update veto, asked fresh. `getAppInfo().canCheckForUpdates` answers only the
 	 *  permanent half; this one also answers "not mid-take", so it is only correct for a caller
 	 *  that asks at the moment it shows the affordance. */
@@ -578,47 +507,8 @@ contextBridge.exposeInMainWorld("electronAPI", {
 			{ success: true } | { success: false; error: string }
 		>;
 	},
-	getRecordingsDir: () => {
-		return ipcRenderer.invoke("get-recordings-dir") as Promise<{
-			path: string;
-			isDefault: boolean;
-		}>;
-	},
-	chooseRecordingsDir: () => {
-		return ipcRenderer.invoke("choose-recordings-dir") as Promise<
-			{ success: true; path: string } | { success: false; canceled?: boolean; message?: string }
-		>;
-	},
-	resetRecordingsDir: () => {
-		return ipcRenderer.invoke("reset-recordings-dir") as Promise<
-			{ success: true; path: string } | { success: false; message?: string }
-		>;
-	},
-	getShortcuts: () => {
-		return ipcRenderer.invoke("get-shortcuts");
-	},
-	saveShortcuts: (shortcuts: unknown) => {
-		return ipcRenderer.invoke("save-shortcuts", shortcuts);
-	},
-	updateGlobalShortcut: (binding: ShortcutBinding) => {
-		return ipcRenderer.invoke("update-global-shortcut", binding);
-	},
-	isGlobalShortcutAvailable: (): Promise<boolean> => {
-		return ipcRenderer.invoke("is-global-shortcut-available");
-	},
 	setLocale: (locale: string) => {
 		return ipcRenderer.invoke("set-locale", locale);
-	},
-	saveDiagnostic: (payload: {
-		error: string;
-		stack?: string;
-		projectState: unknown;
-		logs: string[];
-	}) => {
-		return ipcRenderer.invoke("save-diagnostic", payload);
-	},
-	setMicrophoneExpanded: (expanded: boolean) => {
-		ipcRenderer.send("hud:setMicrophoneExpanded", expanded);
 	},
 	setHasUnsavedChanges: (hasChanges: boolean) => {
 		ipcRenderer.send("set-has-unsaved-changes", hasChanges);
@@ -642,36 +532,19 @@ contextBridge.exposeInMainWorld("electronAPI", {
 	notifyCountdownOverlayCleared: (runId: number) => {
 		ipcRenderer.send("countdown-overlay-cleared", runId);
 	},
-	onRequestSaveBeforeClose: (callback: () => Promise<boolean> | boolean) => {
-		const listener = async () => {
-			try {
-				const shouldClose = await callback();
-				ipcRenderer.send("save-before-close-done", shouldClose);
-			} catch {
-				ipcRenderer.send("save-before-close-done", false);
-			}
-		};
-		ipcRenderer.on("request-save-before-close", listener);
-		return () => ipcRenderer.removeListener("request-save-before-close", listener);
-	},
 	onRequestCloseConfirm: (callback: () => void) => {
 		const listener = () => callback();
 		ipcRenderer.on("request-close-confirm", listener);
 		return () => ipcRenderer.removeListener("request-close-confirm", listener);
 	},
-	sendCloseConfirmResponse: (choice: "save" | "discard" | "cancel") => {
-		ipcRenderer.send("close-confirm-response", choice);
+	sendCloseConfirmResponse: (close: boolean) => {
+		ipcRenderer.send("close-confirm-response", close);
 	},
 	// ponytail: forward renderer console output to main-process stdout so
 	// recorder diagnostics land next to the main-process logs in dev output.
 	// One-way fire-and-forget; we deliberately don't await the IPC.
 	rendererConsole: (channel: "log" | "warn" | "error", args: unknown[]) => {
 		ipcRenderer.send(`renderer-console-${channel}`, ...args);
-	},
-	onAiEditionChatEvent: (callback: (event: AiEditionChatEvent) => void) => {
-		const listener = (_e: unknown, payload: AiEditionChatEvent) => callback(payload);
-		ipcRenderer.on("ai-edition.chat-event", listener);
-		return () => ipcRenderer.removeListener("ai-edition.chat-event", listener);
 	},
 	// The editor answers the MCP server's reads and writes of the live document.
 	// Subscribing is what makes this window the one the server asks; the

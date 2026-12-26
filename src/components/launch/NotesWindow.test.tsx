@@ -40,7 +40,6 @@ vi.mock("@/contexts/I18nContext", () => ({
 	useI18n: () => ({ locale: "en" }),
 	useScopedT: () => (key: string, vars?: Record<string, string | number>) => {
 		const labels: Record<string, string> = {
-			"tooltips.notesToolbar.bold": "Bold",
 			"tooltips.notesToolbar.play": "Play",
 			"tooltips.notesToolbar.pause": "Pause",
 			"tooltips.notesToolbar.speed": "Scroll speed",
@@ -76,27 +75,7 @@ function createStorage(): Storage {
 const setEditable = vi.fn();
 
 function createEditor(scrollElement: HTMLElement): Editor {
-	const chain: Record<string, ReturnType<typeof vi.fn>> = {};
-	for (const command of [
-		"focus",
-		"toggleBold",
-		"toggleItalic",
-		"toggleStrike",
-		"toggleBulletList",
-		"toggleOrderedList",
-		"toggleBlockquote",
-		"toggleCodeBlock",
-	]) {
-		chain[command] = vi.fn(() => chain);
-	}
-	chain.run = vi.fn(() => true);
-
 	return {
-		can: () => ({ chain: () => chain }),
-		chain: () => chain,
-		isActive: () => false,
-		on: vi.fn(),
-		off: vi.fn(),
 		setEditable,
 		view: { dom: scrollElement },
 	} as unknown as Editor;
@@ -263,36 +242,29 @@ describe("NotesWindow teleprompter mode", () => {
 
 		await user.click(screen.getByRole("button", { name: "Play" }));
 		expect(setEditable).toHaveBeenLastCalledWith(false, false);
-		expect(screen.getByRole("button", { name: "Bold" })).toBeDisabled();
 
 		await user.click(screen.getByRole("button", { name: "Pause" }));
 		expect(setEditable).toHaveBeenLastCalledWith(true, false);
-		expect(screen.getByRole("button", { name: "Bold" })).toBeEnabled();
 	});
 
 	it("locks the note in every mirrored or playing state and unlocks only when both end", async () => {
 		const user = userEvent.setup();
 		render(<NotesWindow />);
-		const bold = () => screen.getByRole("button", { name: "Bold" });
 
 		// Not playing, not mirrored: editable.
 		expect(setEditable).toHaveBeenLastCalledWith(true, false);
-		expect(bold()).toBeEnabled();
 
 		// Not playing, mirrored: locked.
 		await user.click(screen.getByRole("button", { name: "Mirror" }));
 		expect(setEditable).toHaveBeenLastCalledWith(false, false);
-		expect(bold()).toBeDisabled();
 
 		// Playing, mirrored: locked.
 		await user.click(screen.getByRole("button", { name: "Play" }));
 		expect(setEditable).toHaveBeenLastCalledWith(false, false);
-		expect(bold()).toBeDisabled();
 
 		// Paused again but still mirrored: stays locked.
 		await user.click(screen.getByRole("button", { name: "Pause" }));
 		expect(setEditable).toHaveBeenLastCalledWith(false, false);
-		expect(bold()).toBeDisabled();
 
 		// The teleprompter controls stay usable while the note is locked.
 		const content = screen.getByTestId("notes-teleprompter-content");
@@ -302,7 +274,6 @@ describe("NotesWindow teleprompter mode", () => {
 		// Unmirrored while paused: editable again.
 		await user.click(screen.getByRole("button", { name: "Mirror" }));
 		expect(setEditable).toHaveBeenLastCalledWith(true, false);
-		expect(bold()).toBeEnabled();
 
 		// None of the state flips wrote note content.
 		expect(localStorage.getItem("notes")).toBeNull();
@@ -322,7 +293,6 @@ describe("NotesWindow teleprompter mode", () => {
 		expect(tiptapState.options?.editable).toBe(false);
 		expect(setEditable).toHaveBeenLastCalledWith(false, false);
 		expect(setEditable).not.toHaveBeenCalledWith(true, false);
-		expect(screen.getByRole("button", { name: "Bold" })).toBeDisabled();
 		// A restored mirror must not auto-start playback.
 		expect(screen.getByRole("button", { name: "Play" })).toBeInTheDocument();
 	});

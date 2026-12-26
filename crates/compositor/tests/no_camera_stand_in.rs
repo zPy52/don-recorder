@@ -98,7 +98,7 @@ fn every_compose_path_works_without_a_camera() {
         assert!(player.present_frame(&comp, &cfg, 100_000.0).expect("seek fin"), "seek au-delà de la fin");
 
         assert!(player.seek_active(0.5).expect("seek_active"), "seek_active");
-        assert!(player.step(&comp, &cfg, 0.5).expect("step après seek_active"), "step après seek_active");
+        assert!(player.step(&comp, &cfg, 0.5, 0.5).expect("step après seek_active"), "step après seek_active");
 
         assert_eq!(
             player.webcam_time_sec().to_bits(),

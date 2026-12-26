@@ -121,14 +121,8 @@ poc/out/
 # cc-delegate worker worktrees/branches + scratch test artifacts.
 .cc-delegate/
 
-# Workbench LLM — secrets locaux, jamais versionnés
+# Secrets de l'ancien banc d'évaluation : peuvent rester sur le disque, jamais versionnés
 .env.workbench
-
-# Workbench — sorties de run et bundle CLI, jamais versionnés
-workbench/reports/
-workbench/.build/
-workbench/runs/
-workbench/.agent-evidence/
 
 # Fixture d'évaluation — enregistrement réel de l'utilisateur, jamais versionné
 workbench/fixtures/

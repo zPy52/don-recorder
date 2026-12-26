@@ -12,7 +12,6 @@
 		"checkForUpdates": "Zkontrolovat aktualizace",
 		"update": "Aktualizovat",
 		"updateTo": "Aktualizovat na {{version}}",
-		"usagePing": "Odesílat anonymní počet použití",
 		"viewRelease": "Zobrazit vydání",
 		"downloadUpdate": "Stáhnout aktualizaci",
 		"restartNow": "Restartovat nyní",
@@ -59,9 +58,6 @@
 		"blockedLocation": "Před aktualizací přesuňte Don Recorder do složky Aplikace.",
 		"failed": "Nepodařilo se zkontrolovat aktualizace.",
 		"downloadFailed": "Nepodařilo se stáhnout aktualizaci."
-	},
-	"usagePing": {
-		"notSaved": "Don Recorder tuto volbu nemohl uložit, takže zůstává beze změny."
 	},
 	"units": {
 		"pixelsPerSecond": "{{value}} px/s",

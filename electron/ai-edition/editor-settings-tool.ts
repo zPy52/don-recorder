@@ -12,10 +12,7 @@ import { LAYOUT_PRESETS } from "../../src/lib/layoutTypes";
 // not set a value that changes nothing and report it as done.
 
 import { z } from "zod";
-import {
-	WALLPAPER_MOTIONS,
-	WEBCAM_BACKGROUND_MODES,
-} from "../../src/components/video-editor/types";
+import { WEBCAM_BACKGROUND_MODES } from "../../src/components/video-editor/types";
 import {
 	collectNativeFormats,
 	type FormatFillAvailability,
@@ -30,18 +27,6 @@ import {
 	panOfCropRegion,
 } from "../../src/lib/ai-edition/store/editorSettings";
 import { applySettingsPatch } from "../../src/lib/ai-edition/store/settingsPatch";
-import {
-	FACTORY_STYLE_PRESET_ID,
-	parseStylePresetWallpaper,
-	type StylePreset,
-	type StylePresetAppearance,
-} from "../../src/lib/ai-edition/stylePresets";
-import {
-	factoryStylePresetAppearance,
-	sameStylePresetLook,
-	stylePresetAppearanceFromSettings,
-	stylePresetPatch,
-} from "../../src/lib/ai-edition/stylePresetsEditor";
 import { hasAnyClipWithCamera } from "../../src/lib/ai-edition/timeline/camera";
 import {
 	resolveWebcamLayoutPreset,
@@ -61,7 +46,7 @@ import {
 	type SettingBound,
 	WEBCAM_ANCHORS,
 } from "../../src/lib/projectDefaults";
-import { classifyWallpaper, WALLPAPER_PATHS } from "../../src/lib/wallpaper";
+import { parseAgentWallpaper } from "../../src/lib/wallpaper";
 import type { SegmentationSupport } from "../../src/native/contracts";
 import { ASPECT_RATIO_PRESETS, type AspectRatio } from "../../src/utils/aspectRatioUtils";
 import type { AgentToolExecution } from "./agent-tools";
@@ -76,29 +61,24 @@ const bounded = (bound: SettingBound) =>
 	z.number().min(SETTING_BOUNDS[bound][0]).max(SETTING_BOUNDS[bound][1]);
 
 /** The security boundary: only self-contained values, never a file path or a URL. */
-const wallpaperArg = (key: string) =>
-	z.string().superRefine((value, ctx) => {
-		try {
-			parseStylePresetWallpaper(value, key);
-		} catch (error) {
-			ctx.addIssue({
-				code: "custom",
-				message: String(error instanceof Error ? error.message : error).replace(
-					/^Style preset /,
-					"",
-				),
-			});
-		}
-	});
+const wallpaperArg = z.string().superRefine((value, ctx) => {
+	try {
+		parseAgentWallpaper(value);
+	} catch (error) {
+		ctx.addIssue({
+			code: "custom",
+			message: error instanceof Error ? error.message : String(error),
+		});
+	}
+});
 
 const fraction = z.number().min(0).max(1);
 
 export const setEditorSettingsArgs = z
 	.object({
-		wallpaper: wallpaperArg("wallpaper").describe(
-			"A bundled wallpaper path (settingsContext.bundledWallpapers), a CSS colour (#1e1e2e, rgb(…)), a CSS gradient, or a base64 PNG/JPEG data URL. No file paths, no web URLs.",
+		wallpaper: wallpaperArg.describe(
+			"A colour (#1e1e2e, rgb(…)) or a base64 PNG/JPEG data URL. No file paths, no web URLs.",
 		),
-		wallpaperMotion: z.enum(WALLPAPER_MOTIONS),
 		frame: z.enum(RECORDING_FRAMES),
 		frameTheme: z.enum(FRAME_THEMES),
 		aspectRatio: z
@@ -138,7 +118,7 @@ export const setEditorSettingsArgs = z
 			}),
 		webcamCropPan: z.object({ x: fraction, y: fraction }).strict(),
 		webcamBackgroundMode: z.enum(WEBCAM_BACKGROUND_MODES),
-		webcamWallpaper: wallpaperArg("webcamWallpaper"),
+		webcamWallpaper: wallpaperArg,
 		webcamBlurIntensity: bounded("webcamBlurIntensity"),
 		audioGainDb: z.number().min(-AUDIO_GAIN_DB_LIMIT).max(AUDIO_GAIN_DB_LIMIT),
 		recordingMuted: z.boolean(),
@@ -178,7 +158,6 @@ function settingsForModel(document: AxcutDocument) {
 	const s = getEditorSettings(document);
 	return {
 		wallpaper: elideDataUrl(s.wallpaper),
-		wallpaperMotion: s.wallpaperMotion,
 		frame: s.frame,
 		frameTheme: s.frameTheme,
 		aspectRatio: s.aspectRatio,
@@ -255,9 +234,6 @@ export function inactiveSettings(
 ): Record<string, string> {
 	const s = getEditorSettings(document);
 	const out: Record<string, string> = {};
-	if (classifyWallpaper(s.wallpaper).kind === "color") {
-		out.wallpaperMotion = "Only a gradient or image wallpaper moves; this one is a solid colour.";
-	}
 	const fill = formatFillAvailability(document);
 	if (fill !== "available") out.formatFollowCursor = FORMAT_FILL_REASONS[fill];
 	if (s.frame === "none") out.frameTheme = "No frame is drawn (frame is none).";
@@ -330,7 +306,6 @@ export function editorSettingsSnapshot(
 			originalAspectRatios: collectNativeFormats(document).map(({ ratio: _ratio, ...f }) => f),
 			formatFill: formatFillAvailability(document),
 			hasTiltedZoom: document.zoomRanges.some((zoom) => zoom.rotationPreset != null),
-			bundledWallpapers: WALLPAPER_PATHS,
 			cursorThemes: [
 				{ id: DEFAULT_CURSOR_THEME_ID, name: "Default" },
 				...CURSOR_THEMES.map(({ id, name }) => ({ id, name })),
@@ -361,9 +336,9 @@ function editorPatch(document: AxcutDocument, args: SetEditorSettingsArgs): Edit
 		...(rest as Omit<EditorSettingsPatch, "aspectRatio">),
 		aspectRatio: args.aspectRatio as AspectRatio | undefined,
 	};
-	if (wallpaper !== undefined) patch.wallpaper = parseStylePresetWallpaper(wallpaper);
+	if (wallpaper !== undefined) patch.wallpaper = parseAgentWallpaper(wallpaper);
 	if (webcamWallpaper !== undefined) {
-		patch.webcamWallpaper = parseStylePresetWallpaper(webcamWallpaper, "webcamWallpaper");
+		patch.webcamWallpaper = parseAgentWallpaper(webcamWallpaper);
 	}
 	// A format picked while the project never chose how to fill it fills the frame (`fillDefault`).
 	if (
@@ -469,115 +444,5 @@ export function executeSetEditorSettings(
 				: {}),
 		}),
 		summary: `set ${keys.join(", ")}`,
-	};
-}
-
-// ---- Style presets -------------------------------------------------------------------
-// The editor's Style presets menu, for the agent: a preset is the project's LOOK, never its
-// content, applied as the menu applies it (`stylePresetPatch`, one settings patch). The presets
-// themselves are files the main process reads (`StylePresetService`); the async wrapper reads
-// them and hands this pure layer the list.
-
-export const listStylePresetsArgs = z.object({});
-
-export const applyStylePresetArgs = z.object({
-	presetId: z.string().min(1).describe("A preset id from listStylePresets."),
-});
-
-/** The menu's built-in row: the look a new project has before anything is changed. */
-const FACTORY_PRESET_NAME = "Don Recorder";
-
-/** The menu's rows, built-in first, as it orders them. */
-function presetRows(presets: StylePreset[]) {
-	return [
-		{
-			id: FACTORY_STYLE_PRESET_ID,
-			name: FACTORY_PRESET_NAME,
-			builtIn: true,
-			appearance: factoryStylePresetAppearance(),
-		},
-		...presets.map((preset) => ({
-			id: preset.id,
-			name: preset.name,
-			builtIn: false,
-			appearance: preset.appearance,
-			...(preset.forNewProjects ? { forNewProjects: true } : {}),
-		})),
-	];
-}
-
-const PRESETS_UNREADABLE =
-	"The saved style presets could not be read from here; only the built-in one is listed.";
-
-/** A preset's look as the model reads it: its embedded images elided. */
-function appearanceForModel(appearance: StylePresetAppearance) {
-	return {
-		...appearance,
-		wallpaper: elideDataUrl(appearance.wallpaper),
-		webcamWallpaper: elideDataUrl(appearance.webcamWallpaper),
-	};
-}
-
-/**
- * Every preset, built-in first, each with its look and whether it is the project's look now.
- * At most one reads as active, the first match in menu order, as the menu lights one row.
- * `presets` absent: nothing here can read the folder, which is said rather than listed as none.
- */
-export function executeListStylePresets(
-	document: AxcutDocument,
-	presets: StylePreset[] | undefined,
-): AgentToolExecution {
-	const current = stylePresetAppearanceFromSettings(getEditorSettings(document));
-	const rows = presetRows(presets ?? []);
-	const activeId = rows.find((row) => sameStylePresetLook(row.appearance, current))?.id ?? null;
-	return {
-		ok: true,
-		resultJson: JSON.stringify({
-			presets: rows.map(({ appearance, ...row }) => ({
-				...row,
-				active: row.id === activeId,
-				look: appearanceForModel(appearance),
-			})),
-			...(presets ? {} : { warning: PRESETS_UNREADABLE }),
-		}),
-	};
-}
-
-/** The menu's apply: the whole look as one patch, through the editor's own write. */
-export function executeApplyStylePreset(
-	document: AxcutDocument,
-	args: unknown,
-	presets: StylePreset[] | undefined,
-	segmentation: SegmentationSupport | null,
-): AgentToolExecution {
-	const parsed = applyStylePresetArgs.safeParse(args);
-	if (!parsed.success) {
-		return { ok: false, resultJson: JSON.stringify({ error: parsed.error.message }) };
-	}
-	const rows = presetRows(presets ?? []);
-	const row = rows.find((r) => r.id === parsed.data.presetId);
-	if (!row) {
-		const known = rows.map((r) => `${r.id} (${r.name})`).join(", ");
-		const error = presets
-			? `Unknown style preset: ${parsed.data.presetId}. The presets are: ${known}.`
-			: `Unknown style preset: ${parsed.data.presetId}. ${PRESETS_UNREADABLE} It is ${known}.`;
-		return { ok: false, resultJson: JSON.stringify({ error }) };
-	}
-	const next = applySettingsPatch(
-		document,
-		stylePresetPatch(row.appearance),
-		measureTextInShippedFonts,
-	);
-	const inactive = inactiveSettings(next, segmentation);
-	return {
-		ok: true,
-		document: next,
-		resultJson: JSON.stringify({
-			presetId: row.id,
-			name: row.name,
-			settings: settingsForModel(next),
-			...(Object.keys(inactive).length ? { inactive } : {}),
-		}),
-		summary: `applied style preset "${row.name}"`,
 	};
 }

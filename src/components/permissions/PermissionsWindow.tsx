@@ -1,4 +1,4 @@
-import { Accessibility, Check, Mic, MonitorPlay, Video, Volume2 } from "lucide-react";
+import { Accessibility, Check, Mic, Monitor, Video } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useScopedT } from "@/contexts/I18nContext";
 
@@ -14,29 +14,13 @@ type Status = Snapshot["screen"];
  */
 export const PERMISSIONS_POLL_MS = 500;
 
-type Row = {
-	kind: Kind;
-	level: "required" | "recommended" | "optional";
-	Icon: typeof MonitorPlay;
-};
-
-const OTHER_ROWS: readonly Row[] = [
+/** Screen Recording also covers system audio, and is the only one a recording needs. */
+const ROWS = [
+	{ kind: "screen", level: "required", Icon: Monitor },
 	{ kind: "accessibility", level: "recommended", Icon: Accessibility },
 	{ kind: "microphone", level: "optional", Icon: Mic },
 	{ kind: "camera", level: "optional", Icon: Video },
-];
-
-/**
- * With the app's own picker, Screen Recording is required and also covers system audio.
- * With Apple's picker (macOS 15.2+) nothing is required: the pick is the consent, and
- * system audio comes from a Core Audio tap under its own, optional grant.
- */
-function rowsFor(snapshot: Snapshot): readonly Row[] {
-	const first: Row = snapshot.screenRequired
-		? { kind: "screen", level: "required", Icon: MonitorPlay }
-		: { kind: "systemAudio", level: "optional", Icon: Volume2 };
-	return [first, ...OTHER_ROWS];
-}
+] as const;
 
 /**
  * From macOS 15, any app that uses ScreenCaptureKit outside Apple's system picker gets an
@@ -86,7 +70,7 @@ export function PermissionsWindow() {
 		async (kind: Kind, status: Status) => {
 			setBusy(kind);
 			try {
-				if (status === "denied" || status === "requested") {
+				if (status === "denied") {
 					await window.electronAPI.permissions.openSettings(kind);
 				} else {
 					await window.electronAPI.permissions.request(kind);
@@ -105,54 +89,53 @@ export function PermissionsWindow() {
 		return <div className="h-screen bg-[var(--recorder-bg)]" />;
 	}
 
-	const screenReady =
-		!snapshot.screenRequired || (snapshot.screen === "granted" && !snapshot.screenRequiresRelaunch);
 	const needsRelaunch = snapshot.screen === "granted" && snapshot.screenRequiresRelaunch;
+	const screenReady = snapshot.screen === "granted" && !needsRelaunch;
 
 	return (
-		<div className="flex h-screen flex-col bg-[var(--recorder-bg)] px-7 pt-7 pb-6 text-white select-none">
+		<div className="flex h-screen flex-col bg-[var(--recorder-bg)] px-7 pt-8 pb-6 text-[var(--recorder-ink)] select-none">
 			<h1 className="text-[20px] font-normal tracking-tight">{t("permissions.title")}</h1>
 			<p className="mt-1.5 text-[13px] leading-5 text-[var(--recorder-muted)]">
 				{t("permissions.subtitle")}
 			</p>
 
-			<ul className="mt-5 flex flex-col gap-2.5">
-				{rowsFor(snapshot).map(({ kind, level, Icon }) => {
+			<ul className="mt-5 border-t border-[var(--recorder-line)]">
+				{ROWS.map(({ kind, level, Icon }) => {
 					const status = snapshot[kind];
 					return (
 						<li
 							key={kind}
 							data-testid={`permission-${kind}`}
 							data-status={status}
-							className="rounded-lg border border-[var(--recorder-line)] bg-[var(--recorder-card)] px-4 py-3"
+							className="flex gap-3.5 border-b border-[var(--recorder-line)] py-3.5"
 						>
-							<div className="flex items-center gap-3">
-								<Icon className="h-5 w-5 shrink-0 text-[var(--recorder-ink)]" aria-hidden />
-								<div className="min-w-0 flex-1">
-									<div className="flex items-center gap-2">
-										<span className="text-[13px] font-medium">
-											{t(`permissions.rows.${kind}.name`)}
-										</span>
-										<span className="rounded-full bg-[var(--recorder-active)] px-2 py-px text-[11px] text-[var(--recorder-muted)]">
-											{t(`permissions.level.${level}`)}
-										</span>
-									</div>
-									<p className="mt-0.5 text-[12.5px] leading-[18px] text-[var(--recorder-muted)]">
-										{t(`permissions.rows.${kind}.description`)}
-									</p>
-								</div>
-								<PermissionAction
-									kind={kind}
-									status={status}
-									busy={busy === kind}
-									onAct={() => void act(kind, status)}
-									t={t}
-								/>
+							<Icon
+								size={16}
+								strokeWidth={1.5}
+								className="mt-0.5 shrink-0 text-[var(--recorder-muted)]"
+								aria-hidden
+							/>
+							<div className="min-w-0 flex-1">
+								<p className="text-[13px] leading-5">
+									{t(`permissions.rows.${kind}.name`)}
+									<span className="ml-2 text-[12px] text-[var(--recorder-muted)]">
+										{t(`permissions.level.${level}`)}
+									</span>
+								</p>
+								<p className="text-[12.5px] leading-[18px] text-[var(--recorder-muted)]">
+									{t(`permissions.rows.${kind}.description`)}
+								</p>
+								{kind === "screen" && (
+									<ScreenHelp snapshot={snapshot} needsRelaunch={needsRelaunch} t={t} />
+								)}
 							</div>
-							{kind === "screen" && (
-								<ScreenHelp snapshot={snapshot} needsRelaunch={needsRelaunch} t={t} />
-							)}
-							{kind === "systemAudio" && <SystemAudioHelp status={status} t={t} />}
+							<PermissionAction
+								kind={kind}
+								status={status}
+								busy={busy === kind}
+								onAct={() => void act(kind, status)}
+								t={t}
+							/>
 						</li>
 					);
 				})}
@@ -162,26 +145,19 @@ export function PermissionsWindow() {
 				<p className="text-[12.5px] leading-[18px] text-[var(--recorder-muted)]">
 					{screenReady ? t("permissions.footer.ready") : t("permissions.footer.screenRequired")}
 				</p>
-				{needsRelaunch ? (
-					<button
-						type="button"
-						data-testid="permissions-relaunch"
-						onClick={() => void window.electronAPI.permissions.relaunch()}
-						className="h-9 shrink-0 rounded-full bg-[var(--recorder-ink)] px-5 text-[13px] font-medium text-[var(--recorder-bg)] hover:bg-[var(--recorder-hover)]"
-					>
-						{t("permissions.actions.restart")}
-					</button>
-				) : (
-					<button
-						type="button"
-						data-testid="permissions-start"
-						disabled={!screenReady}
-						onClick={() => void window.electronAPI.permissions.close()}
-						className="h-9 shrink-0 rounded-full bg-[var(--recorder-ink)] px-5 text-[13px] font-medium text-[var(--recorder-bg)] hover:bg-[var(--recorder-hover)] disabled:cursor-not-allowed disabled:opacity-50"
-					>
-						{t("permissions.actions.start")}
-					</button>
-				)}
+				<button
+					type="button"
+					data-testid={needsRelaunch ? "permissions-relaunch" : "permissions-start"}
+					disabled={!screenReady && !needsRelaunch}
+					onClick={() =>
+						void (needsRelaunch
+							? window.electronAPI.permissions.relaunch()
+							: window.electronAPI.permissions.close())
+					}
+					className="h-9 shrink-0 rounded-full bg-[var(--recorder-ink)] px-5 text-[13px] font-medium text-[var(--recorder-bg)] transition-colors duration-150 hover:bg-[var(--recorder-hover)] disabled:cursor-not-allowed disabled:opacity-40"
+				>
+					{t(needsRelaunch ? "permissions.actions.restart" : "permissions.actions.start")}
+				</button>
 			</div>
 		</div>
 	);
@@ -204,8 +180,8 @@ function PermissionAction({
 }) {
 	if (status === "granted") {
 		return (
-			<span className="flex shrink-0 items-center gap-1 text-[13px] font-medium text-[var(--recorder-ink)]">
-				<Check className="h-4 w-4" aria-hidden />
+			<span className="flex h-7 shrink-0 items-center gap-1.5 text-[13px]">
+				<Check size={16} strokeWidth={1.5} aria-hidden />
 				{t("permissions.status.granted")}
 			</span>
 		);
@@ -220,10 +196,8 @@ function PermissionAction({
 
 	// Screen Recording's first step says "Continue", not "Allow": macOS' own prompt has no
 	// Allow button, only a way into System Settings, and the label must not promise one.
-	// `requested` is system audio's "asked, answer unknown": all that is left to offer is the
-	// pane where the answer can be changed.
 	const label =
-		status === "denied" || status === "requested"
+		status === "denied"
 			? t("permissions.actions.openSettings")
 			: kind === "screen"
 				? t("permissions.actions.continue")
@@ -235,7 +209,7 @@ function PermissionAction({
 			data-testid={`permission-${kind}-action`}
 			disabled={busy}
 			onClick={onAct}
-			className="h-8 shrink-0 rounded-full border border-white/25 bg-transparent px-3.5 text-[13px] font-medium text-white hover:bg-white/10 disabled:opacity-50"
+			className="h-7 shrink-0 rounded-full border border-[var(--recorder-line)] px-3.5 text-[13px] transition-colors duration-150 hover:bg-[var(--recorder-active)] disabled:opacity-40"
 		>
 			{label}
 		</button>
@@ -259,42 +233,15 @@ function ScreenHelp({
 	} else if (snapshot.screen === "not-requested") {
 		lines.push(t("permissions.help.screenPrompt"));
 	}
-	// Captures started from Apple's picker never raise that alert, so there is nothing to
-	// warn about when the picker owns the choice.
-	if (
-		snapshot.screenRequired &&
-		snapshot.screen === "granted" &&
-		snapshot.macosMajor >= RECURRING_SCREEN_ALERT_FROM_MACOS
-	) {
+	if (snapshot.screen === "granted" && snapshot.macosMajor >= RECURRING_SCREEN_ALERT_FROM_MACOS) {
 		lines.push(t("permissions.help.screenRecurring"));
 	}
 	if (lines.length === 0) {
 		return null;
 	}
-	return (
-		<div className="mt-2.5 space-y-1 border-t border-[var(--recorder-line)] pt-2.5 pl-8">
-			{lines.map((line) => (
-				<p key={line} className="text-[12.5px] leading-[18px] text-[var(--recorder-muted)]">
-					{line}
-				</p>
-			))}
-		</div>
-	);
-}
-
-function SystemAudioHelp({ status, t }: { status: Status; t: T }) {
-	const line =
-		status === "not-requested"
-			? t("permissions.help.systemAudioPrompt")
-			: status === "requested"
-				? t("permissions.help.systemAudioRequested")
-				: null;
-	if (!line) {
-		return null;
-	}
-	return (
-		<div className="mt-2.5 border-t border-[var(--recorder-line)] pt-2.5 pl-8">
-			<p className="text-[12.5px] leading-[18px] text-[var(--recorder-muted)]">{line}</p>
-		</div>
-	);
+	return lines.map((line) => (
+		<p key={line} className="mt-1.5 text-[12.5px] leading-[18px] text-[var(--recorder-muted)]">
+			{line}
+		</p>
+	));
 }

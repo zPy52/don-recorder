@@ -18,9 +18,6 @@ describe("AiEditionService — deleting a project's recordings", () => {
 	function service(): AiEditionService {
 		return new AiEditionService({
 			documents,
-			llmConfig: () => {
-				throw new Error("not used");
-			},
 			recordings: {
 				dirs: () => [recordingsDir],
 				registryDir: () => recordingsDir,

@@ -14,5 +14,5 @@ it("uses Persian messages for native menus and dialogs", () => {
 	expect(mainT("common", "actions.recordingStatus", { source: "Safari" })).toBe(
 		commonFa.actions.recordingStatus.replace("{{source}}", "Safari"),
 	);
-	expect(mainT("dialogs", "unsavedChanges.title")).toBe(dialogsFa.unsavedChanges.title);
+	expect(mainT("dialogs", "unsavedChanges.message")).toBe(dialogsFa.unsavedChanges.message);
 });

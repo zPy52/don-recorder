@@ -1,99 +1,49 @@
 // @vitest-environment jsdom
-import "@testing-library/jest-dom";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { SourceSelector } from "./SourceSelector";
 
-vi.mock("@/contexts/I18nContext", () => ({
-	useScopedT: (namespace: string) => {
-		if (namespace === "common") {
-			return (key: string) => {
-				if (key === "actions.cancel") return "Cancel";
-				if (key === "actions.share") return "Share";
-				if (key === "actions.reload") return "Reload";
-				return key;
-			};
-		}
+const terminal = {
+	id: "window:42:0",
+	name: "Terminal",
+	thumbnail: null,
+	display_id: "",
+	appIcon: null,
+};
+const api = { getSources: vi.fn(), selectSource: vi.fn() };
 
-		return (key: string, vars?: Record<string, string>) => {
-			if (key === "sourceSelector.loading") return "Loading sources...";
-			if (key === "sourceSelector.emptyTitle") return "No screens or windows found";
-			if (key === "sourceSelector.emptyDescription") {
-				return "If you just granted screen recording permission, reload this picker. On macOS you may need to reopen OpenScreen.";
-			}
-			if (key === "sourceSelector.loadFailedDescription") {
-				return "OpenScreen could not load capture sources. Reload this picker and try again.";
-			}
-			if (key === "sourceSelector.screens") return `Screens (${vars?.count ?? "0"})`;
-			if (key === "sourceSelector.windows") return `Windows (${vars?.count ?? "0"})`;
-			return key;
-		};
-	},
-}));
+beforeEach(() => {
+	api.getSources.mockReset().mockResolvedValue([terminal]);
+	api.selectSource.mockReset();
+	window.electronAPI = api as unknown as typeof window.electronAPI;
+});
+afterEach(cleanup);
 
-describe("SourceSelector", () => {
-	beforeEach(() => {
-		window.electronAPI = {
-			...window.electronAPI,
-			getSources: vi.fn().mockResolvedValue([]),
-			selectSource: vi.fn(),
-		} as typeof window.electronAPI;
-	});
+it("chooses a window with one click, thumbnail or not", async () => {
+	render(<SourceSelector />);
+	fireEvent.click(await screen.findByRole("button", { name: "Terminal" }));
+	expect(api.selectSource).toHaveBeenCalledWith(terminal);
+	expect(api.getSources).toHaveBeenCalledWith(expect.objectContaining({ types: ["window"] }));
+});
 
-	it("shows a retry state when no capture sources are available", async () => {
-		render(<SourceSelector />);
+it("closes on Escape without choosing", () => {
+	const close = vi.spyOn(window, "close").mockImplementation(() => undefined);
+	render(<SourceSelector />);
+	fireEvent.keyDown(window, { key: "Escape" });
+	expect(close).toHaveBeenCalled();
+	expect(api.selectSource).not.toHaveBeenCalled();
+	close.mockRestore();
+});
 
-		await screen.findByText("No screens or windows found");
-		expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
-	});
-
-	it("keeps a source selectable when its thumbnail is unavailable", async () => {
-		const source = {
-			id: "screen:1:0",
-			name: "Display 1",
-			thumbnail: null,
-			display_id: "1",
-			appIcon: null,
-		};
-		window.electronAPI.getSources = vi.fn().mockResolvedValue([source]);
-
-		render(<SourceSelector />);
-
-		const card = await screen.findByRole("button", { name: "Display 1" });
-		expect(card.querySelector("img")).toBeNull();
-		expect(card.querySelector("svg")).toBeInTheDocument();
-		fireEvent.click(card);
-		fireEvent.click(screen.getByRole("button", { name: "Share" }));
-		expect(window.electronAPI.selectSource).toHaveBeenCalledWith(source);
-	});
-
-	it("reloads capture sources from the empty state", async () => {
-		const getSources = vi
-			.fn()
-			.mockResolvedValueOnce([])
-			.mockResolvedValueOnce([
-				{
-					id: "screen:1:0",
-					name: "Display 1",
-					thumbnail: "data:image/png;base64,abc",
-					display_id: "1",
-					appIcon: null,
-				},
-			]);
-		window.electronAPI = {
-			...window.electronAPI,
-			getSources,
-			selectSource: vi.fn(),
-		} as typeof window.electronAPI;
-
-		render(<SourceSelector />);
-
-		await screen.findByText("No screens or windows found");
-		fireEvent.click(screen.getByRole("button", { name: "Reload" }));
-
-		await waitFor(() => {
-			expect(screen.getByText("Display 1")).toBeInTheDocument();
-		});
-		expect(getSources).toHaveBeenCalledTimes(2);
-	});
+it.each([
+	["No open windows.", () => api.getSources.mockResolvedValueOnce([])],
+	["The windows could not be listed.", () => api.getSources.mockRejectedValueOnce(new Error("x"))],
+])("offers another try: %s", async (message, arrange) => {
+	const error = vi.spyOn(console, "error").mockImplementation(() => undefined);
+	arrange();
+	render(<SourceSelector />);
+	await screen.findByText(message);
+	fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+	expect(await screen.findByText("Terminal")).toBeTruthy();
+	error.mockRestore();
 });

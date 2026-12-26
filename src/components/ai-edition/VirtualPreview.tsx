@@ -50,6 +50,7 @@ import {
 	computeZoomPreviewTransform,
 	IDENTITY_ZOOM_TRANSFORM,
 } from "@/lib/ai-edition/timeline/zoom-preview";
+import { setPlaybackClock } from "@/native/nativeSync";
 import {
 	describeMediaError,
 	formatMediaError,
@@ -1448,6 +1449,19 @@ export function VirtualPreview({
 		// re-create the rAF when the active source swaps (by asset id, not src —
 		// two clips can point at distinct assets that resolve to the same URL).
 	}, [activeSource?.id]);
+
+	// What the native view keeps its picture on. The sound, because it can be behind the video
+	// clock for a second or two after a seek while its rate catches up (`steerAudio`).
+	useEffect(() => {
+		setPlaybackClock(() => {
+			const v = videoRef.current;
+			if (!v || v.paused || v.seeking) return null;
+			const audio = primaryAudioRef.current;
+			if (!audio || audio.paused) return v.currentTime;
+			return audio.seeking || audioJumpedRef.current.has(audio) ? null : audio.currentTime;
+		});
+		return () => setPlaybackClock(null);
+	}, []);
 
 	// report the video element up; re-notify (and clear) whenever the active
 	// source changes so the parent doesn't keep a stale node after the keyed

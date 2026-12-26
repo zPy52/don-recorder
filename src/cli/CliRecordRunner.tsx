@@ -12,7 +12,7 @@ import { useScreenRecorder } from "@/hooks/useScreenRecorder";
 import type { CliRecordRequest } from "@/lib/cliContracts";
 import { pickRecordingSource } from "@/lib/cliSourcePick";
 import { portalOwnsSourceSelection } from "@/lib/nativeLinuxRecording";
-import { DEFAULT_PROJECT_APPEARANCE } from "@/lib/projectDefaults";
+import { DEFAULT_PROJECT_APPEARANCE, NEW_PROJECT_CURSOR_SIZE } from "@/lib/projectDefaults";
 import { probeVideoDimensions } from "./loadCliProject";
 import { makeTakeDocument } from "./recordProject";
 
@@ -110,7 +110,11 @@ function buildDefaultProject(session: {
 			...(session.cursorCaptureMode ? { cursorCaptureMode: session.cursorCaptureMode } : {}),
 		},
 		// A new project: it takes the current default format rather than the v2 reading of none.
-		editor: normalizeProjectEditor({ aspectRatio: DEFAULT_PROJECT_APPEARANCE.aspectRatio }),
+		editor: normalizeProjectEditor({
+			aspectRatio: DEFAULT_PROJECT_APPEARANCE.aspectRatio,
+			cursorSize: NEW_PROJECT_CURSOR_SIZE,
+			webcamReactiveZoom: DEFAULT_PROJECT_APPEARANCE.webcamReactiveZoom,
+		}),
 	};
 }
 

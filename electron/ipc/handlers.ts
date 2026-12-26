@@ -55,39 +55,29 @@ import {
 	type ProjectFileResult,
 	type ProjectPathResult,
 } from "../../src/native/contracts";
-import { PRODUCT_NAME } from "../about";
-import {
-	compactSessionNow,
-	configureChatPersistence,
-	createSession,
-	deleteSession,
-	getSessionContextUsage,
-	listSessions,
-	renameSession,
-	rewindToMessage,
-	runChat,
-	selectSession,
-} from "../ai-edition/chat-service";
-import type { CursorTelemetryReader } from "../ai-edition/deep-agent/service";
 import { DocumentService } from "../ai-edition/document-service";
-import { LlmConfigStore } from "../ai-edition/llm-config-store";
-import { StylePresetService } from "../ai-edition/style-preset-service";
+import type { CursorTelemetryReader } from "../ai-edition/document-tools";
 import { AppSettingsStore } from "../app-settings";
 import { writeFileReplacing } from "../atomic-rename";
 import { bringToFront } from "../bringToFront";
 import { CameraPreviewController } from "../cameraPreview";
+import {
+	type CaptureConfig,
+	DEFAULT_CAPTURE_CONFIG,
+	defaultArea,
+	importLegacyAreas,
+	resolveCapture,
+	savedAreaOn,
+} from "../captureConfig";
+import { CaptureFrame, type FrameTarget, frameView } from "../captureFrame";
 import { createRunnerHost } from "../cli/runnerHost";
 import { hideCountdownOverlay, waitForWaylandCountdownRenderer } from "../countdownOverlay";
 import { isDiagnosticModeEnabled, mainLogFile } from "../diagnostics/main-log-file";
 import { createZip } from "../diagnostics/zip";
 import { mainT } from "../i18n";
 import { getInstallChannel } from "../install-channel";
-import {
-	DEFAULT_RECORDINGS_DIR,
-	getRecordingsDirInfo,
-	RECORDINGS_DIR,
-	setRecordingsDir,
-} from "../main";
+import { returnKeyboard, takeKeyboard } from "../macPanel";
+import { DEFAULT_RECORDINGS_DIR, RECORDINGS_DIR } from "../main";
 import { createAppRecorder, pickTakePrefs, takePrefs } from "../mcp/app-recorder";
 import { EditorDocumentHost } from "../mcp/editor-document-host";
 import { frameImages } from "../mcp/frame-images";
@@ -98,6 +88,12 @@ import { McpSettingsStore } from "../mcp/mcp-settings-store";
 import { createMediaTools, type MediaToolDeps, type RecordRequest } from "../mcp/media-tools";
 import { createToolRunner, type McpToolDeps } from "../mcp/openscreen-mcp-server";
 import { RecordingCompletion } from "../mcp/recording-completion";
+import {
+	ADDED_AUDIO_EXTENSIONS,
+	ADDED_VIDEO_EXTENSIONS,
+	alignAddedFile,
+	readAddedFile,
+} from "../media/addedMedia";
 import { type AudioPeaksResult, getAudioPeaks, resolveFfmpeg } from "../media/audioPeaks";
 import {
 	readCursorRecordingFile as readCursorRecordingFileFrom,
@@ -121,7 +117,10 @@ import {
 	type LinuxCaptureSourceKind,
 	LinuxNativeCaptureSession,
 } from "../native-bridge/capture/linuxNativeCaptureSession";
-import { compactCursorTelemetryPauseRanges } from "../native-bridge/cursor/recording/cursorPauseRanges";
+import {
+	compactCursorTelemetryPauseRanges,
+	startCursorTelemetryAt,
+} from "../native-bridge/cursor/recording/cursorPauseRanges";
 import { createCursorRecordingSession } from "../native-bridge/cursor/recording/factory";
 import {
 	isMacCursorHelperUnavailable,
@@ -130,25 +129,23 @@ import {
 import { findLinuxCaptureHelperPath } from "../native-bridge/cursor/recording/pipeWireCursorRecordingSession";
 import type { CursorRecordingSession } from "../native-bridge/cursor/recording/session";
 import { toHelperRect } from "../native-bridge/helperCoordinates";
-import {
-	isMacPickerSourceId,
-	MAC_PICKER_SOURCE_PREFIX,
-	type MacPickerSelection,
-	MacPickerSession,
-	macSystemPickerEnabled,
-	markMacSystemPickerUnavailable,
-} from "../native-bridge/screen/macPickerSession";
 import { readMacScreenCaptureAccess } from "../native-bridge/screen/macScreenAccess";
 import { CompositorViewService } from "../native-bridge/services/compositorViewService";
 import { getMacPermissions, showPermissionsWindow } from "../permissions";
 import { scoreDeviceNameMatch } from "../recording/deviceNameMatching";
 import { recordingStorageProblem } from "../recording/diskSpaceCheck";
+import { endHeldMacHelper, HeldTake } from "../recording/heldMacTake";
 import {
 	linuxCaptureBackend,
 	linuxPortalOwnsSources,
 	resetLinuxCaptureBackendProbe,
 	resolveX11CaptureSource,
 } from "../recording/linuxCaptureBackend";
+import {
+	readNativeMacCameraEmpty,
+	readNativeMacCameraTrack,
+	readNativeMacCameraUnavailable,
+} from "../recording/nativeMacCamera";
 import {
 	describeSalvagedTake,
 	formatDuration,
@@ -183,26 +180,26 @@ import { removeEmptyCaptureOutput } from "../recording/removeEmptyCaptureOutput"
 import { patchWebmDurationOnDisk } from "../recording/webm-duration";
 import { reindexRecordingOnDisk } from "../recording/webm-seek-index";
 import {
-	describeMacPickerSource,
 	describeRecordingSource,
 	enumerationIncludesSourceKind,
 	mergeEnumeratedSources,
-	rememberedPickerSourceName,
 	resolveRecordingSource,
 	restoreRecordingSourceAfterEnumeration,
 	shouldEnumerateRecordingSources,
 	shouldPersistSelectedSource,
 } from "../recording-source-settings";
 import { getSttManager } from "../stt";
-import { countToolCall } from "../usage-ping";
 import { usesWaylandBackend } from "../wayland";
+import { WindowBoundsFollower } from "../windowBounds";
 import {
-	createAreaWindow,
 	createCameraPreviewWindow,
+	createCaptureFrameWindow,
 	createRunnerWindow,
 	getCameraPreviewWindow,
+	getHudDisplay,
 	parkCameraPreviewWindow,
 	resizeCameraPreviewWindow,
+	watchHudVisibility,
 } from "../windows";
 import {
 	assertWindowsUpdateIdle,
@@ -218,10 +215,13 @@ import { registerNativeBridgeHandlers } from "./nativeBridge";
 import { createNativeMacMidCaptureErrorWatch } from "./nativeMacMidCaptureErrorWatch";
 import { registerRecordingPrefsHandlers } from "./recordingPrefs";
 import { RecordingStreamRegistry, registerRecordingStreamHandlers } from "./recordingStream";
-import { type SelectSourceContext, selectSourceWithOwnership } from "./selectSourceOwnership";
+import {
+	bumpSelectSourceGeneration,
+	type SelectSourceContext,
+	selectSourceWithOwnership,
+} from "./selectSourceOwnership";
 
 const PROJECT_FILE_EXTENSION = "openscreen";
-export const SHORTCUTS_FILE = path.join(app.getPath("userData"), "shortcuts.json");
 const RECORDING_FILE_PREFIX = "recording-";
 const RECORDING_SESSION_SUFFIX = ".session.json";
 const ALLOWED_IMPORT_VIDEO_EXTENSIONS = new Set([
@@ -241,9 +241,6 @@ const WINDOWS_SOFTWARE_ENCODER_ADAPTERS_FILE = path.join(
 	app.getPath("userData"),
 	"windows-software-encoder-adapters.json",
 );
-// See the save-recorded-voiceover handler: an upper bound on renderer-supplied
-// bytes written to disk, well past any plausible take.
-const MAX_RECORDED_VOICEOVER_BYTES = 512 * 1024 * 1024;
 // The bundled click-sound samples, staged for the compositor, which reads audio by path and not
 // by renderer URL. These are the only names the staging handler accepts, and they match
 // HIT_FILES in src/lib/ai-edition/clickSound.ts.
@@ -508,13 +505,6 @@ function approveReadableVideoPath(
 	return approveReadableMediaPath(filePath, hasAllowedImportVideoExtension, trustedDirs);
 }
 
-function approveReadableAudioPath(
-	filePath?: string | null,
-	trustedDirs?: string[],
-): Promise<string | null> {
-	return approveReadableMediaPath(filePath, hasAllowedImportAudioExtension, trustedDirs);
-}
-
 /**
  * A path a generic read may use — and NOT a way to obtain one.
  *
@@ -724,7 +714,7 @@ type AttachNativeMacWebcamRecordingInput = {
 	webcamOffsetMs?: number;
 };
 
-import { type Area, isValidArea } from "../../src/lib/captureArea";
+import { type Area, type CaptureFrameState, isValidArea } from "../../src/lib/captureArea";
 
 let captureArea: { id: string; displayId: number; rect: Area } | null = null;
 let selectedSource: SelectedSource | null = null;
@@ -916,13 +906,10 @@ async function removeNativeWindowsCaptureOutputs(
 	}
 }
 let nativeMacCaptureProcess: ChildProcessWithoutNullStreams | null = null;
-/**
- * Apple's system picker session (macOS 15.2+), started on first use and kept for the app's
- * life: the pick it holds cannot leave that process. See macPickerSession.ts.
- */
-let macPickerSession: MacPickerSession | null = null;
 let nativeMacCaptureOutput = "";
 let nativeMacCaptureTargetPath: string | null = null;
+/** Where the helper writes this take's camera. Null for a take without one. */
+let nativeMacCaptureCameraPath: string | null = null;
 let nativeMacCaptureRecordingId: number | null = null;
 let nativeMacCursorOffsetMs = 0;
 let nativeMacCursorCaptureMode: CursorCaptureMode = "editable-overlay";
@@ -1160,53 +1147,14 @@ function resolveAssetBasePath() {
 	}
 }
 
-/** Whether sources come from Apple's picker in this run. */
-function macPickerOwnsSources() {
-	return macSystemPickerEnabled();
+/** A region or a whole display on macOS: the app names these itself, so no enumeration of
+ *  sources can say they are gone. */
+function isMacWholeSource(source: SelectedSource | null): boolean {
+	return process.platform === "darwin" && !!source?.id && !source.id.startsWith("window:");
 }
 
-async function getMacPickerSession(): Promise<MacPickerSession | null> {
-	if (!macPickerOwnsSources()) {
-		return null;
-	}
-	if (macPickerSession) {
-		return macPickerSession;
-	}
-	const helperPath = await findNativeMacCaptureHelperPath();
-	const session = helperPath ? new MacPickerSession(helperPath) : null;
-	if (!session || !(await session.start())) {
-		// A helper that predates `--picker-session`, or none at all: the app's own picker
-		// and the Screen Recording grant, for the rest of this run.
-		console.warn("[mac-picker] falling back to the app's own source picker");
-		markMacSystemPickerUnavailable();
-		return null;
-	}
-	macPickerSession = session;
-	return session;
-}
-
-function selectedSourceFromPick(
-	pick: MacPickerSelection,
-): SelectedSource & { id: string; display_id: string } {
-	const display =
-		pick.displayId !== null
-			? screen.getAllDisplays().find((candidate) => candidate.id === pick.displayId)
-			: undefined;
-	const name =
-		pick.kind === "window" ? pick.title || pick.appName || "Window" : display?.label || "Screen";
-	return {
-		id: `${MAC_PICKER_SOURCE_PREFIX}${pick.kind}:${pick.windowId ?? pick.displayId ?? 0}`,
-		name,
-		display_id: pick.displayId !== null ? String(pick.displayId) : "",
-	};
-}
-
-/** Legacy `window:` ids and a window chosen in Apple's picker. Display picks are not. */
 function isMacWindowCaptureSourceId(sourceId: string | null | undefined) {
-	return (
-		typeof sourceId === "string" &&
-		(sourceId.startsWith("window:") || sourceId.startsWith(`${MAC_PICKER_SOURCE_PREFIX}window:`))
-	);
+	return typeof sourceId === "string" && sourceId.startsWith("window:");
 }
 
 function getSelectedSourceBounds() {
@@ -1218,19 +1166,10 @@ function getSelectedSourceBounds() {
 	// A window take is normalised against the rect the helper is recording. That
 	// rect is seeded from the source frame before the first cursor sample and
 	// replaced by `recording-started.captureBounds`, the ScreenCaptureKit content
-	// rect. The picker's frame and the display bounds must not stay in charge for
-	// the take: either one leaves the pointer above the click (#1130).
+	// rect. The display bounds must not stay in charge for the take: they leave the
+	// pointer above the click (#1130).
 	if (isMacWindowCaptureSourceId(selectedSource?.id) && activeMacCaptureBounds) {
 		return activeMacCaptureBounds;
-	}
-
-	// A pick from Apple's picker carries its own frame; there is no desktopCapturer
-	// display to look up for it. Display picks keep this frame for the whole take.
-	if (isMacPickerSourceId(selectedSource?.id)) {
-		const pick = macPickerSession?.getSelection();
-		if (pick) {
-			return pick.bounds;
-		}
 	}
 
 	const cursor = screen.getCursorScreenPoint();
@@ -1502,15 +1441,7 @@ function shiftPendingCursorTelemetry(offsetMs: number) {
 		return;
 	}
 
-	pendingCursorRecordingData = {
-		...pendingCursorRecordingData,
-		samples: pendingCursorRecordingData.samples
-			.map((sample) => ({
-				...sample,
-				timeMs: Math.max(0, sample.timeMs - offsetMs),
-			}))
-			.sort((a, b) => a.timeMs - b.timeMs),
-	};
+	pendingCursorRecordingData = startCursorTelemetryAt(pendingCursorRecordingData, offsetMs);
 }
 
 function compactPendingCursorTelemetryPauseRanges(
@@ -1845,6 +1776,9 @@ function waitForNativeMacCaptureStart(proc: ChildProcessWithoutNullStreams) {
 		proc.once("close", onClose);
 		proc.once("error", onError);
 		inspectNativeMacCaptureOutput();
+		// A helper opened during the countdown may have died before anyone waited for it.
+		const exit = nativeMacCaptureExits.get(proc);
+		if (exit) onClose(exit.code);
 	});
 }
 
@@ -2094,6 +2028,8 @@ export function registerIpcHandlers(
 		if (!recording && !preparing) cameraPreview.setCaptureAllowed(true);
 		if (!preparing) mcpAppRecorder.recordingChanged(recording, recordingId);
 		onRecordingStateChange?.(recording, sourceName, preparing);
+		// Displays that changed during the take are caught up with once it is over.
+		if (!recording) followDisplays();
 	};
 	const appSettings = new AppSettingsStore(app.getPath("userData"));
 	const broadcastSelectedSource = (source: SelectedSource | null) => {
@@ -2102,6 +2038,7 @@ export function registerIpcHandlers(
 				window.webContents.send("selected-source-changed", source);
 			}
 		}
+		refreshCaptureFrame();
 	};
 	const sameSelectedSource = (left: SelectedSource | null, right: SelectedSource | null) =>
 		left?.id === right?.id && left?.name === right?.name && left?.display_id === right?.display_id;
@@ -2176,7 +2113,10 @@ export function registerIpcHandlers(
 				display_id: currentLive.display_id,
 			};
 			selectedDesktopSource = currentLive;
-		} else if (enumerationIncludesSourceKind(opts?.types, selectedSource?.id)) {
+		} else if (
+			!isMacWholeSource(selectedSource) &&
+			enumerationIncludesSourceKind(opts?.types, selectedSource?.id)
+		) {
 			selectedSource = null;
 			selectedDesktopSource = null;
 			const restored = resolveRecordingSource(
@@ -2207,7 +2147,7 @@ export function registerIpcHandlers(
 			id: source.id,
 			name: source.name,
 			display_id: source.display_id,
-			thumbnail: source.thumbnail ? source.thumbnail.toDataURL() : null,
+			thumbnail: source.thumbnail?.isEmpty() === false ? source.thumbnail.toDataURL() : null,
 			appIcon: source.appIcon ? source.appIcon.toDataURL() : null,
 		}));
 	}
@@ -2247,6 +2187,9 @@ export function registerIpcHandlers(
 				shouldPersist: shouldPersistSelectedSource,
 			},
 		);
+		if (next?.id?.startsWith("window:") && shouldPersistSelectedSource(options)) {
+			saveCapture({ ...captureConfig, mode: "window" });
+		}
 		if (next) {
 			const sourceSelectorWin = getSourceSelectorWindow();
 			if (sourceSelectorWin) {
@@ -2259,126 +2202,283 @@ export function registerIpcHandlers(
 		selectSource(source, options),
 	);
 
-	/**
-	 * The HUD and the notes window belong to this process, not to the helper, so a display
-	 * pick would record them unless the picker is told to leave them out.
-	 */
-	function macPickerExcludedWindowIds() {
-		ensureMacCameraPreviewWindow();
-		const appWindowSourceIds = [getMainWindow(), getNotesWindow(), getCameraPreviewWindow()]
-			.filter((window): window is BrowserWindow => !!window && !window.isDestroyed())
-			.map((window) => window.getMediaSourceId());
-		return collectMacCaptureExcludedWindowIds(appWindowSourceIds);
+	// What will be recorded on macOS: a region, a whole display or a window. The first two need no
+	// enumeration, so they are restored at launch and Record works with them at once.
+	let captureConfig: CaptureConfig = initialCaptureConfig();
+	function initialCaptureConfig(): CaptureConfig {
+		const { capture, lastSource } = appSettings.getSnapshot();
+		if (capture || !lastSource) return capture ?? DEFAULT_CAPTURE_CONFIG;
+		return { ...DEFAULT_CAPTURE_CONFIG, mode: lastSource.kind, displayId: lastSource.displayId };
+	}
+	function saveCapture(next: CaptureConfig) {
+		captureConfig = next;
+		try {
+			appSettings.setCapture(next);
+		} catch (error) {
+			console.warn("Failed to remember what is recorded:", error);
+		}
 	}
 
-	async function presentMacSystemPicker(session: MacPickerSession) {
-		const excludedWindowIds = macPickerExcludedWindowIds();
-		// Out of the way while the picker is up. The HUD window is far larger than the bar
-		// it draws (a transparent reserve above it), and Apple's picker targets windows by
-		// their frame, not by where clicks land -- so that invisible rectangle hid every
-		// window behind it from the picker. Its exclusion from the capture is by window id,
-		// so hiding it does not bring it back into a display pick.
-		const hud = getMainWindow();
-		const hideHud = !!hud && !hud.isDestroyed() && hud.isVisible();
-		if (hideHud) {
-			// Logged both ways: until the picker answers, this window (the HUD, or the editor in
-			// Record mode) is off screen, and a report that stops at this line says the answer
-			// never came (#1021).
-			console.info("[mac-picker] hiding the main window until the picker answers");
-			hud.hide();
-		}
-		let pick: MacPickerSelection | null;
-		try {
-			pick = await session.present(
-				excludedWindowIds,
-				appSettings.getSnapshot().recording.hideDesktopIcons,
-			);
-		} finally {
-			if (hideHud && !hud.isDestroyed()) {
-				hud.showInactive();
-				console.info("[mac-picker] showing the main window again");
-			}
-		}
-		if (!pick) {
-			// Same signal our own picker window sends when it closes without a choice: the HUD
-			// stops waiting to record after a selection.
-			for (const window of BrowserWindow.getAllWindows()) {
-				if (!window.isDestroyed()) {
-					window.webContents.send("source-selector-closed");
-				}
-			}
-			return;
-		}
-		const picked = selectedSourceFromPick(pick);
-		selectedSource = picked;
+	/** Selects a region of a display, or all of it. */
+	function selectCapture(display: Electron.Display, area: Area | null) {
+		const same =
+			selectedSource?.display_id === String(display.id) &&
+			(area
+				? !!captureArea &&
+					selectedSource.id === captureArea.id &&
+					JSON.stringify(captureArea.rect) === JSON.stringify(area)
+				: selectedSource.id === `screen:${display.id}:0`);
+		if (same) return;
+		bumpSelectSourceGeneration(selectSourceGeneration);
+		captureArea = area && {
+			id: `area:${display.id}:${Date.now()}`,
+			displayId: display.id,
+			rect: area,
+		};
+		selectedSource = {
+			id: captureArea?.id ?? `screen:${display.id}:0`,
+			name: area ? `Area ${area.width} × ${area.height}` : display.label || "Entire screen",
+			display_id: String(display.id),
+		};
 		selectedDesktopSource = null;
-		// Written only so the next launch can name it: the pick itself dies with the helper.
-		try {
-			appSettings.setLastSource(describeMacPickerSource(picked, pick.kind));
-		} catch (error) {
-			console.warn("Failed to persist the picked recording source:", error);
-		}
 		broadcastSelectedSource(selectedSource);
 	}
-
-	app.on("will-quit", () => {
-		macPickerSession?.dispose();
-	});
-
-	// For the renderer's own source lists (the AI editor's recording stage): with Apple's
-	// picker they must hand the choice to `open-source-selector` rather than enumerate.
-	ipcMain.handle("uses-system-source-picker", () => macPickerOwnsSources());
-
-	// Named in the HUD and Record mode after a relaunch, while `get-selected-source` still
-	// answers null: the pick cannot be restored, so it is never reported as selected.
-	ipcMain.handle("get-last-picked-source", () =>
-		rememberedPickerSourceName(appSettings.getSnapshot().lastSource, macPickerOwnsSources()),
-	);
-
-	const pickers = new Map<BrowserWindow, Electron.Display>();
-	function closePickers() {
-		const windows = [...pickers.keys()];
-		pickers.clear();
-		for (const win of windows) if (!win.isDestroyed()) win.destroy();
-		const hud = getMainWindow();
-		if (hud && !hud.isDestroyed()) hud.showInactive();
+	function chooseCapture(display: Electron.Display, area: Area | null) {
+		const { width, height } = display.bounds;
+		saveCapture({
+			mode: area ? "area" : "screen",
+			displayId: String(display.id),
+			areas: area
+				? { ...captureConfig.areas, [display.id]: { rect: area, width, height } }
+				: captureConfig.areas,
+		});
+		selectCapture(display, area);
 	}
-	ipcMain.handle("don:open-area", (event) => {
+	function restoreCapture() {
+		const { display, area } = resolveCapture(
+			captureConfig,
+			screen.getAllDisplays(),
+			screen.getPrimaryDisplay(),
+		);
+		selectCapture(display, area);
+	}
+
+	/** A display came, went or changed size: the region follows it, or falls back. */
+	function followDisplays() {
+		if (process.platform !== "darwin" || appRecording) return;
+		if (isMacWholeSource(selectedSource)) restoreCapture();
+		refreshCaptureFrame();
+	}
+	screen.on("display-added", followDisplays);
+	screen.on("display-removed", followDisplays);
+	screen.on("display-metrics-changed", followDisplays);
+
+	// The frame around what will be recorded, for as long as the bar is on screen or a take runs.
+	const captureFrame = new CaptureFrame(createCaptureFrameWindow);
+	let recorderState = { recording: false, paused: false };
+	let choosingArea = false;
+	let selectedWindowBounds: Electron.Rectangle | null = null;
+	const selectedWindow = new WindowBoundsFollower((bounds) => {
+		selectedWindowBounds = bounds;
+		refreshCaptureFrame();
+	});
+	app.on("will-quit", () => selectedWindow.follow(null));
+	function refreshCaptureFrame() {
+		if (process.platform !== "darwin" || choosingArea) return;
+		const hud = getMainWindow();
+		// The bar's page is the recorder, so a take cannot outlive it.
+		if (!hud || hud.isDestroyed()) recorderState = { recording: false, paused: false };
+		const barVisible = !!hud && !hud.isDestroyed() && hud.isVisible();
+		const { recording, paused } = recorderState;
+		const windowId = /^window:(\d+):/.exec(selectedSource?.id ?? "")?.[1];
+		selectedWindow.follow(windowId && (barVisible || recording) ? Number(windowId) : null);
+		const focused = BrowserWindow.getFocusedWindow()?.webContents.getURL() ?? "";
+		captureFrame.show(
+			frameView(
+				frameTarget(),
+				{
+					barVisible,
+					recording,
+					paused,
+					ownWindowFocused: /windowType=(editor|permissions)/.test(focused),
+				},
+				screen.getAllDisplays(),
+			),
+		);
+	}
+	function frameTarget(): FrameTarget<Electron.Display> | null {
+		if (selectedSource?.id?.startsWith("window:")) {
+			return selectedWindowBounds && { kind: "window", bounds: selectedWindowBounds };
+		}
+		const display = screen
+			.getAllDisplays()
+			.find((candidate) => String(candidate.id) === selectedSource?.display_id);
+		if (!display) return null;
+		return captureArea && captureArea.id === selectedSource?.id
+			? { kind: "area", display, area: captureArea.rect }
+			: { kind: "screen", display };
+	}
+	watchHudVisibility(refreshCaptureFrame);
+	app.on("browser-window-focus", refreshCaptureFrame);
+	app.on("browser-window-blur", refreshCaptureFrame);
+	ipcMain.on("don:recorder-state", (event, recording: unknown, paused: unknown) => {
+		if (event.sender !== getMainWindow()?.webContents) return;
+		recorderState = { recording: recording === true, paused: paused === true };
+		refreshCaptureFrame();
+	});
+	ipcMain.handle("don:frame-state", (event) => captureFrame.stateOf(event.sender));
+
+	// Choosing a region happens in the same windows, so it starts exactly where the frame was.
+	ipcMain.handle("don:open-area", async (event) => {
 		if (
 			process.platform !== "darwin" ||
 			event.sender !== getMainWindow()?.webContents ||
-			pickers.size
+			choosingArea ||
+			appRecording
 		)
 			return;
+		if (!(await hasScreenAccess())) return;
+		choosingArea = true;
 		getMainWindow()?.hide();
-		for (const display of screen.getAllDisplays()) {
-			const win = createAreaWindow(display.bounds);
-			pickers.set(win, display);
-			win.once("closed", () => {
-				if (pickers.has(win)) closePickers();
-			});
-		}
+		const current = captureArea?.id === selectedSource?.id ? captureArea : null;
+		const start =
+			screen.getAllDisplays().find(({ id }) => id === current?.displayId) ?? getHudDisplay();
+		const editing = (area: Area | null): CaptureFrameState => ({
+			kind: "area",
+			area,
+			tone: "idle",
+			editing: true,
+		});
+		captureFrame.edit([
+			{
+				display: start,
+				state: editing(current?.rect ?? savedAreaOn(captureConfig, start) ?? defaultArea(start)),
+			},
+			...screen
+				.getAllDisplays()
+				.filter(({ id }) => id !== start.id)
+				.map((display) => ({ display, state: editing(null) })),
+		]);
 	});
-	ipcMain.on("don:finish-area", (event, rect?: Area) => {
+	// The region is being drawn on this display now, so the others let go of theirs.
+	ipcMain.on("don:claim-area", (event) => {
+		const claimed = captureFrame.displayIdOf(event.sender);
+		if (!choosingArea || claimed === null) return;
+		captureFrame.edit(
+			screen
+				.getAllDisplays()
+				.filter(({ id }) => id !== claimed)
+				.map((display) => ({
+					display,
+					state: { kind: "area", area: null, tone: "idle", editing: true },
+				})),
+		);
 		const win = BrowserWindow.fromWebContents(event.sender);
-		const display = win && pickers.get(win);
-		if (!display) return;
-		if (rect && isValidArea(rect, display.bounds)) {
-			const id = "area:" + display.id + ":" + Date.now();
-			captureArea = { id, displayId: display.id, rect };
-			selectedSource = {
-				id,
-				name: "Area " + rect.width + " × " + rect.height,
-				display_id: String(display.id),
-			};
-			selectedDesktopSource = null;
-			broadcastSelectedSource(selectedSource);
+		if (win) takeKeyboard(win);
+	});
+	// The bar's menu needs the arrow keys and Escape while it is open.
+	ipcMain.on("don:hold-keyboard", (event, hold: boolean) => {
+		const hud = getMainWindow();
+		if (process.platform !== "darwin" || !hud || event.sender !== hud.webContents) return;
+		if (hold) takeKeyboard(hud);
+		else returnKeyboard(hud);
+	});
+	ipcMain.on("don:finish-area", (event, choice?: Area | "screen") => {
+		const id = captureFrame.displayIdOf(event.sender);
+		const display = screen.getAllDisplays().find((candidate) => candidate.id === id);
+		if (!choosingArea) return;
+		choosingArea = false;
+		const hud = getMainWindow();
+		if (hud && !hud.isDestroyed()) hud.showInactive();
+		if (display && choice === "screen") chooseCapture(display, null);
+		else if (display && choice && isValidArea(choice as Area, display.bounds)) {
+			const { width, height } = choice as Area;
+			const whole = width === display.bounds.width && height === display.bounds.height;
+			chooseCapture(display, whole ? null : (choice as Area));
 		}
-		closePickers();
+		refreshCaptureFrame();
+	});
+	// Regions the old picker kept in the renderer. Sent once: the renderer then forgets them.
+	ipcMain.handle("don:import-areas", (_event, legacy: Record<string, unknown>) => {
+		if (process.platform !== "darwin") return;
+		const next = importLegacyAreas(
+			captureConfig,
+			legacy,
+			screen.getAllDisplays(),
+			screen.getPrimaryDisplay(),
+		);
+		if (next === captureConfig) return;
+		saveCapture(next);
+		if (!appRecording) restoreCapture();
 	});
 
-	ipcMain.handle("get-selected-source", async () => {
-		if (captureArea && selectedSource?.id === captureArea.id) return selectedSource;
+	/** Records the display the bar is on. Asked again with several displays, the next one. */
+	async function selectScreen(): Promise<boolean> {
+		if (process.platform === "darwin") {
+			if (!(await hasScreenAccess())) return false;
+			const displays = screen.getAllDisplays();
+			const chosen = displays.findIndex(({ id }) => selectedSource?.id === `screen:${id}:0`);
+			chooseCapture(chosen < 0 ? getHudDisplay() : displays[(chosen + 1) % displays.length], null);
+			return true;
+		}
+		const screens = await getSourcesForPickers({
+			types: ["screen"],
+			thumbnailSize: { width: 0, height: 0 },
+		});
+		const here = String(getHudDisplay().id);
+		const picked = screens.find(({ display_id }) => display_id === here) ?? screens[0];
+		return !!picked && (await selectSource(picked)) !== null;
+	}
+	ipcMain.handle("don:select-screen", () => (appRecording ? false : selectScreen()));
+
+	/** Opens the permissions window when macOS will not let anything be recorded. */
+	async function hasScreenAccess(): Promise<boolean> {
+		// Reading it spawns a helper, so a yes is kept: macOS quits the app that loses it.
+		if (process.platform !== "darwin" || screenAccessSeen) return true;
+		await readScreenAccess();
+		if (!screenAccessSeen) showPermissionsWindow();
+		return screenAccessSeen;
+	}
+	async function readScreenAccess() {
+		const { screen: access } = await getMacPermissions().read();
+		screenAccessSeen = access === "granted";
+	}
+	let screenAccessSeen = false;
+	// Now rather than on the first click, which it would hold up for a second.
+	if (process.platform === "darwin" && process.env["HEADLESS"] !== "true") {
+		void readScreenAccess().catch(() => undefined);
+	}
+
+	/** Asked by Record: "ready" once there is something to record and leave to record it. */
+	ipcMain.handle("don:ensure-source", async (): Promise<"ready" | "blocked" | "window-gone"> => {
+		if (await linuxPortalOwnsSources(process.platform, findLinuxCaptureHelperPath(), process.env)) {
+			return "ready";
+		}
+		if (!(await hasScreenAccess())) return "blocked";
+		const chosen = selectedSource;
+		const source = await getSelectedSource();
+		// Never something else than what the bar said: the user sees the change and presses again.
+		if (chosen?.id?.startsWith("window:") && source?.id !== chosen.id) return "window-gone";
+		return source || (await selectScreen()) ? "ready" : "blocked";
+	});
+
+	ipcMain.handle("get-selected-source", getSelectedSource);
+	async function getSelectedSource(): Promise<SelectedSource | null> {
+		if (process.platform !== "darwin") return findSelectedSource();
+		if (isMacWholeSource(selectedSource)) return selectedSource;
+		if (selectedSource || captureConfig.mode === "window") {
+			// The window may be gone, and then the display is recorded instead.
+			const found = await findSelectedSource().catch((error) => {
+				console.warn("Could not look for the recorded window:", error);
+				return null;
+			});
+			if (found) return found;
+		}
+		restoreCapture();
+		return selectedSource;
+	}
+	/** Checks a selection against the sources there are now, or restores the remembered one. */
+	async function findSelectedSource(): Promise<SelectedSource | null> {
 		const previousSelectedSource = selectedSource;
 		if (await linuxPortalOwnsSources(process.platform, findLinuxCaptureHelperPath(), process.env)) {
 			selectedSource = null;
@@ -2387,25 +2487,6 @@ export function registerIpcHandlers(
 				broadcastSelectedSource(null);
 			}
 			return null;
-		}
-		if (macPickerOwnsSources()) {
-			// Apple's picker owns the choice. A pick lives only as long as the helper session
-			// that holds it, so there is nothing to restore -- and enumerating here would ask
-			// for the very Screen Recording grant the picker makes unnecessary. A source the
-			// CLI selected by id in this run is still answered as it is: `record` picks by
-			// name, headless, and keeps the per-take helper.
-			if (!isMacPickerSourceId(selectedSource?.id)) {
-				return selectedDesktopSource ? selectedSource : null;
-			}
-			// A screen pick that would record the current HUD or notes window is no pick at all:
-			// answering null makes the next Record present the picker again (#965).
-			macPickerSession?.forgetSelectionUnlessExcluding(macPickerExcludedWindowIds());
-			if (!macPickerSession?.getSelection()) {
-				selectedSource = null;
-				selectedDesktopSource = null;
-				broadcastSelectedSource(null);
-			}
-			return selectedSource;
 		}
 		const lastSource = appSettings.getSnapshot().lastSource;
 		const liveSelected =
@@ -2456,31 +2537,10 @@ export function registerIpcHandlers(
 			broadcastSelectedSource(selectedSource);
 		}
 		return selectedSource;
-	});
+	}
 
-	const recordingPrefs = registerRecordingPrefsHandlers(
-		defaultRecordingPrefs,
-		getMainWindow,
-		() => BrowserWindow.getAllWindows(),
-		(previous, next) => {
-			// Apple's picker bakes the exclusions into the filter it hands back, so a pick made
-			// before "Hide desktop icons" changed would still record the desktop the old way.
-			// Dropping it makes the HUD ask for a new pick instead of ignoring the toggle.
-			if (
-				previous.hideDesktopIcons !== next.hideDesktopIcons &&
-				isMacPickerSourceId(selectedSource?.id)
-			) {
-				selectedSource = null;
-				broadcastSelectedSource(null);
-			}
-			// Turning system audio on is when its grant becomes wanted: ask now, so the prompt
-			// never lands on a take that is already counting down.
-			if (!previous.systemAudioEnabled && next.systemAudioEnabled && macPickerOwnsSources()) {
-				void getMacPermissions()
-					.askForSystemAudioOnce()
-					.catch((error) => console.warn("[permissions] system audio request failed:", error));
-			}
-		},
+	const recordingPrefs = registerRecordingPrefsHandlers(defaultRecordingPrefs, getMainWindow, () =>
+		BrowserWindow.getAllWindows(),
 	);
 
 	// Asked before every take starts. A disk that fills up mid-take used to be found only
@@ -2502,36 +2562,6 @@ export function registerIpcHandlers(
 			success: false,
 			error: mainT("dialogs", "recording.lowDiskSpace", { availableMb }),
 		};
-	});
-
-	ipcMain.handle("get-recordings-dir", () => getRecordingsDirInfo());
-
-	// The folder comes from the native picker, never from the renderer: everything in it
-	// becomes readable through the media handlers.
-	ipcMain.handle("choose-recordings-dir", async (event) => {
-		const result = await showOpenDialogOver(BrowserWindow.fromWebContents(event.sender), {
-			title: mainT("dialogs", "fileDialogs.selectRecordingsFolder"),
-			defaultPath: RECORDINGS_DIR,
-			properties: ["openDirectory", "createDirectory"],
-		});
-		if (result.canceled || result.filePaths.length === 0) {
-			return { success: false, canceled: true };
-		}
-		try {
-			return { success: true, path: await setRecordingsDir(result.filePaths[0]) };
-		} catch (error) {
-			console.error("Failed to switch recordings folder:", error);
-			return { success: false, message: String(error) };
-		}
-	});
-
-	ipcMain.handle("reset-recordings-dir", async () => {
-		try {
-			return { success: true, path: await setRecordingsDir(null) };
-		} catch (error) {
-			console.error("Failed to reset recordings folder:", error);
-			return { success: false, message: String(error) };
-		}
 	});
 
 	ipcMain.handle("request-camera-access", async () => {
@@ -2618,14 +2648,6 @@ export function registerIpcHandlers(
 			return { opened: false, reason: "portal-owns-selection" };
 		}
 
-		const pickerSession = await getMacPickerSession();
-		if (pickerSession) {
-			// Answered at once: the pick arrives later through `selected-source-changed`, which
-			// is how the HUD already learns about a choice made in our own picker window.
-			void presentMacSystemPicker(pickerSession);
-			return { opened: true };
-		}
-
 		// Chromium's picker can only list sources once THIS process can capture, which on
 		// macOS means granted, and granted before launch: the app's own read is cached for
 		// the life of the process. Anything short of that belongs in the permissions
@@ -2640,7 +2662,8 @@ export function registerIpcHandlers(
 
 		const sourceSelectorWin = getSourceSelectorWindow();
 		if (sourceSelectorWin) {
-			sourceSelectorWin.focus();
+			if (process.platform === "darwin") takeKeyboard(sourceSelectorWin);
+			else sourceSelectorWin.focus();
 			return { opened: true };
 		}
 		createSourceSelectorWindow();
@@ -2700,6 +2723,9 @@ export function registerIpcHandlers(
 	);
 
 	ipcMain.handle("open-notes", async () => {
+		// The bar does not activate the app, and notes are for typing. During a take the app being
+		// filmed stays in front until the notes are clicked.
+		if (process.platform === "darwin" && !appRecording) app.focus({ steal: true });
 		const notesWindow = getNotesWindow();
 		if (notesWindow) {
 			bringToFront(notesWindow);
@@ -2749,11 +2775,22 @@ export function registerIpcHandlers(
 	// Counts the countdowns that showed the overlay, so a Linux hide still waiting on its cleared
 	// frame can tell that a newer countdown has taken the overlay over (`countdownOverlay.ts`).
 	let countdownOverlayShows = 0;
+	/** Resolves with the overlay's first painted frame, else Chromium flashes a black rectangle. */
+	let countdownOverlayPainted: Promise<void> = Promise.resolve();
+	function ensureCountdownOverlayWindow() {
+		const existing = getCountdownOverlayWindow?.();
+		if (existing && !existing.isDestroyed()) return existing;
+		const overlayWindow = createCountdownOverlayWindow();
+		countdownOverlayPainted = new Promise((resolve) => {
+			overlayWindow.once("ready-to-show", () => resolve());
+			overlayWindow.once("closed", () => resolve());
+		});
+		return overlayWindow;
+	}
 	let pendingCountdownShow: { runId: number } | null = null;
 	ipcMain.handle("countdown-overlay-show", async (_, value: number, runId: number) => {
 		countdownOverlayShows += 1;
-		const overlayWindow = getCountdownOverlayWindow?.() ?? createCountdownOverlayWindow();
-		if (overlayWindow.isDestroyed()) return false;
+		const overlayWindow = ensureCountdownOverlayWindow();
 
 		const wayland = usesWaylandBackend(process.platform, app.commandLine, process.env);
 		if (wayland) {
@@ -2765,11 +2802,8 @@ export function registerIpcHandlers(
 			if (pendingCountdownShow !== request) return false;
 			pendingCountdownShow = null;
 			if (!ready) return false;
-		} else if (overlayWindow.webContents.isLoading()) {
-			// Wait for the first frame before showing, else Chromium flashes a black rectangle.
-			await new Promise<void>((resolve) => {
-				overlayWindow.once("ready-to-show", resolve);
-			});
+		} else {
+			await countdownOverlayPainted;
 		}
 
 		if (overlayWindow.isDestroyed()) return false;
@@ -3482,6 +3516,266 @@ export function registerIpcHandlers(
 		},
 	);
 
+	type NativeMacTake = {
+		proc: ChildProcessWithoutNullStreams;
+		recordingId: number;
+		outputPath: string;
+		cameraOutputPath: string | null;
+		helperPath: string;
+		cursorCaptureMode: CursorCaptureMode;
+		cursorStartTimeMs: number;
+	};
+
+	function resetNativeMacTake() {
+		nativeMacCaptureProcess = null;
+		nativeMacCaptureTargetPath = null;
+		nativeMacCaptureCameraPath = null;
+		nativeMacCaptureRecordingId = null;
+		nativeMacCursorOffsetMs = 0;
+		nativeMacCursorCaptureMode = "editable-overlay";
+		nativeMacCursorRecordingStartMs = 0;
+		nativeMacPauseStartedAtMs = null;
+		nativeMacPauseRanges = [];
+		nativeMacIsPaused = false;
+		activeMacCaptureBounds = null;
+	}
+
+	/**
+	 * Starts the helper and everything around it. With `hold` it opens the screen, the
+	 * microphone and the camera and writes nothing until it is told to go.
+	 */
+	async function openNativeMacTake(
+		request: NativeMacRecordingRequest,
+		hold: boolean,
+		wanted: () => boolean = () => true,
+	): Promise<NativeMacTake> {
+		const previous = nativeMacCaptureProcess;
+		if (previous) {
+			const result = await finishExitedNativeMacCaptureBeforeStart(
+				nativeMacCaptureExits.get(previous) ?? null,
+				nativeMacStopInFlight,
+				stopNativeMacRecording,
+			);
+			if (!result.success) throw new Error(result.error);
+		}
+
+		const helperPath = await findNativeMacCaptureHelperPath();
+		if (!helperPath) {
+			throw new Error("Native macOS capture helper is not available.");
+		}
+
+		if (!request?.source?.sourceId) {
+			throw new Error("Native macOS capture request is missing a source.");
+		}
+
+		const recordingId =
+			typeof request.recordingId === "number" && Number.isFinite(request.recordingId)
+				? request.recordingId
+				: Date.now();
+		const outputPath = path.join(RECORDINGS_DIR, `${RECORDING_FILE_PREFIX}${recordingId}.mp4`);
+		// The native writer replaces its destination. A reused ID must never replace a take.
+		const outputExists = await fs.lstat(outputPath).then(
+			() => true,
+			(error: NodeJS.ErrnoException) => {
+				if (error.code !== "ENOENT") throw error;
+				return false;
+			},
+		);
+		if (outputExists) {
+			throw new Error("The recording output already exists.");
+		}
+		const cursorCaptureMode =
+			normalizeCursorCaptureMode(request.cursor?.mode) ?? "editable-overlay";
+		ensureMacCameraPreviewWindow();
+		// Raises the Screen Recording prompt in the app's name the first time. Slow, so only then.
+		if (systemPreferences.getMediaAccessStatus("screen") !== "granted") {
+			await desktopCapturer
+				.getSources({ types: ["screen"], thumbnailSize: { width: 1, height: 1 } })
+				// The helper reports the final ScreenCaptureKit permission status.
+				.catch(() => undefined);
+		}
+		if (request.audio?.microphone?.enabled) {
+			const micStatus = systemPreferences.getMediaAccessStatus("microphone");
+			if (micStatus !== "granted") {
+				await systemPreferences.askForMediaAccess("microphone");
+			}
+		}
+		const sourceDisplay =
+			request.source.type === "display" && typeof request.source.displayId === "number"
+				? (screen.getAllDisplays().find((display) => display.id === request.source.displayId) ??
+					null)
+				: getSelectedDisplay();
+		// Drop the previous take before this lookup. A window with no frame of its
+		// own would otherwise seed the cursor from that take's capture rect.
+		activeMacCaptureBounds = null;
+		const bounds = request.source.bounds ?? sourceDisplay?.bounds ?? getSelectedSourceBounds();
+		const area = request.source.sourceId.startsWith("area:") ? captureArea : null;
+		if (
+			request.source.sourceId.startsWith("area:") &&
+			(!area ||
+				area.id !== request.source.sourceId ||
+				area.displayId !== sourceDisplay?.id ||
+				!sourceDisplay ||
+				!isValidArea(area.rect, sourceDisplay.bounds))
+		) {
+			throw new Error("The screen changed. Select your recording area again.");
+		}
+		const captureExcludedWindowSourceIds: string[] = [];
+		if (request.source.type === "display") {
+			captureExcludedWindowSourceIds.push(...captureFrame.mediaSourceIds());
+			for (const window of [
+				getMainWindow(),
+				getNotesWindow(),
+				getCameraPreviewWindow(),
+				// A held take is filming while the countdown is on screen.
+				hold ? ensureCountdownOverlayWindow() : null,
+			]) {
+				if (window && !window.isDestroyed()) {
+					captureExcludedWindowSourceIds.push(window.getMediaSourceId());
+				}
+			}
+		}
+		// The helper records the camera itself, on the clock its screen and sound already use.
+		const cameraOutputPath = request.webcam?.enabled
+			? path.join(RECORDINGS_DIR, `${RECORDING_FILE_PREFIX}${recordingId}-webcam.mp4`)
+			: null;
+		const config: NativeMacRecordingRequest = {
+			...request,
+			schemaVersion: 1,
+			recordingId,
+			hold,
+			excludedWindowIds: collectMacCaptureExcludedWindowIds(captureExcludedWindowSourceIds),
+			hideDesktopIcons:
+				request.source.type === "display" && appSettings.getSnapshot().recording.hideDesktopIcons,
+			source: {
+				...request.source,
+				bounds,
+				...(area
+					? { type: "region" as const, region: area.rect, bounds: getSelectedSourceBounds() }
+					: {}),
+			},
+			video: {
+				...request.video,
+				hideSystemCursor: cursorCaptureMode === "editable-overlay",
+			},
+			cursor: {
+				mode: cursorCaptureMode,
+			},
+			outputs: {
+				screenPath: outputPath,
+				...(cameraOutputPath ? { webcamPath: cameraOutputPath } : {}),
+				manifestPath: path.join(
+					RECORDINGS_DIR,
+					`${RECORDING_FILE_PREFIX}${recordingId}${RECORDING_SESSION_SUFFIX}`,
+				),
+			},
+		};
+
+		console.info("[native-sck] starting macOS capture", {
+			helperPath,
+			source: config.source,
+			excludedWindowIds: config.excludedWindowIds,
+			audio: config.audio,
+			webcam: config.webcam,
+			cursor: config.cursor,
+			outputPath,
+		});
+
+		await fs.mkdir(RECORDINGS_DIR, { recursive: true });
+		if (!wanted()) throw new Error("The recording was cancelled before it started.");
+		nativeMacCaptureOutput = "";
+		nativeMacCaptureTargetPath = outputPath;
+		nativeMacCaptureCameraPath = cameraOutputPath;
+		nativeMacCaptureRecordingId = recordingId;
+		nativeMacCursorOffsetMs = 0;
+		nativeMacCursorCaptureMode = cursorCaptureMode;
+		nativeMacCursorRecordingStartMs = 0;
+		nativeMacPauseStartedAtMs = null;
+		nativeMacPauseRanges = [];
+		nativeMacIsPaused = false;
+		nativeMacStopInFlight = false;
+		nativeMacPresenterOverlay = { active: false, cameraInterrupted: false };
+		// Before the cursor session samples. A legacy window otherwise normalises
+		// its opening samples against the display (#1130). Display takes stay unset,
+		// so the display bounds remain authoritative.
+		if (isMacWindowCaptureSourceId(selectedSource?.id) && bounds.width > 0 && bounds.height > 0) {
+			activeMacCaptureBounds = bounds;
+		}
+
+		// Beside the capture, not before it: what it samples until the first frame is cut off.
+		const cursorStartTimeMs = Date.now();
+		let cursorStarted: Promise<void> | null = null;
+		if (cursorCaptureMode === "editable-overlay") {
+			nativeMacCursorRecordingStartMs = cursorStartTimeMs;
+			cursorStarted = startCursorRecording(cursorStartTimeMs);
+		} else {
+			pendingCursorRecordingData = null;
+		}
+
+		const proc = spawn(helperPath, [JSON.stringify(config)], {
+			cwd: RECORDINGS_DIR,
+			stdio: ["pipe", "pipe", "pipe"],
+		});
+		nativeMacCaptureProcess = proc;
+		// When the take ends without the user — the helper reported an error or
+		// exited — this drives the renderer's own stop, the same one the tray's Stop
+		// Recording sends: it clears the HUD and surfaces the result.
+		attachNativeMacCaptureOutputDrain(
+			proc,
+			() => {
+				const hudWindow = getMainWindow();
+				if (hudWindow && !hudWindow.isDestroyed()) {
+					hudWindow.webContents.send("stop-recording-from-tray");
+				}
+			},
+			() => {
+				const hudWindow = getMainWindow();
+				if (hudWindow && !hudWindow.isDestroyed()) {
+					hudWindow.webContents.send("native-mac-system-audio-unavailable");
+				}
+			},
+			(active) => {
+				nativeMacPresenterOverlay = updateMacPresenterOverlayState(
+					nativeMacPresenterOverlay,
+					active,
+					request.webcam.enabled,
+				);
+				const hudWindow = getMainWindow();
+				if (hudWindow && !hudWindow.isDestroyed()) {
+					hudWindow.webContents.send("native-mac-presenter-overlay-changed", {
+						recordingId,
+						...nativeMacPresenterOverlay,
+					});
+				}
+			},
+		);
+		await cursorStarted;
+		return {
+			proc,
+			recordingId,
+			outputPath,
+			cameraOutputPath,
+			helperPath,
+			cursorCaptureMode,
+			cursorStartTimeMs,
+		};
+	}
+
+	const heldMacTake = new HeldTake<NativeMacTake>(async (take) => {
+		await endHeldMacHelper(take.proc, [take.outputPath, take.cameraOutputPath]);
+		await stopCursorRecording();
+		pendingCursorRecordingData = null;
+		resetNativeMacTake();
+	});
+
+	/** Opens the next take while the countdown runs. A failure is reported by its start. */
+	ipcMain.handle("prepare-native-mac-recording", (_, request: NativeMacRecordingRequest) => {
+		if (process.platform !== "darwin" || nativeMacStartInFlight) return;
+		heldMacTake.hold(JSON.stringify(request), (wanted) => openNativeMacTake(request, true, wanted));
+	});
+
+	ipcMain.handle("cancel-native-mac-prepare", () => heldMacTake.cancel());
+
 	ipcMain.handle("start-native-mac-recording", async (_, request: NativeMacRecordingRequest) => {
 		if (process.platform !== "darwin") {
 			return { success: false, error: "Native macOS capture requires macOS." };
@@ -3490,225 +3784,13 @@ export function registerIpcHandlers(
 			return { success: false, error: "Native macOS capture is already running." };
 		}
 		nativeMacStartInFlight = true;
+		let take: NativeMacTake | null = null;
 		try {
-			const previous = nativeMacCaptureProcess;
-			if (previous) {
-				const result = await finishExitedNativeMacCaptureBeforeStart(
-					nativeMacCaptureExits.get(previous) ?? null,
-					nativeMacStopInFlight,
-					stopNativeMacRecording,
-				);
-				if (!result.success) {
-					return result;
-				}
-			}
-
-			const helperPath = await findNativeMacCaptureHelperPath();
-			if (!helperPath) {
-				return { success: false, error: "Native macOS capture helper is not available." };
-			}
-
-			if (!request?.source?.sourceId) {
-				return { success: false, error: "Native macOS capture request is missing a source." };
-			}
-
-			const recordingId =
-				typeof request.recordingId === "number" && Number.isFinite(request.recordingId)
-					? request.recordingId
-					: Date.now();
-			const outputPath = path.join(RECORDINGS_DIR, `${RECORDING_FILE_PREFIX}${recordingId}.mp4`);
-			// The native writer replaces its destination. A reused ID must never replace a take.
-			const outputExists = await fs.lstat(outputPath).then(
-				() => true,
-				(error: NodeJS.ErrnoException) => {
-					if (error.code !== "ENOENT") throw error;
-					return false;
-				},
-			);
-			if (outputExists) {
-				return { success: false, error: "The recording output already exists." };
-			}
-			const cursorCaptureMode =
-				normalizeCursorCaptureMode(request.cursor?.mode) ?? "editable-overlay";
-			// A source from Apple's picker records through the session that holds the pick,
-			// and needs no Screen Recording grant -- so nothing here may go near one.
-			ensureMacCameraPreviewWindow();
-			const pickerSession = isMacPickerSourceId(request.source.sourceId) ? macPickerSession : null;
-			// Normally caught by `get-selected-source` first; this is the last word (#965).
-			pickerSession?.forgetSelectionUnlessExcluding(macPickerExcludedWindowIds());
-			const pick = pickerSession?.getSelection() ?? null;
-			if (isMacPickerSourceId(request.source.sourceId) && !pick) {
-				selectedSource = null;
-				broadcastSelectedSource(null);
-				return {
-					success: false,
-					error: "The screen or window you picked is no longer available. Pick it again.",
-				};
-			}
-			if (!pickerSession) {
-				try {
-					await desktopCapturer.getSources({
-						types: ["screen"],
-						thumbnailSize: { width: 1, height: 1 },
-					});
-				} catch {
-					// The helper reports the final ScreenCaptureKit permission status.
-				}
-			}
-			// A picked take records system audio from a Core Audio tap, under its own "System
-			// Audio Recording Only" grant (see SystemAudioTap.swift). The helper raises that
-			// prompt itself if it was never answered, so note it: the permissions window then
-			// offers System Settings rather than a prompt macOS will not show again.
-			if (pickerSession && request.audio?.system?.enabled) {
-				getMacPermissions().noteRequested("systemAudio");
-			}
-			if (request.audio?.microphone?.enabled) {
-				const micStatus = systemPreferences.getMediaAccessStatus("microphone");
-				if (micStatus !== "granted") {
-					await systemPreferences.askForMediaAccess("microphone");
-				}
-			}
-			const sourceDisplay =
-				request.source.type === "display" && typeof request.source.displayId === "number"
-					? (screen.getAllDisplays().find((display) => display.id === request.source.displayId) ??
-						null)
-					: getSelectedDisplay();
-			// Drop the previous take before this lookup. A window with no frame of its
-			// own would otherwise seed the cursor from that take's capture rect.
-			activeMacCaptureBounds = null;
-			const bounds =
-				pick?.bounds ?? request.source.bounds ?? sourceDisplay?.bounds ?? getSelectedSourceBounds();
-			const area = request.source.sourceId.startsWith("area:") ? captureArea : null;
-			if (
-				request.source.sourceId.startsWith("area:") &&
-				(!area ||
-					area.id !== request.source.sourceId ||
-					area.displayId !== sourceDisplay?.id ||
-					!sourceDisplay ||
-					!isValidArea(area.rect, sourceDisplay.bounds))
-			) {
-				return { success: false, error: "The screen changed. Select your recording area again." };
-			}
-			const captureExcludedWindowSourceIds: string[] = [];
-			if (request.source.type === "display") {
-				for (const window of [getMainWindow(), getNotesWindow(), getCameraPreviewWindow()]) {
-					if (window && !window.isDestroyed()) {
-						captureExcludedWindowSourceIds.push(window.getMediaSourceId());
-					}
-				}
-			}
-			const config: NativeMacRecordingRequest = {
-				...request,
-				schemaVersion: 1,
-				recordingId,
-				excludedWindowIds: collectMacCaptureExcludedWindowIds(captureExcludedWindowSourceIds),
-				hideDesktopIcons:
-					request.source.type === "display" && appSettings.getSnapshot().recording.hideDesktopIcons,
-				source: {
-					...request.source,
-					bounds,
-					...(area
-						? { type: "region" as const, region: area.rect, bounds: getSelectedSourceBounds() }
-						: {}),
-				},
-				video: {
-					...request.video,
-					hideSystemCursor: cursorCaptureMode === "editable-overlay",
-				},
-				webcam: {
-					...request.webcam,
-					enabled: false,
-				},
-				cursor: {
-					mode: cursorCaptureMode,
-				},
-				outputs: {
-					screenPath: outputPath,
-					manifestPath: path.join(
-						RECORDINGS_DIR,
-						`${RECORDING_FILE_PREFIX}${recordingId}${RECORDING_SESSION_SUFFIX}`,
-					),
-				},
-			};
-
-			console.info("[native-sck] starting macOS capture", {
-				helperPath,
-				source: config.source,
-				excludedWindowIds: config.excludedWindowIds,
-				audio: config.audio,
-				webcam: config.webcam,
-				cursor: config.cursor,
-				outputPath,
-			});
-
-			await fs.mkdir(RECORDINGS_DIR, { recursive: true });
-			nativeMacCaptureOutput = "";
-			nativeMacCaptureTargetPath = outputPath;
-			nativeMacCaptureRecordingId = recordingId;
-			nativeMacCursorOffsetMs = 0;
-			nativeMacCursorCaptureMode = cursorCaptureMode;
-			nativeMacCursorRecordingStartMs = 0;
-			nativeMacPauseStartedAtMs = null;
-			nativeMacPauseRanges = [];
-			nativeMacIsPaused = false;
-			nativeMacStopInFlight = false;
-			nativeMacPresenterOverlay = { active: false, cameraInterrupted: false };
-			// Before the cursor session samples. A legacy window otherwise normalises
-			// its opening samples against the display, and a picker window would keep
-			// the picker's frame after the helper has reported the content rect it is
-			// actually recording (#1130). Display takes stay unset, so the display
-			// bounds remain authoritative.
-			if (isMacWindowCaptureSourceId(selectedSource?.id) && bounds.width > 0 && bounds.height > 0) {
-				activeMacCaptureBounds = bounds;
-			}
-
-			const cursorStartTimeMs = Date.now();
-			if (cursorCaptureMode === "editable-overlay") {
-				nativeMacCursorRecordingStartMs = cursorStartTimeMs;
-				await startCursorRecording(cursorStartTimeMs);
-			} else {
-				pendingCursorRecordingData = null;
-			}
-
-			const proc = pickerSession
-				? pickerSession.startTake(config)
-				: spawn(helperPath, [JSON.stringify(config)], {
-						cwd: RECORDINGS_DIR,
-						stdio: ["pipe", "pipe", "pipe"],
-					});
-			nativeMacCaptureProcess = proc;
-			// When the take ends without the user — the helper reported an error or
-			// exited — this drives the renderer's own stop, the same one the tray's Stop
-			// Recording sends: it clears the HUD and surfaces the result.
-			attachNativeMacCaptureOutputDrain(
-				proc,
-				() => {
-					const hudWindow = getMainWindow();
-					if (hudWindow && !hudWindow.isDestroyed()) {
-						hudWindow.webContents.send("stop-recording-from-tray");
-					}
-				},
-				() => {
-					const hudWindow = getMainWindow();
-					if (hudWindow && !hudWindow.isDestroyed()) {
-						hudWindow.webContents.send("native-mac-system-audio-unavailable");
-					}
-				},
-				(active) => {
-					nativeMacPresenterOverlay = updateMacPresenterOverlayState(
-						nativeMacPresenterOverlay,
-						active,
-						request.webcam.enabled,
-					);
-					const hudWindow = getMainWindow();
-					if (hudWindow && !hudWindow.isDestroyed()) {
-						hudWindow.webContents.send("native-mac-presenter-overlay-changed", {
-							recordingId,
-							...nativeMacPresenterOverlay,
-						});
-					}
-				},
-			);
+			take = await heldMacTake.claim(JSON.stringify(request));
+			if (take) take.proc.stdin.write("go\n");
+			else take = await openNativeMacTake(request, false);
+			const { proc, recordingId, outputPath, cameraOutputPath, helperPath } = take;
+			const { cursorCaptureMode, cursorStartTimeMs } = take;
 
 			const captureStartedAtMs = (await waitForNativeMacCaptureStart(proc)) ?? Date.now();
 			const microphoneDefaulted =
@@ -3735,6 +3817,13 @@ export function registerIpcHandlers(
 			if (microphoneNotFound) {
 				console.warn("[native-sck] recording without the microphone; macOS lists no audio input");
 			}
+			const cameraUnavailable = cameraOutputPath
+				? readNativeMacCameraUnavailable(nativeMacCaptureOutput)
+				: null;
+			if (cameraUnavailable) {
+				nativeMacCaptureCameraPath = null;
+				console.warn("[native-sck] the helper could not record the camera:", cameraUnavailable);
+			}
 			nativeMacCursorOffsetMs =
 				cursorCaptureMode === "editable-overlay"
 					? Math.max(0, captureStartedAtMs - cursorStartTimeMs)
@@ -3753,22 +3842,19 @@ export function registerIpcHandlers(
 				microphoneDefaulted,
 				microphoneUnavailable,
 				microphoneNotFound,
+				...(cameraUnavailable ? { cameraUnavailable } : {}),
 			};
 		} catch (error) {
 			console.error("Failed to start native macOS recording:", error);
-			const failedOutputPath = nativeMacCaptureTargetPath;
+			// Nothing of this take was opened, and a take before it may still be there.
+			if (!take) {
+				return { success: false, error: error instanceof Error ? error.message : String(error) };
+			}
+			const failedOutputPaths = [nativeMacCaptureTargetPath, nativeMacCaptureCameraPath];
 			nativeMacCaptureProcess?.kill();
-			nativeMacCaptureProcess = null;
-			nativeMacCaptureTargetPath = null;
-			nativeMacCaptureRecordingId = null;
-			nativeMacCursorOffsetMs = 0;
-			nativeMacCursorCaptureMode = "editable-overlay";
-			nativeMacCursorRecordingStartMs = 0;
-			nativeMacPauseStartedAtMs = null;
-			nativeMacPauseRanges = [];
-			nativeMacIsPaused = false;
-			if (failedOutputPath) {
-				await removeEmptyCaptureOutput(failedOutputPath);
+			resetNativeMacTake();
+			for (const failedOutputPath of failedOutputPaths) {
+				if (failedOutputPath) await removeEmptyCaptureOutput(failedOutputPath);
 			}
 			await stopCursorRecording();
 			return { success: false, error: error instanceof Error ? error.message : String(error) };
@@ -4097,6 +4183,7 @@ export function registerIpcHandlers(
 
 		const proc = nativeMacCaptureProcess;
 		const preferredPath = nativeMacCaptureTargetPath;
+		const cameraPath = nativeMacCaptureCameraPath;
 		const recordingId = nativeMacCaptureRecordingId ?? Date.now();
 		const cursorCaptureMode = nativeMacCursorCaptureMode;
 
@@ -4126,7 +4213,7 @@ export function registerIpcHandlers(
 			if (discard) {
 				pendingCursorRecordingData = null;
 				await Promise.all(
-					nativeMacDiscardTargets(stopResult, preferredPath).map((target) =>
+					nativeMacDiscardTargets(stopResult, preferredPath, cameraPath).map((target) =>
 						fs.rm(target, { force: true }),
 					),
 				);
@@ -4190,6 +4277,24 @@ export function registerIpcHandlers(
 					truncatedBytes: salvage.truncatedBytes,
 				});
 			}
+			let camera: { path: string; offsetMs: number } | null = null;
+			if (cameraPath) {
+				const helperOutput = nativeMacCaptureOutputs.get(proc) ?? "";
+				const track = readNativeMacCameraTrack(helperOutput);
+				// A helper that died leaves the camera in the same fragmented shape as the screen.
+				const readable = track ? await salvageNativeMacCapture(track.path) : null;
+				if (track && readable?.ok) {
+					// The document stores whole milliseconds; a fraction fails its schema.
+					camera = { path: track.path, offsetMs: Math.round(track.offsetMs) };
+				}
+				const problem = camera
+					? track?.interruption && `The camera stopped early: ${track.interruption}.`
+					: `The camera was not saved: ${readNativeMacCameraEmpty(helperOutput) ?? (readable && !readable.ok ? readable.reason : "the recorder reported no camera file")}`;
+				if (problem) {
+					console.warn("[native-sck]", problem);
+					warning = [warning, problem].filter(Boolean).join("\n\n");
+				}
+			}
 			if (nativeMacPresenterOverlay.cameraInterrupted) {
 				warning = [warning, mainT("common", "presenterOverlay.interruptedDescription")]
 					.filter(Boolean)
@@ -4224,6 +4329,7 @@ export function registerIpcHandlers(
 
 			const session: RecordingSession = {
 				screenVideoPath,
+				...(camera ? { webcamVideoPath: camera.path, webcamOffsetMs: camera.offsetMs } : {}),
 				createdAt: recordingId,
 				cursorCaptureMode,
 				...(isValidDurationMs(durationMs) ? { screenDurationMs: durationMs } : {}),
@@ -4238,7 +4344,10 @@ export function registerIpcHandlers(
 			await writeAlongside("session manifest", sessionManifestPath, () =>
 				fs.writeFile(sessionManifestPath, JSON.stringify(session, null, 2), "utf-8"),
 			);
-			await registerRecordingMediaLinks(screenVideoPath, { cursorCaptureMode });
+			await registerRecordingMediaLinks(screenVideoPath, {
+				...(camera ? { webcamVideoPath: camera.path, webcamOffsetMs: camera.offsetMs } : {}),
+				cursorCaptureMode,
+			});
 
 			return {
 				success: true,
@@ -4257,18 +4366,7 @@ export function registerIpcHandlers(
 		} finally {
 			nativeMacStopInFlight = false;
 			// A normal stop can keep the take for one retry when the user next starts a recording.
-			if (!retrySalvage) {
-				nativeMacCaptureProcess = null;
-				nativeMacCaptureTargetPath = null;
-				nativeMacCaptureRecordingId = null;
-				nativeMacCursorOffsetMs = 0;
-				nativeMacCursorCaptureMode = "editable-overlay";
-				nativeMacCursorRecordingStartMs = 0;
-				nativeMacPauseStartedAtMs = null;
-				nativeMacPauseRanges = [];
-				nativeMacIsPaused = false;
-				activeMacCaptureBounds = null;
-			}
+			if (!retrySalvage) resetNativeMacTake();
 			const source = selectedSource || { name: "Screen" };
 			setAppRecording(false, source.name);
 		}
@@ -4534,47 +4632,6 @@ export function registerIpcHandlers(
 		};
 	}
 
-	ipcMain.handle("store-recorded-video", async (_, videoData: ArrayBuffer, fileName: string) => {
-		try {
-			return await storeRecordedSessionFiles({
-				screen: { videoData, fileName },
-				createdAt: Date.now(),
-			});
-		} catch (error) {
-			console.error("Failed to store recorded video:", error);
-			return {
-				success: false,
-				message: "Failed to store recorded video",
-				error: String(error),
-			};
-		}
-	});
-
-	ipcMain.handle("get-recorded-video-path", async () => {
-		try {
-			if (currentRecordingSession?.screenVideoPath) {
-				return { success: true, path: currentRecordingSession.screenVideoPath };
-			}
-
-			const files = await fs.readdir(RECORDINGS_DIR);
-			const videoFiles = files.filter(
-				(file) => file.endsWith(".webm") && !file.endsWith("-webcam.webm"),
-			);
-
-			if (videoFiles.length === 0) {
-				return { success: false, message: "No recorded video found" };
-			}
-
-			const latestVideo = videoFiles.sort().reverse()[0];
-			const videoPath = path.join(RECORDINGS_DIR, latestVideo);
-
-			return { success: true, path: videoPath };
-		} catch (error) {
-			console.error("Failed to get video path:", error);
-			return { success: false, message: "Failed to get video path", error: String(error) };
-		}
-	});
-
 	ipcMain.handle(
 		"set-recording-state",
 		async (
@@ -4605,39 +4662,6 @@ export function registerIpcHandlers(
 			return { success: true };
 		},
 	);
-
-	ipcMain.handle("get-cursor-telemetry", async (_, videoPath?: string) => {
-		const targetVideoPath = resolveApprovedVideoPath(
-			videoPath ?? currentRecordingSession?.screenVideoPath,
-		);
-		if (!targetVideoPath) {
-			return { success: true, samples: [] };
-		}
-
-		return readCursorTelemetryFile(targetVideoPath);
-	});
-
-	// Protocol allowlist. `shell.openExternal` hands the string to the OS handler,
-	// so `file:`, `ms-msdt:`, a UNC path, or any registered custom scheme is a
-	// launch primitive — the renderer runs with webSecurity:false and now renders
-	// model-generated content, so "the renderer is trusted" is not a strong enough
-	// premise to skip this. http/https/mailto is everything the app actually opens.
-	const EXTERNAL_URL_PROTOCOLS = new Set(["http:", "https:", "mailto:"]);
-
-	ipcMain.handle("open-external-url", async (_, url: string) => {
-		try {
-			const parsed = new URL(url);
-			if (!EXTERNAL_URL_PROTOCOLS.has(parsed.protocol)) {
-				console.warn(`Refused to open external URL with protocol ${parsed.protocol}`);
-				return { success: false, error: `Unsupported URL protocol: ${parsed.protocol}` };
-			}
-			await shell.openExternal(parsed.toString());
-			return { success: true };
-		} catch (error) {
-			console.error("Failed to open URL:", error);
-			return { success: false, error: String(error) };
-		}
-	});
 
 	// Return base path for assets so renderer can resolve file:// paths in production
 	ipcMain.handle("get-asset-base-path", () => {
@@ -4802,84 +4826,6 @@ export function registerIpcHandlers(
 		}
 	});
 
-	// Import an external audio file (voiceover / BGM / SFX) — issue #350. Driven by
-	// the timeline's "Add audio" tool: audio is a timeline overlay (like an
-	// annotation), not a media-tab clip, so it has its own audio-only picker and the
-	// renderer adds it as a kind:"audio" asset + track at the playhead.
-	ipcMain.handle("open-audio-file-picker", async (event) => {
-		try {
-			const dialogOptions: Electron.OpenDialogOptions = {
-				title: mainT("dialogs", "fileDialogs.selectAudio"),
-				defaultPath: RECORDINGS_DIR,
-				filters: [
-					{
-						name: mainT("dialogs", "fileDialogs.audioFiles"),
-						extensions: ["mp3", "wav", "m4a", "aac", "flac", "ogg", "opus"],
-					},
-					{ name: mainT("dialogs", "fileDialogs.allFiles"), extensions: ["*"] },
-				],
-				properties: ["openFile"],
-			};
-			const result = await showOpenDialogOver(
-				BrowserWindow.fromWebContents(event.sender),
-				dialogOptions,
-			);
-
-			if (result.canceled || result.filePaths.length === 0) {
-				return { success: false, canceled: true };
-			}
-
-			const normalizedPath = await approveReadableAudioPath(result.filePaths[0]);
-			if (!normalizedPath) {
-				return {
-					success: false,
-					message: "Selected file is not a supported readable audio file",
-				};
-			}
-
-			return {
-				success: true,
-				path: normalizedPath,
-			};
-		} catch (error) {
-			console.error("Failed to open audio file picker:", error);
-			return {
-				success: false,
-				message: "Failed to open audio file picker",
-				error: String(error),
-			};
-		}
-	});
-
-	// In-editor voiceover recording: the renderer hands over the raw MediaRecorder
-	// blob (webm/opus) and gets back the path it landed at, under the recordings
-	// dir so it lives with the project's other media and survives relaunches.
-	ipcMain.handle("save-recorded-voiceover", async (_event, data: ArrayBuffer) => {
-		try {
-			if (!(data instanceof ArrayBuffer) || data.byteLength === 0) {
-				return { success: false, message: "Empty recording" };
-			}
-			// A cap, because this writes renderer-supplied bytes straight to disk. An
-			// hour of Opus is a few tens of MB, so 512 MB is far past any real take
-			// and still refuses a runaway or malformed payload before it is buffered.
-			if (data.byteLength > MAX_RECORDED_VOICEOVER_BYTES) {
-				return { success: false, message: "Recording too large" };
-			}
-			await fs.mkdir(RECORDINGS_DIR, { recursive: true });
-			const fileName = `voiceover-${new Date().toISOString().replace(/[:.]/g, "-")}.webm`;
-			const target = path.join(RECORDINGS_DIR, fileName);
-			await fs.writeFile(target, Buffer.from(data));
-			return { success: true, path: target };
-		} catch (error) {
-			console.error("Failed to save recorded voiceover:", error);
-			return {
-				success: false,
-				message: "Failed to save recorded voiceover",
-				error: String(error),
-			};
-		}
-	});
-
 	// The two click-sound samples the editor ships (src/lib/ai-edition/clickSound.ts). The
 	// compositor reads its audio from the filesystem, not from a renderer URL, so the bundled
 	// bytes are staged here once and the absolute path handed back. Renderer bytes like the
@@ -5001,7 +4947,7 @@ export function registerIpcHandlers(
 				// Same approval gate as every other read of a renderer-supplied path.
 				const normalizedPath = readableApprovedPath(filePath);
 				if (!normalizedPath) {
-					return { success: false, message: "File path is not approved" };
+					return { success: false, denied: true, message: "File path is not approved" };
 				}
 				const peaks = await getAudioPeaks(normalizedPath, durationSec);
 				return { success: true, peaks };
@@ -5530,63 +5476,15 @@ export function registerIpcHandlers(
 		return { success: true };
 	}
 
-	// Keep the native Windows/Linux window-control overlay in the app's theme
-	// colours. The renderer sends the resolved CSS values so the palette stays in
-	// one place. No-op on macOS (traffic lights aren't tintable) and on any window
-	// that wasn't created with an overlay, which is what setTitleBarOverlay throws on.
-	ipcMain.on("set-titlebar-overlay", (event, color: string, symbolColor: string) => {
-		try {
-			BrowserWindow.fromWebContents(event.sender)?.setTitleBarOverlay({ color, symbolColor });
-		} catch {
-			// Best-effort cosmetic.
-		}
-	});
-
-	ipcMain.handle("get-shortcuts", async () => {
-		try {
-			const data = await fs.readFile(SHORTCUTS_FILE, "utf-8");
-			return JSON.parse(data);
-		} catch {
-			return null;
-		}
-	});
-
-	ipcMain.handle("save-shortcuts", async (_, shortcuts: unknown) => {
-		try {
-			await fs.writeFile(SHORTCUTS_FILE, JSON.stringify(shortcuts, null, 2), "utf-8");
-			return { success: true };
-		} catch (error) {
-			console.error("Failed to save shortcuts:", error);
-			return { success: false, error: String(error) };
-		}
-	});
-
-	ipcMain.handle(
-		"save-diagnostic",
-		async (
-			event,
-			payload: { error: string; stack?: string; projectState: unknown; logs: string[] },
-		) => exportDiagnosticFile(payload, BrowserWindow.fromWebContents(event.sender)),
-	);
-
-	// Same one-instance rule: the service serialises its writes per instance. The folder is
-	// in Documents, not userData, because presets are files users are meant to find and share.
-	const stylePresets = new StylePresetService(
-		path.join(app.getPath("documents"), `${PRODUCT_NAME} Presets`),
-	);
-
 	// One instance each, not one per call. DocumentService serialises saves of a
 	// project through a per-INSTANCE queue (see its writeProject comment — this
 	// race destroyed two real project files), so a second instance means a second
 	// queue racing for the same path: temp+rename still keeps the file valid, but
 	// a save can land under a concurrent one and be silently lost.
-	const chatProjectsRoot = path.join(app.getPath("userData"), "projects");
-	configureChatPersistence(chatProjectsRoot);
 	const aiEditionDocuments = new DocumentService(
-		chatProjectsRoot,
+		path.join(app.getPath("userData"), "projects"),
 		DEFAULT_RECORDINGS_DIR,
 		approveDocumentMedia,
-		() => stylePresets.newProjectAppearance(),
 		true,
 	);
 
@@ -5628,32 +5526,41 @@ export function registerIpcHandlers(
 		throw new Error("Unknown edit action");
 	});
 
-	// LlmConfigStore is single-instance for a duller reason — its constructor does
-	// two sync readFileSync plus a safeStorage decrypt, and it was running on every
-	// chat message. But it must also stay UNBUILT until something actually needs it:
-	// on macOS that decrypt is backed by a Keychain item, so constructing it at
-	// startup made every launch prompt for Keychain access, including for users who
-	// never open the AI layer at all. (The prompt repeats because an unsigned or
-	// ad-hoc-signed build has no stable code identity for the item's ACL to trust —
-	// signing is the other half of that fix, and is not this function's business.)
-	// Memoised, so the "one instance" guarantee above still holds.
-	let aiEditionLlmConfigInstance: LlmConfigStore | null = null;
-	const getAiEditionLlmConfig = (): LlmConfigStore => {
-		if (!aiEditionLlmConfigInstance) {
-			aiEditionLlmConfigInstance = new LlmConfigStore(app.getPath("userData"));
-		}
-		return aiEditionLlmConfigInstance;
-	};
+	ipcMain.handle("don:pick-media", async (event) => {
+		if (!isEditorSender(event)) throw new Error("Editor only");
+		const picked = await showOpenDialogOver(BrowserWindow.fromWebContents(event.sender), {
+			title: "Add a camera or sound file",
+			filters: [
+				{
+					name: "Video and sound",
+					extensions: [...ADDED_VIDEO_EXTENSIONS, ...ADDED_AUDIO_EXTENSIONS],
+				},
+			],
+			properties: ["openFile", "multiSelections"],
+		});
+		return picked.canceled ? [] : picked.filePaths;
+	});
 
-	// The local MCP server offers the agent's tools to MCP clients the user runs
+	// Picked, or dropped on the timeline. Granted once ffmpeg has read it as media.
+	ipcMain.handle(
+		"don:read-media",
+		async (event, filePath: string, project: Pick<AxcutDocument, "assets" | "timeline">) => {
+			if (!isEditorSender(event)) throw new Error("Editor only");
+			const file = await readAddedFile(filePath, path.join(RECORDINGS_DIR, "added"));
+			approveFilePath(file.path);
+			const assets = project.assets.filter((asset) => readableApprovedPath(asset.originalPath));
+			return { file, ...(await alignAddedFile({ ...project, assets }, file)) };
+		},
+	);
+
+	// The local MCP server offers the document tools to MCP clients the user runs
 	// (Claude Code, Codex…), on any project: the open one through the editor, the
 	// rest through the same DocumentService instance as every other save (see
-	// above for why there is only one). Built here because this is where the agent's own
+	// above for why there is only one). Built here because this is where the tools'
 	// dependencies live, but NOT started here: the headless CLI shares this
 	// function and must never bind the port a running app is listening on.
 	// `main.ts` starts it. Its writes have their own switch, off by default and
-	// read on every call: "MCP edits", separate from the in-app agent's "Agent edits",
-	// so turning the server on grants a client read access and nothing more.
+	// read on every call: "Allow edits" in the MCP server menu. Turning the server on grants a client read access and nothing more.
 	const mcpSettings = new McpSettingsStore(app.getPath("userData"), safeStorage);
 	const mcpToolDeps: McpToolDeps = {
 		transport: "http",
@@ -5665,7 +5572,6 @@ export function registerIpcHandlers(
 		checkShaderEffect: (code, params, image) =>
 			loudnessService.checkShaderEffect(code, params, image),
 		storeEffectImage: keepEffectImage,
-		stylePresets: () => stylePresets.list(),
 		// The editor's own engine, in this process: `openscreen mcp` transcribes without the app.
 		transcribe: (request) => getSttManager().transcribe(request),
 		version: app.getVersion(),
@@ -5677,8 +5583,6 @@ export function registerIpcHandlers(
 			if (media && hasAllowedImportMediaExtension(media)) approveFilePath(media);
 		},
 		makeStill: (imagePath, holdSec) => ensureStillClip(imagePath, holdSec, RECORDINGS_DIR),
-		// The tool's name and nothing of the call, for the daily count to carry.
-		onToolCall: (name) => countToolCall(app.getPath("userData"), getInstallChannel(), name),
 	};
 	// One runner, so one queue and one checkpoint store, for the in-app server and every
 	// `openscreen mcp` the app answers through its channel (app-channel.ts, started by main.ts).
@@ -5719,9 +5623,7 @@ export function registerIpcHandlers(
 		if (await linuxPortalOwnsSources(process.platform, findLinuxCaptureHelperPath(), process.env)) {
 			// The portal asks the user once the take starts: nothing here to select.
 		} else {
-			// Where Apple's picker owns the bar's sources, a named take still records what it
-			// names: the picker would wait for a person (#1232, see macNamedTake.ts).
-			if (macPickerOwnsSources()) {
+			if (process.platform === "darwin") {
 				const access = await readMacScreenCaptureAccess();
 				if (!namedTakeMayEnumerate(access.status)) {
 					throw new Error(NAMED_TAKE_NEEDS_SCREEN_ACCESS);
@@ -5782,7 +5684,7 @@ export function registerIpcHandlers(
 		openVideo: openVideoInHiddenWindow,
 		renderFrames: (...args) => loudnessService.renderFrames(...args),
 		images: frameImages,
-		// Never overriding the switch: setPointerTrack is refused while MCP edits is off.
+		// Never overriding the switch: setPointerTrack is refused while edits are off.
 		runTool: mcpRunTool,
 	});
 	const mcpController = new McpController(mcpSettings, mcpToolDeps, mcpRunTool, mcpMedia);
@@ -5845,34 +5747,6 @@ export function registerIpcHandlers(
 			dirs: getAllowedReadDirs(),
 			registryDir: DEFAULT_RECORDINGS_DIR,
 		}),
-		getStylePresets: () => stylePresets,
-		getAiEditionLlmConfig,
-		runAiEditionChat: (projectId, sessionId, message, document, sink, signal) =>
-			runChat(projectId, sessionId, message, getAiEditionLlmConfig(), document, sink, {
-				signal,
-				cursor: agentCursorTelemetryReader,
-				cameraSegmentation: () => loudnessService.probeSegmentation(),
-				checkShaderEffect: (code, params, image) =>
-					loudnessService.checkShaderEffect(code, params, image),
-				storeEffectImage: keepEffectImage,
-				stylePresets: () => stylePresets.list(),
-			}),
-		undoAiEditionToolBatch: (_projectId, _sessionId) => ({
-			success: false,
-			error: "Per-tool-batch undo retired in favor of per-message rewind.",
-		}),
-		rewindToMessage: (projectId, sessionId, messageId) =>
-			rewindToMessage(projectId, sessionId, messageId),
-		compactNow: (projectId, sessionId) =>
-			compactSessionNow(projectId, sessionId, getAiEditionLlmConfig()),
-		getContextUsage: getSessionContextUsage,
-		listAiEditionChatSessions: (projectId) => listSessions(projectId),
-		createAiEditionChatSession: (projectId, title) => createSession(projectId, title),
-		selectAiEditionChatSession: (projectId, sessionId) => selectSession(projectId, sessionId),
-		renameAiEditionChatSession: (projectId, sessionId, title) =>
-			renameSession(projectId, sessionId, title),
-		deleteAiEditionChatSession: (projectId, sessionId) => deleteSession(projectId, sessionId),
-		getMcpController: () => mcpController,
 	});
 
 	// `openscreen mcp` serves the same tools on stdio, from the CLI process.

@@ -1,12 +1,13 @@
 import { constants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { pathToFileURL } from "node:url";
 import {
 	type AxcutDocument,
 	isAxcutDocumentFile,
 	parseDocumentFile,
 } from "../../src/lib/ai-edition/schema";
+import { readWallpaper } from "../../src/lib/wallpaper";
 
 type MediaKind = "video" | "audio" | "image";
 const formats = {
@@ -29,14 +30,12 @@ function mapMedia(document: AxcutDocument, visit: (source: string, kind: MediaKi
 		if (image) image.path = visit(image.path, "image");
 	}
 	const wallpaper = doc.legacyEditor?.wallpaper;
-	if (
-		doc.legacyEditor &&
-		typeof wallpaper === "string" &&
-		(wallpaper.startsWith("file://") || wallpaper.startsWith(prefix))
-	) {
-		const source = wallpaper.startsWith("file://") ? fileURLToPath(wallpaper) : wallpaper;
-		const target = visit(source, "image");
-		doc.legacyEditor.wallpaper = path.isAbsolute(target) ? pathToFileURL(target).href : target;
+	if (doc.legacyEditor && typeof wallpaper === "string") {
+		const source = wallpaper.startsWith(prefix) ? wallpaper : readWallpaper(wallpaper);
+		if (source.startsWith(prefix) || path.isAbsolute(source)) {
+			const target = visit(source, "image");
+			doc.legacyEditor.wallpaper = path.isAbsolute(target) ? pathToFileURL(target).href : target;
+		}
 	}
 	return doc;
 }

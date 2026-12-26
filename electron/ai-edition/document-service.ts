@@ -13,13 +13,10 @@ import {
 	createEmptyDocument,
 	documentSchema,
 	migrateRawDocumentToCurrent,
+	parseCurrentDocument,
 } from "../../src/lib/ai-edition/schema";
-import {
-	lookFromLegacyEditor,
-	type StylePresetAppearance,
-	stylePresetLegacyEditor,
-} from "../../src/lib/ai-edition/stylePresets";
-import { EDGE_TO_EDGE_FRAME } from "../../src/lib/projectDefaults";
+import { videoTrackProblems } from "../../src/lib/ai-edition/tracks/videoTracks";
+import { NEW_PROJECT_CURSOR_SIZE } from "../../src/lib/projectDefaults";
 import { renameSyncWithFallback, renameWithRetry } from "../atomic-rename";
 import { ensureDocumentExtensions } from "../media/extensionClip";
 import { relinkProjectMedia } from "../media/projectMediaRelinker";
@@ -201,6 +198,7 @@ export function documentWithoutAsset(doc: AxcutDocument, assetId: string): Axcut
 		// Drop imported audio tracks that referenced the removed asset — they
 		// would otherwise dangle, pointing at an asset the document no longer has.
 		audioTracks: withoutAssetClips.audioTracks.filter((t) => t.assetId !== assetId),
+		videoTracks: withoutAssetClips.videoTracks.filter((t) => t.assetId !== assetId),
 		timeline: {
 			...withoutAssetClips.timeline,
 			trimRanges: withoutAssetClips.timeline.trimRanges.filter((r) => r.assetId !== assetId),
@@ -261,20 +259,16 @@ export class DocumentService {
 	 * `electron` import. Optional so the tests and the CLI construct it as they always did.
 	 */
 	private readonly onProjectRead?: (document: AxcutDocument) => void;
-	/** The look of the preset marked for new projects, if any (see `newProjectLook`). */
-	private readonly newProjectPreset?: () => Promise<StylePresetAppearance | null>;
 
 	constructor(
 		projectsRoot: string,
 		mediaRegistryDir: string,
 		onProjectRead?: (document: AxcutDocument) => void,
-		newProjectPreset?: () => Promise<StylePresetAppearance | null>,
 		private readonly projectFolders = false,
 	) {
 		this.projectsRoot = projectsRoot;
 		this.mediaRegistryDir = mediaRegistryDir;
 		this.onProjectRead = onProjectRead;
-		this.newProjectPreset = newProjectPreset;
 	}
 
 	async ensureProjectsDir(): Promise<void> {
@@ -440,30 +434,6 @@ export class DocumentService {
 		return { documents, unreadable };
 	}
 
-	/**
-	 * The look a new project starts from, as `legacyEditor` fields: the preset marked for new
-	 * projects, else the most recently edited project's look, else nothing (factory defaults).
-	 * Never the format — a new project keeps Auto — and never anything tied to footage.
-	 */
-	private async newProjectLook(): Promise<Record<string, unknown> | null> {
-		const preset = await this.newProjectPreset?.().catch((error) => {
-			console.warn("[ai-edition] could not read the preset for new projects:", error);
-			return null;
-		});
-		if (preset) return stylePresetLegacyEditor(preset);
-		const latest = (await this.readAllProjects()).reduce<AxcutDocument | null>(
-			(best, doc) => (!best || doc.project.updatedAt > best.project.updatedAt ? doc : best),
-			null,
-		);
-		const look = lookFromLegacyEditor(latest?.legacyEditor);
-		if (!Object.keys(look).length) return null;
-		// An imported OpenScreen project retains its own backdrop. New Don Recorder
-		// recordings stay edge-to-edge unless the user chose an explicit preset.
-		return this.projectFolders
-			? { ...look, ...EDGE_TO_EDGE_FRAME, webcamReactiveZoom: false }
-			: look;
-	}
-
 	async getProject(projectId: string): Promise<AxcutDocument> {
 		return (await this.getProjectForUpdate(projectId)).document;
 	}
@@ -496,6 +466,8 @@ export class DocumentService {
 			}
 			const document = await this.parseProjectFile(raw);
 			if (document.project.id !== id) throw new Error("Keep project.id unchanged.");
+			const [problem] = videoTrackProblems(document);
+			if (problem) throw new Error(problem);
 			return { version, document };
 		});
 	}
@@ -536,7 +508,7 @@ export class DocumentService {
 		// back, and it is not persisted from here: the renderer saves the document
 		// it was given, as it does for any other load-time repair.
 		const migrated = migrateRawDocumentToCurrent(JSON.parse(raw));
-		const document = documentSchema.parse(
+		const document = parseCurrentDocument(
 			await relinkProjectMedia(migrated, this.mediaRegistryDir),
 		);
 		// AFTER the relink, so what is granted is the path the renderer will actually ask for.
@@ -600,10 +572,10 @@ export class DocumentService {
 		await this.ensureProjectsDir();
 		const projectId = createId("proj");
 		// Every new project comes through here — the New dialog, the empty state and a finished
-		// recording alike — so this is the one place it takes the user's look.
+		// recording alike — so this is the one place it takes its look.
 		const doc: AxcutDocument = {
 			...createEmptyDocument({ projectId, title: title?.trim() || "Untitled Project" }),
-			legacyEditor: await this.newProjectLook(),
+			legacyEditor: { cursorSize: NEW_PROJECT_CURSOR_SIZE },
 		};
 		await this.writeProject(doc);
 		return doc;

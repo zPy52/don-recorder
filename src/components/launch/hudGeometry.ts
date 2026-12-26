@@ -15,41 +15,21 @@ export const HUD_BAR_BOTTOM = 20;
 export const HUD_EDGE_SLACK = 24;
 /** Vertical gap between the bar and the popover stack floating above it. */
 export const HUD_POPOVER_GAP = 8;
-/**
- * Room for in-window tooltips on X11. The compact Wayland
- * window uses native tooltips instead and does not need this space.
- *
- * Tooltips are portalled and never part of the stack the renderer measures, so the
- * window cannot discover their height the way it discovers a popover's. Sized for
- * the tallest: four lines at the tooltip's 16px leading, plus its 6px padding on
- * each side, a 1px border on each side and the 8px gap to the bar
- * (4 × 16 + 12 + 2 + 8 = 86). A taller tooltip is moved back over the bar by
- * Radix's collision handling rather than resizing the window on every hover.
- */
-export const HUD_TOOLTIP_STACK_HEIGHT = 86;
 /** Gap between stacked floating elements (popover, notices). */
 export const HUD_STACK_GAP = 10;
-/** Width of the device / language popovers. */
-export const HUD_POPOVER_WIDTH = 220;
-/** Width of the top notices (locale suggestion, software-encoder fallback). */
-export const HUD_NOTICE_WIDTH = 360;
-/** Width reserved for in-window panels and notices so opening one doesn't widen the HUD. */
-export const HUD_STACK_WIDTH = Math.max(HUD_POPOVER_WIDTH, HUD_NOTICE_WIDTH);
-/** Cap on any popover's height; past this it scrolls internally. */
-export const HUD_POPOVER_MAX_HEIGHT = 320;
-/** Floor for the popover cap on very short screens. */
-export const HUD_POPOVER_MIN_HEIGHT = 140;
+/** Width of the notices, the widest thing that floats above the bar. */
+export const HUD_STACK_WIDTH = 360;
 /**
- * Scroll cap for the device settings panel. It's the tallest in-window panel, so
- * Windows and macOS reserve this height to avoid a resize and a visible bar jump
- * when settings opens. X11 only fits its height while it's open.
+ * Scroll cap for the menu, the tallest thing that floats above the bar. Windows and macOS
+ * reserve this height, so opening it resizes nothing and the bar does not jump. X11 only fits
+ * its height while it is open.
  */
-export const HUD_MODAL_MAX_HEIGHT = 470;
-export const HUD_MODAL_MIN_HEIGHT = 200;
+export const HUD_MENU_MAX_HEIGHT = 420;
+export const HUD_MENU_MIN_HEIGHT = 200;
 /**
  * Slack granted *beyond* what is strictly required, on each axis. This is pure
  * hysteresis: the bar can grow by this much (recording controls appearing, a
- * longer source name) before the window has to resize at all, which is what
+ * longer window name) before the window has to resize at all, which is what
  * keeps the common interactions completely free of native window churn.
  */
 export const HUD_GROWTH_RESERVE = 120;
@@ -74,14 +54,8 @@ export const HUD_UNREPORTED_PANELS_ALLOWANCE = 128;
  *
  * Wayland reports none. No protocol tells a client where the shell's panels are, so
  * Chromium's `screen.availHeight` there is the display's full height, even on a GNOME
- * desktop whose top bar and dock take part of it. The vertical tray asks for more than it
- * can have, so on a 1080p display it was granted all 1080px: a window that cannot fit below
- * GNOME's top bar, so the bottom of the bar (Open Studio, Hide, Quit) stayed off screen
- * wherever it was dragged. The compositor also resizes a Wayland window from its top-left
- * corner, so every flip to vertical pushed the bar down under the dock, and mutter moves a
- * resized window back into the work area only when it fits there. Budgeted below the
- * display's height, the window fits: it can be dragged fully on screen, and mutter puts a
- * flipped tray back on screen by itself when the window was inside the work area before.
+ * desktop whose top bar and dock take part of it. Budgeted below the display's height, the
+ * window fits under them and can be dragged fully on screen.
  *
  * Linux only, and only when nothing was reported: on X11 the panels are in `availHeight`
  * already, and on Windows a full-height work area is an auto-hidden taskbar.
@@ -126,39 +100,10 @@ export interface HudSizeInput {
 	growthReserve?: number;
 }
 
-/** Room left above the bar for whatever is floating there. */
-function stackRoom(barHeight: number, availableHeight: number): number {
-	return availableHeight - HUD_BAR_BOTTOM - barHeight - HUD_POPOVER_GAP - HUD_EDGE_SLACK * 2;
-}
-
-/**
- * How tall a popover may be given the room left above the bar. The vertical tray
- * can be several hundred pixels tall, so on a short screen the popover has to
- * give way rather than push the window off the top of the display.
- */
-export function computeHudPopoverMaxHeight(barHeight: number, availableHeight: number): number {
-	const room = stackRoom(barHeight, availableHeight);
-	return Math.round(Math.min(HUD_POPOVER_MAX_HEIGHT, Math.max(HUD_POPOVER_MIN_HEIGHT, room)));
-}
-
-/** Same, for the taller device-settings panel. */
-export function computeHudModalMaxHeight(barHeight: number, availableHeight: number): number {
-	const room = stackRoom(barHeight, availableHeight);
-	return Math.round(Math.min(HUD_MODAL_MAX_HEIGHT, Math.max(HUD_MODAL_MIN_HEIGHT, room)));
-}
-
-/** Tallest the bar itself is allowed to get before it scrolls internally. */
-export function computeHudBarMaxHeight(availableHeight: number): number {
-	return Math.round(
-		Math.max(
-			HUD_POPOVER_MIN_HEIGHT,
-			availableHeight -
-				HUD_BAR_BOTTOM -
-				HUD_POPOVER_GAP -
-				HUD_POPOVER_MIN_HEIGHT -
-				HUD_EDGE_SLACK * 2,
-		),
-	);
+/** How tall the menu may be: on a short screen it gives way rather than leave the display. */
+export function computeHudMenuMaxHeight(barHeight: number, availableHeight: number): number {
+	const room = availableHeight - HUD_BAR_BOTTOM - barHeight - HUD_POPOVER_GAP - HUD_EDGE_SLACK * 2;
+	return Math.round(Math.min(HUD_MENU_MAX_HEIGHT, Math.max(HUD_MENU_MIN_HEIGHT, room)));
 }
 
 /**
@@ -223,7 +168,7 @@ export const HUD_TOAST_VISIBLE = 3;
  * Sonner's default corner of the window is where the bar is, so a toast covered Record,
  * Pause and Stop, and since sonner holds a toast while the pointer is over it, it stayed as
  * long as the user was reaching for the controls under it (#1149). Above the stack is the
- * reserve the window keeps for floating surfaces anyway, in either orientation.
+ * reserve the window keeps for floating surfaces anyway.
  */
 export function computeHudToastBottom(stackHeight: number): number {
 	return HUD_BAR_BOTTOM + Math.ceil(stackHeight) + HUD_STACK_GAP;
@@ -248,22 +193,4 @@ export function addHudToastsToStack(stack: HudSize, toastsHeight: number): HudSi
 		width: Math.max(stack.width, HUD_TOAST_WIDTH),
 		height: stack.height + HUD_STACK_GAP + Math.ceil(toastsHeight),
 	};
-}
-
-/**
- * How far past its trigger a tooltip has to sit to clear the BAR, on the side it opens.
- *
- * Radix places a tooltip against the small trigger, but the bar is the surface the eye sees. It
- * pads the button (8px from the button's top edge to the bar's), and a vertical bar widens to
- * fit the timer while recording (Pause, Restart and Cancel then sit about 28px inside its right
- * edge). Both ate into the tooltip's gap, so it overlapped the bar. Measured at the moment the
- * tooltip opens, it holds for either orientation and either state.
- */
-export function computeHudTooltipClearance(
-	trigger: { top: number; right: number },
-	bar: { top: number; right: number },
-	side: "top" | "right",
-): number {
-	const inset = side === "top" ? trigger.top - bar.top : bar.right - trigger.right;
-	return Math.max(0, Math.round(inset));
 }

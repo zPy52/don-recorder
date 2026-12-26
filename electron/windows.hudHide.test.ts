@@ -28,8 +28,9 @@ const electron = vi.hoisted(() => {
 	return { FakeWindow, handlers };
 });
 
+vi.mock("./macPanel", () => ({ neverActivate: vi.fn(), takeKeyboard: vi.fn() }));
 vi.mock("electron", () => ({
-	app: { commandLine: { getSwitchValue: () => "" } },
+	app: { commandLine: { getSwitchValue: () => "" }, getPath: () => "/nonexistent" },
 	BrowserWindow: electron.FakeWindow,
 	ipcMain: {
 		on: (channel: string, handler: () => void) => electron.handlers.set(channel, handler),
@@ -72,11 +73,11 @@ describe("Hide recording bar", () => {
 		expect(win.minimize).not.toHaveBeenCalled();
 	});
 
-	it.each(["win32", "darwin"] as const)("still minimizes the HUD on %s", async (platform) => {
+	it.each(["win32", "darwin"] as const)("hides rather than minimizes on %s", async (platform) => {
 		const win = await createHudOn(platform);
 		electron.handlers.get("hud-overlay-hide")?.();
-		expect(win.minimize).toHaveBeenCalledOnce();
-		expect(win.hide).not.toHaveBeenCalled();
+		expect(win.hide).toHaveBeenCalledOnce();
+		expect(win.minimize).not.toHaveBeenCalled();
 	});
 });
 

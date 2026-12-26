@@ -74,6 +74,8 @@ function stubElectronAPI(platform: "linux" | "darwin") {
 		startNativeLinuxRecording: vi.fn(async () => ({ success: true, recordingId: 7 })),
 		stopNativeLinuxRecording: vi.fn(async () => ({ success: true, discarded: true })),
 		isNativeMacCaptureAvailable: vi.fn(async () => ({ success: true, available: true })),
+		prepareNativeMacRecording: vi.fn(async () => undefined),
+		cancelNativeMacPrepare: vi.fn(async () => undefined),
 		startNativeMacRecording: vi.fn(async () => ({ success: true, recordingId: 7 })),
 		stopNativeMacRecording: vi.fn(async () => ({ success: true, discarded: true })),
 		showCountdownOverlay: vi.fn(async () => true),
@@ -211,7 +213,7 @@ describe("a failed native start never leaves the webcam recording", () => {
 		expect(view.result.current.recording).toBe(false);
 	});
 
-	it("stops and deletes the webcam recording when the macOS start fails", async () => {
+	it("records no webcam of its own when the macOS start fails", async () => {
 		stubElectronAPI("darwin");
 		api.startNativeMacRecording.mockResolvedValue({
 			success: false,
@@ -221,7 +223,7 @@ describe("a failed native start never leaves the webcam recording", () => {
 		const view = await pressRecord();
 
 		expect(api.startNativeMacRecording).toHaveBeenCalledOnce();
-		expectEveryWebcamRecorderDiscarded();
+		expect(webcamHandles()).toHaveLength(0);
 		expect(view.result.current.recording).toBe(false);
 	});
 
@@ -281,5 +283,152 @@ describe("the immediate start reports its outcome", () => {
 
 		expect(outcome).toEqual({ kind: "started" });
 		expect(view.result.current.recording).toBe(true);
+	});
+});
+
+describe("startPhase", () => {
+	async function press() {
+		const view = renderHook(() => useScreenRecorder());
+		await settle();
+		await act(async () => view.result.current.toggleRecording());
+		return view;
+	}
+	function holdNativeStart() {
+		let started: () => void = () => undefined;
+		api.startNativeMacRecording.mockImplementation(
+			() =>
+				new Promise((resolve) => {
+					started = () =>
+						resolve({ success: true, recordingId: 7, startedAtMs: Date.now() - 2_000 });
+				}),
+		);
+		return () => started();
+	}
+
+	it("lasts from the press until the first frame, and the time counts from that frame", async () => {
+		stubElectronAPI("darwin");
+		const started = holdNativeStart();
+		const view = await press();
+		expect(view.result.current.startPhase).toBe("starting");
+		await settle(8_000);
+		expect(view.result.current.startPhase).toBe("starting");
+		expect(view.result.current.recording).toBe(false);
+
+		// A second press neither starts another take nor calls this one off.
+		await act(async () => view.result.current.toggleRecording());
+		expect(api.startNativeMacRecording).toHaveBeenCalledOnce();
+
+		await act(async () => started());
+		expect(view.result.current.recording).toBe(true);
+		expect(view.result.current.startPhase).toBeNull();
+		await settle(1_000);
+		expect(view.result.current.elapsedSeconds).toBeGreaterThanOrEqual(2);
+	});
+
+	it("can be called off during the countdown, and started again at once", async () => {
+		stubElectronAPI("darwin");
+		const view = await press();
+		await settle(1_200);
+		await act(async () => view.result.current.cancelStart());
+		expect(view.result.current.startPhase).toBeNull();
+		await act(async () => view.result.current.toggleRecording());
+		expect(view.result.current.startPhase).toBe("starting");
+		await settle(3_500);
+		expect(api.startNativeMacRecording).toHaveBeenCalledOnce();
+		expect(view.result.current.recording).toBe(true);
+	});
+
+	it("throws away a capture that comes up after it was called off", async () => {
+		stubElectronAPI("darwin");
+		const started = holdNativeStart();
+		const view = await press();
+		await settle(3_500);
+		await act(async () => view.result.current.cancelStart());
+		expect(view.result.current.startPhase).toBe("cancelling");
+		await act(async () => view.result.current.toggleRecording());
+		await settle(4_000);
+		expect(api.startNativeMacRecording).toHaveBeenCalledOnce();
+
+		await act(async () => started());
+		await settle();
+		expect(api.stopNativeMacRecording).toHaveBeenCalledWith(true);
+		expect(view.result.current.startPhase).toBeNull();
+		expect(view.result.current.recording).toBe(false);
+	});
+});
+
+describe("opening the macOS capture during the countdown", () => {
+	async function press() {
+		const view = renderHook(() => useScreenRecorder());
+		await settle();
+		// Loading the settings re-runs the hook's cleanup, before there is anything to close.
+		api.cancelNativeMacPrepare.mockClear();
+		await act(async () => view.result.current.toggleRecording());
+		await settle();
+		return view;
+	}
+
+	it("opens at the press and starts that same take when the countdown ends", async () => {
+		stubElectronAPI("darwin");
+		await press();
+		expect(api.prepareNativeMacRecording).toHaveBeenCalledOnce();
+		await settle(2_900);
+		expect(api.startNativeMacRecording).not.toHaveBeenCalled();
+
+		await settle(150);
+		expect(api.startNativeMacRecording).toHaveBeenCalledOnce();
+		expect(api.startNativeMacRecording.mock.calls[0][0]).toEqual(
+			api.prepareNativeMacRecording.mock.calls[0][0],
+		);
+	});
+
+	it("closes it at once when the countdown is called off", async () => {
+		stubElectronAPI("darwin");
+		const view = await press();
+		await settle(500);
+		await act(async () => view.result.current.cancelStart());
+		expect(api.cancelNativeMacPrepare).toHaveBeenCalledOnce();
+
+		await settle(5_000);
+		expect(api.startNativeMacRecording).not.toHaveBeenCalled();
+	});
+
+	it("never closes the take of a second press with the end of the first", async () => {
+		stubElectronAPI("darwin");
+		const view = await press();
+		await settle(500);
+		await act(async () => view.result.current.cancelStart());
+		await act(async () => view.result.current.toggleRecording());
+		await settle(1_500);
+		// The first countdown has noticed by now. Only the press of Cancel may have closed anything.
+		expect(api.cancelNativeMacPrepare).toHaveBeenCalledOnce();
+		expect(api.prepareNativeMacRecording).toHaveBeenCalledTimes(2);
+	});
+
+	it("does not open anything for a press that was called off before it got that far", async () => {
+		stubElectronAPI("darwin");
+		let answer: () => void = () => undefined;
+		api.checkRecordingStorage = vi.fn(
+			() =>
+				new Promise((resolve) => {
+					answer = () => resolve({ success: true });
+				}),
+		);
+		const view = await press();
+		await act(async () => view.result.current.cancelStart());
+		answer();
+		await settle(5_000);
+		expect(api.prepareNativeMacRecording).not.toHaveBeenCalled();
+		expect(view.result.current.startPhase).toBeNull();
+	});
+
+	it("opens it at the start when that failed during the countdown", async () => {
+		stubElectronAPI("darwin");
+		vi.spyOn(console, "warn").mockImplementation(() => undefined);
+		api.prepareNativeMacRecording.mockRejectedValue(new Error("gone"));
+		await press();
+		await settle(3_200);
+		expect(api.isNativeMacCaptureAvailable).toHaveBeenCalled();
+		expect(api.startNativeMacRecording).toHaveBeenCalledOnce();
 	});
 });

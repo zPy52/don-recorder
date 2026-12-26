@@ -310,6 +310,24 @@ describe("parseCliArgs", () => {
 		expect(parse(["mcp", "--port", "1"])).toMatchObject({ kind: "error" });
 	});
 
+	it("parses align", () => {
+		expect(parse(["align", "edit.json", "--file", "cam.mov", "--write", "--json"])).toEqual({
+			kind: "align",
+			projectPath: inCwd("edit.json"),
+			filePath: inCwd("cam.mov"),
+			atSec: 0,
+			write: true,
+			json: true,
+		});
+		expect(parse(["align", "edit.json"])).toMatchObject({
+			kind: "error",
+			message: expect.stringContaining("--file"),
+		});
+		expect(parse(["align", "edit.json", "--file", "a.wav", "--at", "-2"])).toMatchObject({
+			kind: "error",
+		});
+	});
+
 	it("parses info and help", () => {
 		expect(parse(["info", "demo.openscreen", "--json"])).toMatchObject({
 			kind: "info",

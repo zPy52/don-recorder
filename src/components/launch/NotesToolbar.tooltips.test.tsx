@@ -5,7 +5,6 @@
 
 import "@testing-library/jest-dom";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import type { Editor } from "@tiptap/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { I18nProvider } from "@/contexts/I18nContext";
@@ -37,22 +36,13 @@ afterEach(() => {
 	localStorage.clear();
 });
 
-// Enough of an editor for the toolbar to render and enable the teleprompter controls. The
-// formatting buttons are disabled by `formattingDisabled`, so `can()` is never asked.
-const editor = {
-	isActive: () => false,
-	on: vi.fn(),
-	off: vi.fn(),
-} as unknown as Editor;
-
 function renderToolbar(overrides: Partial<NotesToolbarProps> = {}) {
 	render(
 		<I18nProvider>
 			<TooltipProvider>
 				<NotesToolbar
-					editor={editor}
+					ready
 					isPlaying={false}
-					formattingDisabled
 					speed={40}
 					fontSize={16}
 					mirrored={false}
@@ -107,7 +97,6 @@ describe("NotesToolbar tooltips", () => {
 
 	it("keeps the plain name as the tooltip of a clear button", () => {
 		renderToolbar();
-		// The bold button is disabled while formatting is; the teleprompter size buttons are not.
 		const bigger = screen.getByRole("button", { name: "Increase font size" });
 		act(() => bigger.focus());
 

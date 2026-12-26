@@ -20,7 +20,7 @@ export const DEFAULT_WEBCAM_LAYOUT_PRESET: WebcamLayoutPreset = "picture-in-pict
 
 export type WebcamMaskShape = "rectangle" | "circle" | "square" | "rounded";
 
-export const DEFAULT_WEBCAM_MASK_SHAPE: WebcamMaskShape = "square";
+export const DEFAULT_WEBCAM_MASK_SHAPE: WebcamMaskShape = "rectangle";
 
 export const DEFAULT_WEBCAM_MIRRORED = false;
 
@@ -37,16 +37,6 @@ export function isWebcamBackgroundMode(value: unknown): value is WebcamBackgroun
 }
 
 export const DEFAULT_WEBCAM_BACKGROUND_MODE: WebcamBackgroundMode = "none";
-
-/** Motion of a gradient or image wallpaper, rendered by the native compositor from programme
- *  time. A solid colour keeps the value and ignores it: nothing on it could move. */
-export const WALLPAPER_MOTIONS = ["none", "drift", "aurora", "waves"] as const;
-
-export type WallpaperMotion = (typeof WALLPAPER_MOTIONS)[number];
-
-export function isWallpaperMotion(value: unknown): value is WallpaperMotion {
-	return (WALLPAPER_MOTIONS as readonly unknown[]).includes(value);
-}
 
 export const DEFAULT_WEBCAM_BLUR_INTENSITY = 0.5;
 

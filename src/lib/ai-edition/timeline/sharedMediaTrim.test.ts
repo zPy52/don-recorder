@@ -4,11 +4,9 @@
 // read back differently by every consumer — struck through in BOTH transcript blocks,
 // drawn on the FIRST clip's ruler, and removed from BOTH clips in playback/export.
 //
-// This walks one trim through the real pipeline (`applyTimelineOperation` → the three
-// readers) and asserts they agree. The per-layer unit tests live next to each layer;
+// This walks one trim through the three readers and asserts they agree. The per-layer unit tests live next to each layer;
 // what this file adds is that they still agree with each other.
 import { describe, expect, it } from "vitest";
-import { applyTimelineOperation } from "@/lib/ai-edition/document/operations";
 import { resolvePlaybackSegments } from "@/lib/ai-edition/document/timeline";
 import { type AxcutDocument, createEmptyDocument } from "@/lib/ai-edition/schema";
 import { buildAggregatedSections } from "@/lib/ai-edition/timeline/aggregated-transcript";
@@ -59,15 +57,25 @@ function doc(): AxcutDocument {
 
 describe("repro: trim on clip 2 of two clips sharing one media", () => {
 	it("lands on clip 2 only, in the transcript, on the ruler and in playback", () => {
-		// The user selects "*sifflement*" in CLIP 2's block and hits Delete.
-		const next = applyTimelineOperation(doc(), {
-			type: "add_trim_range",
-			assetId: "asset_1",
-			clipId: "clip_2",
-			startSec: 8.4,
-			endSec: 10.4,
-			reason: "Skip from transcript",
-		}).document;
+		// A cut over "*sifflement*", authored on clip 2.
+		const base = doc();
+		const next: AxcutDocument = {
+			...base,
+			timeline: {
+				...base.timeline,
+				trimRanges: [
+					{
+						id: "trim_1",
+						assetId: "asset_1",
+						clipId: "clip_2",
+						startSec: 8.4,
+						endSec: 10.4,
+						reason: "Skip from transcript",
+						origin: "user",
+					},
+				],
+			},
+		};
 
 		// 1. Transcript pane — the word is struck through in clip 2's block, and ONLY there.
 		const sections = buildAggregatedSections(

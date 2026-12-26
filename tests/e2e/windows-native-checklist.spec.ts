@@ -3,7 +3,6 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Page } from "@playwright/test";
 import { _electron as electron, expect, test } from "@playwright/test";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -77,15 +76,6 @@ async function closeApp(app: ElectronApplication) {
 	}
 }
 
-async function dismissLanguagePrompt(page: Page) {
-	const keepCurrentLanguage = page
-		.getByRole("button")
-		.filter({ hasText: /Keep current language|Conserver la langue actuelle/ });
-	if ((await keepCurrentLanguage.count()) > 0) {
-		await keepCurrentLanguage.click();
-	}
-}
-
 type ElectronApplication = Awaited<ReturnType<typeof electron.launch>>;
 
 test.describe("Windows native checklist smoke tests", () => {
@@ -97,11 +87,9 @@ test.describe("Windows native checklist smoke tests", () => {
 		try {
 			const hudWindow = await app.firstWindow({ timeout: 60_000 });
 			await hudWindow.waitForLoadState("domcontentloaded");
-			await dismissLanguagePrompt(hudWindow);
 
 			await expect(hudWindow.getByTestId("launch-record-button")).toBeEnabled();
 			await expect(hudWindow.getByTestId("launch-source-selector-button")).toBeVisible();
-			await expect(hudWindow.getByTestId("launch-system-audio-button")).toBeEnabled();
 			await expect(hudWindow.getByTestId("launch-microphone-button")).toBeEnabled();
 
 			await hudWindow.getByTestId("launch-source-selector-button").click();
@@ -114,28 +102,8 @@ test.describe("Windows native checklist smoke tests", () => {
 			const cards = sourceWindow.getByTestId("source-selector-card");
 			await expect.poll(() => cards.count(), { timeout: 15_000 }).toBeGreaterThan(0);
 
-			const thumbnails = await cards.locator("img").evaluateAll((imgs) =>
-				imgs.map((img) => ({
-					alt: img.getAttribute("alt"),
-					src: img.getAttribute("src"),
-				})),
-			);
-			expect(thumbnails.some((item) => item.alt && item.src?.startsWith("data:image"))).toBe(true);
-
-			const hasScreen = await sourceWindow
-				.locator('[data-testid="source-selector-card"][data-source-kind="screen"]')
-				.count()
-				.then((count) => count > 0);
-			const hasWindow = await sourceWindow
-				.locator('[data-testid="source-selector-card"][data-source-kind="window"]')
-				.count()
-				.then((count) => count > 0);
-			expect(hasScreen || hasWindow).toBe(true);
-
-			await expect(sourceWindow.getByTestId("source-selector-share-button")).toBeDisabled();
+			await expect(cards.locator('img[src^="data:image"]').first()).toBeVisible();
 			await cards.first().click();
-			await expect(sourceWindow.getByTestId("source-selector-share-button")).toBeEnabled();
-			await sourceWindow.getByTestId("source-selector-share-button").click();
 
 			await expect
 				.poll(
@@ -180,7 +148,6 @@ test.describe("Windows native checklist smoke tests", () => {
 		try {
 			const hudWindow = await app.firstWindow({ timeout: 60_000 });
 			await hudWindow.waitForLoadState("domcontentloaded");
-			await dismissLanguagePrompt(hudWindow);
 
 			// A second window keeps the window list non-empty while the HUD is torn
 			// down below — emptying it fires window-all-closed, which quits the app.

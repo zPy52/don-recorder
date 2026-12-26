@@ -84,6 +84,7 @@ function project(annotations: Annotation[]): AxcutDocument {
 		annotations,
 		zoomRanges: [],
 		audioTracks: [],
+		videoTracks: [],
 		legacyEditor: { aspectRatio: "auto", frame: "none", padding: 10 },
 	};
 }

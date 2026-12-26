@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom";
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AxcutClip, AxcutDocument } from "@/lib/ai-edition/schema";
 import { axcutSchemaVersion } from "@/lib/ai-edition/schema";
@@ -75,16 +75,12 @@ function makeDocument(): AxcutDocument {
 		annotations: [],
 		zoomRanges: [],
 		audioTracks: [],
+		videoTracks: [],
 		legacyEditor: null,
 	};
 }
 
-function baseProps(currentTimeSec: number) {
-	return {
-		clips: [CLIP_WITH_CAMERA, CLIP_WITHOUT_CAMERA],
-		currentTimeSec,
-	};
-}
+const CLIPS = [CLIP_WITH_CAMERA, CLIP_WITHOUT_CAMERA];
 
 const baseLegacyEditor = {
 	wallpaper: "#000000",
@@ -127,7 +123,7 @@ describe("WebcamOverlay (per-clip camera resolution)", () => {
 			lastSavedAt: new Date(),
 		});
 
-		const { container } = render(<WebcamOverlay {...baseProps(2)} />);
+		const { container } = render(<WebcamOverlay clips={CLIPS} />);
 		const video = container.querySelector("video");
 		expect(video).toBeTruthy();
 		expect(video?.getAttribute("src")).toContain("cam-1.mp4");
@@ -146,7 +142,7 @@ describe("WebcamOverlay (per-clip camera resolution)", () => {
 			lastSavedAt: new Date(),
 		});
 
-		const { container } = render(<WebcamOverlay {...baseProps(7)} />);
+		const { container } = render(<WebcamOverlay clips={CLIPS} />);
 		expect(container.querySelector("video")).toBeNull();
 	});
 
@@ -163,13 +159,13 @@ describe("WebcamOverlay (per-clip camera resolution)", () => {
 			lastSavedAt: new Date(),
 		});
 
-		const { container, rerender } = render(<WebcamOverlay {...baseProps(2)} />);
+		const { container } = render(<WebcamOverlay clips={CLIPS} />);
 		expect(container.querySelector("video")).toBeTruthy();
 
-		rerender(<WebcamOverlay {...baseProps(7)} />);
+		act(() => useProjectStore.setState({ currentTimeSec: 7 }));
 		expect(container.querySelector("video")).toBeNull();
 
-		rerender(<WebcamOverlay {...baseProps(2)} />);
+		act(() => useProjectStore.setState({ currentTimeSec: 2 }));
 		expect(container.querySelector("video")).toBeTruthy();
 	});
 
@@ -194,7 +190,7 @@ describe("WebcamOverlay (per-clip camera resolution)", () => {
 				lastSavedAt: new Date(),
 			});
 
-			const { container, unmount } = render(<WebcamOverlay {...baseProps(2)} />);
+			const { container, unmount } = render(<WebcamOverlay clips={CLIPS} />);
 			expect(container.querySelector("video"), mode).toBeTruthy();
 			expect(container.querySelector("canvas"), mode).toBeNull();
 			unmount();
@@ -217,8 +213,8 @@ describe("WebcamOverlay (per-clip camera resolution)", () => {
 		});
 		const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
 		try {
-			const { container, rerender } = render(<WebcamOverlay {...baseProps(2)} />);
-			rerender(<WebcamOverlay {...baseProps(3)} />);
+			const { container } = render(<WebcamOverlay clips={CLIPS} />);
+			act(() => useProjectStore.setState({ currentTimeSec: 3 }));
 
 			const video = container.querySelector("video");
 			expect(video?.getAttribute("preload")).toBe("metadata");

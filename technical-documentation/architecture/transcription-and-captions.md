@@ -41,14 +41,10 @@ they show cannot drift — captions are a derived view, not a parallel store.
 Recognition is local and free, so the editor does not wait to be asked: every
 asset in the document gets a transcript on its own. The queue lives in
 [`src/lib/ai-edition/store/transcriptionStore.ts`](../../src/lib/ai-edition/store/transcriptionStore.ts),
-mounted once by the shell through `useAutoTranscription()`, and it is the only
+mounted once by the viewer through `useAutoTranscription()`, and it is the only
 thing that calls `transcribeAsset`.
 
-Why it exists at all: "Smart cuts with AI" (and captions, and the transcript
-pane) need a transcript, but nothing produced one until the user found the
-Media tab or the transcript pane and pressed a button. The obvious first click
-was therefore also the one that could not work. Now the button is either ready,
-or it says what it is waiting for.
+Captions and word cuts need a transcript, so one is there before anyone asks.
 
 What the store owns and what it does not:
 
@@ -61,15 +57,14 @@ What the store owns and what it does not:
   blocked verdict that enables or disables a transcript-dependent action.
   A stored transcript **outranks a failed job**: a regenerate that dies on a
   whisper restart leaves the previous transcript in place and usable, and
-  reading that asset as "failed" would have disabled Smart cuts for the rest of
-  the session over a transcript sitting right there.
+  reading that asset as "failed" would have hidden a transcript sitting right there.
 - **Gates are resolved over the assets the TIMELINE plays**
   (`transcriptRelevantAssetIds`), never over `project.primaryAssetId`. In a
   recording project the primary asset is the screen capture — frequently the
-  silent one — so a primary-scoped answer had the transcript and captions panes
+  silent one — so a primary-scoped answer would
   announce "this media has no audio track" for a project whose actual footage
-  was mid-transcription. `requestTimelineTranscripts` is the matching action for
-  the panes' one button: every timeline asset that still lacks a transcript,
+  was mid-transcription. `requestTimelineTranscripts` is the matching action:
+  every timeline asset that still lacks a transcript,
   skipping the ones already known to be silent and waiting on (rather than
   duplicating) a run the background pass already has in flight.
 - **One run at a time.** whisper-server is a single process, so the pump is a
@@ -92,12 +87,8 @@ What the store owns and what it does not:
 - **No local engine, no background pass.** Without `window.electronAPI.stt`
   (browser preview, e2e shim) nothing is queued; a manual request still runs.
 
-What each state means in the UI: a spinner and "Transcribing…" while queued or
-running, the media-card dot green (ready) / amber (silent or no speech) / red
-(failed) via
-[`TranscriptionStatus.tsx`](../../src/components/ai-edition/TranscriptionStatus.tsx),
-and — the point of the whole thing — a disabled "Smart cuts" entry whose
-subtitle is the reason rather than "With AI".
+The viewer shows no transcription state. A run the user or an agent asked for reports its
+end in a toast; the background pass is silent.
 
 ### One phase, including the first-run model download
 
@@ -116,21 +107,14 @@ The word aligner (§ Word-level alignment, step 5) is not part of that phase: it
 is fetched in the background the first time a transcription on a GPU detects English or
 French (109 or 348 MB), and no chunk ever waits for it.
 
-Three edges make that promise hold, and each is load-bearing:
+Two edges make that promise hold, and each is load-bearing:
 
 - **A failed setup is not cached.** `SttManager.init` used to memoise the
   rejected `prepare()` promise, so one dropped connection during the first
-  download failed every later transcription in the session — including the retry
-  the editor offers — until the app was restarted. It now clears the slot on
+  download failed every later transcription in the session — including a retry — until the app was restarted. It now clears the slot on
   failure ([`electron/stt/index.ts`](../../electron/stt/index.ts)).
 - **A transient failure stops the queue** instead of walking the remaining
-  assets into the same wall: they inherit the verdict (one toast, one retry
-  affordance) rather than each spending a full retry budget.
-- **Read-only is scoped per asset.** The transcript pane's blocks go read-only
-  only for the asset whose transcript is being rewritten, and say so (spinner +
-  "Transcribing…" + dimmed stream). A timeline-wide flag made every other
-  clip's word stream swallow Backspace and hover-bin clicks in silence for the
-  whole background pass.
+  assets into the same wall: they inherit the verdict (one toast) rather than each spending a full retry budget.
 
 Audio extraction never runs in the renderer. There is no renderer decode to fall
 back on: it read the whole file on the UI thread, froze the editor at open, and
@@ -611,7 +595,7 @@ into mono 16 kHz PCM; `samples`, a raw `Float32Array`, stays as `SttManager`'s
 own seam. The request takes an optional ISO 639-1 `language` code; `"auto"` or
 absent leaves detection to Whisper.
 An optional `prompt` carries the project's names and terms
-(`project.vocabulary`, the media stage's "Names and terms" field, issue #1023).
+(`project.vocabulary`, the `setVocabulary` tool, issue #1023).
 `whisperServer.ts` sends it framed as `Glossary: <terms>.`, and the helper sets
 that as whisper's `initial_prompt` with `carry_initial_prompt`, so every 30 s
 window of every chunk is conditioned on it. The framing is not cosmetic: whisper
@@ -643,7 +627,7 @@ three (transcript, caption settings, or the clips on the timeline) and the
 cues follow on the next render, with no regeneration step and no stale copy
 to reconcile
 ([`src/lib/ai-edition/captions/cues.ts:1-15`](../../src/lib/ai-edition/captions/cues.ts:1)).
-The Captions pane never mutates `document.transcripts`; it only updates
+The caption tools never change `document.transcripts`; they write
 caption settings and the optional translation side table.
 The transcript backing the layer is documented at
 [document-model.md](document-model.md) (`transcripts[]`).
@@ -719,17 +703,13 @@ segment id; a predecessor revision that keyed per segment would otherwise
 let one of those word-sized translations be read back as a whole phrase's
 text.
 
-The translation itself runs through
-[`electron/ai-edition/caption-translate.ts`](../../electron/ai-edition/caption-translate.ts),
-a one-shot LLM call against the chat model (not the agent loop — caption
-translation is a pure text transform with no reason to mutate the
-document). It takes the pending units, returns a `segmentId → translated
-text` map, and the renderer writes the map into the layer via
+The app translates nothing itself. An MCP client reads the pending units with
+`getCaptionTranslationUnits`, translates them with its own model and stores them with
 `putCaptionTranslation`
 ([`src/lib/ai-edition/captions/translations.ts:85`](../../src/lib/ai-edition/captions/translations.ts:85)),
 which merges into the existing layer per asset. A re-run after adding
 footage therefore costs just the missing units, not the whole video;
-nothing the model fails to return is silently invented — the untranslated
+nothing a client leaves out is invented — the untranslated
 unit falls back to the original words (`untranslatedUnits`,
 [`src/lib/ai-edition/captions/translations.ts:233`](../../src/lib/ai-edition/captions/translations.ts:233)).
 
@@ -839,12 +819,6 @@ two controls fighting over that one outcome — `offsetX` moved an invisible ban
 `textAlign` moved the text inside it — and neither could be read without seeing the
 band.
 
-The Captions pane itself
-([`src/components/ai-edition/CaptionsPane.tsx`](../../src/components/ai-edition/CaptionsPane.tsx))
-is the only place that runs `transcribe` from the editor shell, and
-proposes removing any "legacy caption annotations" already present on the
-document — see the next subsection.
-
 ### Render paths
 
 There is **one** render path. The cue list becomes synthetic text regions
@@ -853,18 +827,10 @@ both the preview and the export — so preview and export cannot drift,
 because they are the same renderer rather than two implementations kept in
 sync.
 
-> Until 2026-07-28 the preview had a second, DOM-based painter
-> (`CaptionLayer.tsx`) that mirrored the exporter's box model. Once the
-> native compositor took over the preview it became a duplicate: both
-> painted the same cue, and because CSS `word-break` and DirectWrite break
-> lines differently, the two copies wrapped at different points and the
-> caption visibly doubled. The DOM layer was deleted; the native canvas is
-> the sole pixel source (see [preview.md](preview.md)).
-
 - **Preview and export** — `captionCuesToTextRegions`
   ([`src/lib/ai-edition/captions/cues.ts:254`](../../src/lib/ai-edition/captions/cues.ts:254))
   converts the virtual-ms cue list into synthetic `CaptionTextRegion`s via
-  the `captionBandRect` + `captionBackgroundCss` helpers. Those regions
+  the `captionBoxRect` + `captionBackgroundCss` helpers. Those regions
   ride the existing annotation path through the scene description and onto
   the native compositor; neither surface has a caption path of its own.
   `CaptionTextRegion` is an `AnnotationRegion` plus the `space` marker, kept
@@ -872,7 +838,7 @@ sync.
   negative `y` when it overhangs an edge, which `annotationRegionSchema`
   bounds to 0..100. Captions are never stored, so they never meet it.
   Note that `captionBackgroundCss` emits `rgba(...)` (it recombines the
-  inspector's separate colour and opacity fields), so the native colour
+  separate colour and opacity fields), so the native colour
   parser has to accept CSS colours and not just hex — that contract is
   pinned by a test on each side. `CAPTION_Z_INDEX_BASE = 100_000`
   ([`src/lib/ai-edition/captions/cues.ts:39`](../../src/lib/ai-edition/captions/cues.ts:39))
@@ -887,13 +853,9 @@ sync.
 
 Documents produced by an older "generate captions" flow, or by
 `openscreen captions` before it wrote the transcript, carry caption text
-as real `annotations[]` entries with `annotationSource === "auto-caption"`
-([`src/components/ai-edition/CaptionsPane.tsx:96-99`](../../src/components/ai-edition/CaptionsPane.tsx:96)).
-They would now render *on top of* the derived layer, so the Captions pane
-explicitly offers a "remove legacy caption annotations" action that
-filters them off the document — gated on the user's confirmation, since
-it deletes data
-([`src/components/ai-edition/CaptionsPane.tsx:154-161`](../../src/components/ai-edition/CaptionsPane.tsx:154)).
+as real `annotations[]` entries with `annotationSource === "auto-caption"`.
+They render *on top of* the derived layer. `openscreen captions` clears them; elsewhere
+`removeModifier` takes them out one by one.
 
 ### Transcription outside the editor
 
@@ -914,35 +876,11 @@ carried over):
 
 ## Known gaps
 
-- **Language selector.** The "Regenerate as" picker offers `"auto"` plus
-  every language the `small` multilingual model resolves. There is one
-  copy of it — `MediaStage.tsx`'s Media stage panel
-  ([`src/components/ai-edition/v4/MediaStage.tsx`](../../src/components/ai-edition/v4/MediaStage.tsx)),
-  the one `NewEditorShell` mounts. A second, unreachable copy lived in the
-  v3 left panel's transcript modal until it was deleted along with the rest
-  of that orphaned surface (see
-  [decisions.md](decisions.md)) — it had already absorbed two language
-  fixes that never reached a user. `TRANSCRIPT_LANGUAGE_CODES` in
-  [`src/lib/ai-edition/schema/index.ts`](../../src/lib/ai-edition/schema/index.ts)
-  mirrors whisper.cpp's own `g_lang` table verbatim — a code outside that
-  list fails to resolve a language id in `wparams.language`
-  (`electron/native/whisper-stt/src/main.cpp`) — and `languageLabel` /
-  `sortedLanguageOptions` in
-  [`src/lib/ai-edition/transcription/languageLabels.ts`](../../src/lib/ai-edition/transcription/languageLabels.ts)
-  are the single place the picker builds its options and labels from, so a
-  future second entry point cannot drift from it the way a hand-duplicated
-  list would. Option labels come from `Intl.DisplayNames` in the active UI
-  locale, falling back to whisper.cpp's own English name for a code that
-  locale's ICU data can't resolve. Forcing a language skips detection on the
-  first window and slightly improves WER.
-
-  Note that `"auto"` is a *request* value only. The helper used to echo the
-  request straight back into `detected_language`, so with no selector the field
-  was permanently the literal string `"auto"`: the media stage's "detected
-  language" line ([`src/components/ai-edition/v4/MediaStage.tsx:347`](../../src/components/ai-edition/v4/MediaStage.tsx:347))
-  displayed it verbatim, and `transcribe.ts` wrote it onto
-  `AxcutTranscript.language`. It now reports `whisper_full_lang_id()` — the
-  detected language under `"auto"`, the forced one otherwise.
+- **No language selector.** The viewer always asks for `"auto"`. The `transcribe` tool takes a
+  language from `TRANSCRIPT_LANGUAGE_CODES`
+  ([`src/lib/ai-edition/schema/index.ts`](../../src/lib/ai-edition/schema/index.ts)), a copy of
+  whisper.cpp's own table: a code outside it fails to resolve in the helper. `"auto"` is a request
+  value only; the helper reports the language it detected.
 - **CUDA not built by default.** Vulkan already accelerates NVIDIA on Windows and
   Linux. CMake still accepts `OSC_ENABLE_CUDA=ON`, so a CUDA-enabled
   helper can be built by passing that through to `cmake` — it installs

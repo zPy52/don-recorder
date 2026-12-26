@@ -27,8 +27,6 @@ interface Window {
 		invokeNativeBridge: <TData = unknown>(
 			request: import("../src/native/contracts").NativeBridgeRequest,
 		) => Promise<import("../src/native/contracts").NativeBridgeResponse<TData>>;
-		/** Export bench only (--bench=): tells main the run is over so it can quit. */
-		benchFinished?: () => Promise<void>;
 		/** Clipboard write via main (issue #738): Electron denies the renderer's
 		 *  navigator.clipboard.writeText, so Copy message crosses to main's
 		 *  clipboard module. Optional: shim/web contexts have no bridge. */
@@ -65,8 +63,31 @@ interface Window {
 			} | null>;
 			(id: string, action: "accept", version: string): Promise<boolean>;
 		};
+		pickMedia: () => Promise<string[]>;
+		/** Read a file to add to the take, and line it up with the recordings on the timeline. */
+		readMedia: (
+			filePath: string,
+			project: Pick<import("../src/lib/ai-edition/schema").AxcutDocument, "assets" | "timeline">,
+		) => Promise<import("./media/addedMedia").ReadMedia>;
+		/** macOS: draw, move or resize the recorded region, in place. */
 		openArea?: () => Promise<void>;
-		finishArea?: (area?: import("../src/lib/captureArea").Area) => void;
+		/** Ends that: a region, the whole display, or nothing to keep what there was. */
+		finishArea?: (choice?: import("../src/lib/captureArea").Area | "screen") => void;
+		/** The region is being drawn on this window's display, not on another one. */
+		claimArea?: () => void;
+		/** Hands over regions saved in localStorage by earlier versions. */
+		importAreas?: (areas: Record<string, unknown>) => Promise<void>;
+		/** Records the whole display the bar is on; pressed again, the next display. */
+		selectScreen?: () => Promise<boolean>;
+		/** Before a take: is there something to record, and leave to record it? */
+		ensureSource?: () => Promise<"ready" | "blocked" | "window-gone">;
+		/** macOS: lends the bar the keyboard of the app in front, or returns it. */
+		holdKeyboard?: (hold: boolean) => void;
+		setRecorderState?: (recording: boolean, paused: boolean) => void;
+		getCaptureFrame?: () => Promise<import("../src/lib/captureArea").CaptureFrameState | null>;
+		onCaptureFrame?: (
+			callback: (state: import("../src/lib/captureArea").CaptureFrameState | null) => void,
+		) => () => void;
 		onRecordingReady?: (callback: () => void) => () => void;
 		switchToHud: () => Promise<void>;
 		startNewRecording: () => Promise<{ success: boolean; error?: string }>;
@@ -74,10 +95,6 @@ interface Window {
 			opened: boolean;
 			reason?: string;
 		}>;
-		/** Sources are picked in Apple's system picker (macOS 15.2+), not in an app list. */
-		usesSystemSourcePicker?: () => Promise<boolean>;
-		/** Name of the last source picked in Apple's picker, for display only: it is not selected. */
-		getLastPickedSource?: () => Promise<string | null>;
 		prepareCameraPreviewCapture?: () => Promise<number | undefined>;
 		restoreCameraPreviewCapture?: (token: number) => Promise<void>;
 		onCameraPreviewAvailability?: (callback: (available: boolean) => void) => () => void;
@@ -106,11 +123,7 @@ interface Window {
 		onRecordingPrefsChanged: (
 			callback: (prefs: import("./ipc/handlers").RecordingPrefs) => void,
 		) => () => void;
-		onSourceSelectorClosed: (callback: () => void) => () => void;
 		onAutoStartRecording: (callback: () => void) => () => void;
-		onAiEditionChatEvent: (
-			callback: (event: import("../src/native/contracts").AiEditionChatEvent) => void,
-		) => () => void;
 		/** Optional: absent in the browser shim and in tests that stub electronAPI. */
 		onAiEditionMcpRequest?: (
 			callback: (
@@ -143,16 +156,6 @@ interface Window {
 			error?: string;
 		}>;
 		assetBaseUrl: string;
-		storeRecordedVideo: (
-			videoData: ArrayBuffer,
-			fileName: string,
-		) => Promise<{
-			success: boolean;
-			path?: string;
-			session?: import("../src/lib/recordingSession").RecordingSession;
-			message?: string;
-			error?: string;
-		}>;
 		storeRecordedSession: (
 			payload: import("../src/lib/recordingSession").StoreRecordedSessionInput,
 		) => Promise<{
@@ -168,12 +171,6 @@ interface Window {
 			chunk: ArrayBuffer,
 		) => Promise<{ success: boolean; error?: string }>;
 		closeRecordingStream: (fileName: string) => Promise<{ success: boolean; error?: string }>;
-		getRecordedVideoPath: () => Promise<{
-			success: boolean;
-			path?: string;
-			message?: string;
-			error?: string;
-		}>;
 		setRecordingState: (
 			recording: boolean,
 			recordingId?: number,
@@ -218,6 +215,11 @@ interface Window {
 			success: boolean;
 			error?: string;
 		}>;
+		/** Opens this take while the countdown runs; the start with the same request begins it. */
+		prepareNativeMacRecording?: (
+			request: import("../src/lib/nativeMacRecording").NativeMacRecordingRequest,
+		) => Promise<void>;
+		cancelNativeMacPrepare?: () => Promise<void>;
 		startNativeMacRecording: (
 			request: import("../src/lib/nativeMacRecording").NativeMacRecordingRequest,
 		) => Promise<import("../src/lib/nativeMacRecording").NativeMacRecordingStartResult>;
@@ -320,19 +322,7 @@ interface Window {
 			error?: string;
 		}>;
 		discardCursorTelemetry: (recordingId: number) => Promise<void>;
-		getCursorTelemetry: (videoPath?: string) => Promise<{
-			success: boolean;
-			samples: CursorTelemetryPoint[];
-			clicks: number[];
-			message?: string;
-			error?: string;
-		}>;
 		onStopRecordingFromTray: (callback: () => void) => () => void;
-		openExternalUrl: (url: string) => Promise<{ success: boolean; error?: string }>;
-		openRepoPage: () => Promise<void>;
-		starPromptExportFinished: () => Promise<{ offer: boolean; store: boolean }>;
-		dismissStarPrompt: () => Promise<void>;
-		openStoreReview: () => Promise<{ success: boolean }>;
 		pickExportSavePath: (
 			fileName: string,
 			exportFolder?: string,
@@ -361,22 +351,6 @@ interface Window {
 			name?: string;
 			canceled?: boolean;
 			message?: string;
-		}>;
-		// Import an external audio file from the timeline toolbar (issue #350).
-		openAudioFilePicker: () => Promise<{
-			success: boolean;
-			path?: string;
-			name?: string;
-			canceled?: boolean;
-			message?: string;
-		}>;
-		// Persist an in-editor voiceover take (raw MediaRecorder bytes) under the
-		// recordings dir, so it outlives the session like every other asset.
-		saveRecordedVoiceover: (data: ArrayBuffer) => Promise<{
-			success: boolean;
-			path?: string;
-			message?: string;
-			error?: string;
 		}>;
 		// Stage one of the two bundled click-sound samples where the compositor can read it
 		// by path. Only the two names the app ships are accepted, so nothing is sanitised here.
@@ -496,23 +470,21 @@ interface Window {
 			canceled?: boolean;
 			error?: string;
 		}>;
-		onMenuNewProject: (callback: () => void) => () => void;
-		onMenuImportVideo: (callback: () => void) => () => void;
-		onMenuLoadProject: (callback: () => void) => () => void;
-		onMenuSaveProject: (callback: () => void) => () => void;
-		onMenuSaveProjectAs: (callback: () => void) => () => void;
+		/** One listener at a time. An action sent before it registers is kept for it. */
+		onEditorMenu: (
+			callback: (action: import("../src/lib/editorMenu").EditorMenuAction) => void,
+		) => () => void;
+		/** Tells the menu whether new recordings are transcribed. */
+		setAutoTranscribe: (enabled: boolean) => void;
 		/** Edit > Undo / Redo. On macOS the menu is the only route Cmd+Z has to the
 		 *  renderer at all — see `electron/edit-menu.ts`. */
 		onMenuUndo: (callback: () => void) => () => void;
 		onMenuRedo: (callback: () => void) => () => void;
-		quitApp: () => void;
-		setTitleBarOverlay: (color: string, symbolColor: string) => void;
 		getPlatform: () => string;
 		getSystemVersion: () => string;
 		getAppInfo: () => Promise<{ version: string; canCheckForUpdates: boolean }>;
 		checkForUpdates: () => Promise<void>;
 		showAbout: () => Promise<void>;
-		saveDiagnostics: () => Promise<void>;
 		canCheckForUpdatesNow: () => Promise<boolean>;
 		getUpdateBadge: () => Promise<import("./background-update").UpdateBadge | null>;
 		onUpdateBadgeChanged: (
@@ -525,24 +497,6 @@ interface Window {
 		/** Whether a take can start: refused, with the message to show, when the recordings folder
 		 *  cannot be reached or its disk is nearly full. */
 		checkRecordingStorage: () => Promise<{ success: true } | { success: false; error: string }>;
-		getRecordingsDir: () => Promise<{ path: string; isDefault: boolean }>;
-		/** Opens the native folder picker; the main process never takes a path from the renderer. */
-		chooseRecordingsDir: () => Promise<
-			{ success: true; path: string } | { success: false; canceled?: boolean; message?: string }
-		>;
-		resetRecordingsDir: () => Promise<
-			{ success: true; path: string } | { success: false; message?: string }
-		>;
-		getShortcuts: () => Promise<Record<string, unknown> | null>;
-		saveShortcuts: (shortcuts: unknown) => Promise<{ success: boolean; error?: string }>;
-		updateGlobalShortcut: (binding: {
-			key: string;
-			ctrl?: boolean;
-			shift?: boolean;
-			alt?: boolean;
-		}) => Promise<{ success: boolean }>;
-		/** False where the session grants no global shortcut (GNOME Wayland). */
-		isGlobalShortcutAvailable: () => Promise<boolean>;
 		hudOverlayHide: () => void;
 		hudOverlayClose: () => void;
 		setHudOverlayIgnoreMouseEvents: (ignore: boolean) => void;
@@ -556,7 +510,6 @@ interface Window {
 		endHudOverlayDrag: () => void;
 		setHudNotificationHeight?: (height: number) => void;
 		onHudNotificationsClosed?: (callback: () => void) => () => void;
-		showHudLanguageMenu?: (activeLocale: string, x: number, y: number) => Promise<string | null>;
 		/** Resizes the overlay and reports the visible stack's window-relative rect. */
 		setHudOverlaySize: (
 			width: number,
@@ -579,11 +532,9 @@ interface Window {
 		) => () => void;
 		/** The overlay painted a frame without the digit; a Linux hide waits for this. */
 		notifyCountdownOverlayCleared: (runId: number) => void;
-		setMicrophoneExpanded: (expanded: boolean) => void;
 		setHasUnsavedChanges: (hasChanges: boolean) => void;
-		onRequestSaveBeforeClose: (callback: () => Promise<boolean> | boolean) => () => void;
 		onRequestCloseConfirm: (callback: () => void) => () => void;
-		sendCloseConfirmResponse: (choice: "save" | "discard" | "cancel") => void;
+		sendCloseConfirmResponse: (close: boolean) => void;
 		stt: {
 			transcribe: (
 				request: import("./stt/transcriptionContract").SttTranscribeRequest,
@@ -610,12 +561,6 @@ interface Window {
 		cliExportFileCommit: () => Promise<void>;
 		onCliStopRecording: (callback: () => void) => () => void;
 		setLocale: (locale: string) => Promise<void>;
-		saveDiagnostic: (payload: {
-			error: string;
-			stack?: string;
-			projectState: unknown;
-			logs: string[];
-		}) => Promise<{ success: boolean; path?: string; canceled?: boolean; error?: string }>;
 	};
 }
 

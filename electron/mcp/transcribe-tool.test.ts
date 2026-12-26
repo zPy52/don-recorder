@@ -138,7 +138,7 @@ describe("transcribe, on a project's file", () => {
 		expect(saved.assets[0]?.transcriptionFailure?.kind).toBe("no-audio");
 	});
 
-	it("refuses an unknown asset, and while MCP edits are off", async () => {
+	it("refuses an unknown asset, and while edits are off", async () => {
 		await projects.saveProject(fixtureDocument("proj_1"));
 		const { run, transcribe } = runnerWith(async () => SPEECH);
 		const unknown = await run(TRANSCRIBE_TOOL, { projectId: "proj_1", assetId: "nope" });

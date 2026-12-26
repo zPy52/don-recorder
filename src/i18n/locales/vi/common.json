@@ -12,7 +12,6 @@
 		"checkForUpdates": "Kiểm tra bản cập nhật",
 		"update": "Cập nhật",
 		"updateTo": "Cập nhật lên {{version}}",
-		"usagePing": "Gửi số liệu sử dụng ẩn danh",
 		"viewRelease": "Xem bản phát hành",
 		"downloadUpdate": "Tải bản cập nhật",
 		"restartNow": "Khởi động lại ngay",
@@ -59,9 +58,6 @@
 		"blockedLocation": "Hãy chuyển Don Recorder vào thư mục Applications trước khi cập nhật.",
 		"failed": "Không thể kiểm tra bản cập nhật.",
 		"downloadFailed": "Không thể tải xuống bản cập nhật."
-	},
-	"usagePing": {
-		"notSaved": "Don Recorder không thể lưu lựa chọn này nên nó vẫn giữ nguyên."
 	},
 	"units": {
 		"pixelsPerSecond": "{{value}} px/giây",

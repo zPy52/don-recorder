@@ -28,7 +28,6 @@ import {
 	annotationFootageRect,
 	buildNativeClipList,
 	buildSceneDescription,
-	wallpaperAcceptsMotion,
 	zoomScaleLimit,
 } from "./sceneDescription";
 
@@ -103,6 +102,7 @@ function makeDoc(
 		annotations: overrides.annotations ?? [],
 		zoomRanges: overrides.zoomRanges ?? [],
 		audioTracks: overrides.audioTracks ?? [],
+		videoTracks: overrides.videoTracks ?? [],
 		...(overrides.shaderEffects ? { shaderEffects: overrides.shaderEffects } : {}),
 		...(overrides.shaderEffectRanges ? { shaderEffectRanges: overrides.shaderEffectRanges } : {}),
 		legacyEditor: overrides.legacyEditor ?? null,
@@ -148,7 +148,7 @@ describe("camera shadow scene contract", () => {
 			expect(scene.effects.webcamShadow).toBe(strength);
 			expect(scene.effects.shadow).toBe(0.3);
 		}
-		expect(buildSceneDescription(makeDoc()).effects.webcamShadow).toBe(0.6);
+		expect(buildSceneDescription(makeDoc()).effects.webcamShadow).toBe(0);
 	});
 });
 
@@ -158,90 +158,21 @@ describe("buildSceneDescription.background", () => {
 		expect(buildSceneDescription(doc).background).toEqual({ kind: "color", color: "#123456" });
 	});
 
-	it('"linear-gradient(135deg, #eaebed, #bcc0c6)" → {angleDeg:135, stops:[…]}', () => {
-		const doc = makeDoc({
-			legacyEditor: { wallpaper: "linear-gradient(135deg, #eaebed, #bcc0c6)" },
-		});
-		expect(buildSceneDescription(doc).background).toEqual({
-			kind: "gradient",
-			angleDeg: 135,
-			stops: ["#eaebed", "#bcc0c6"],
-			offsets: [0, 1],
-		});
+	it("draws an old gradient or bundled wallpaper as black", () => {
+		for (const wallpaper of [
+			"linear-gradient(135deg, #eaebed, #bcc0c6)",
+			"/wallpapers/wallpaper1.jpg",
+		]) {
+			const doc = makeDoc({ legacyEditor: { wallpaper, wallpaperMotion: "aurora" } });
+			expect(buildSceneDescription(doc).background).toEqual({ kind: "color", color: "#000000" });
+		}
 	});
 
-	it('"linear-gradient(#a1b2c3, #d4e5f6)" → {angleDeg:180, stops:[…]}', () => {
-		const doc = makeDoc({ legacyEditor: { wallpaper: "linear-gradient(#a1b2c3, #d4e5f6)" } });
-		expect(buildSceneDescription(doc).background).toEqual({
-			kind: "gradient",
-			angleDeg: 180,
-			stops: ["#a1b2c3", "#d4e5f6"],
-			offsets: [0, 1],
-		});
-	});
-
-	// The three below are why parseWallpaper delegates to parseCssGradient
-	// instead of splitting on commas: the flat split shredded rgba() stops and
-	// ignored keyword directions. The last one pins the failure mode — an
-	// unparseable gradient stays a gradient (the native side falls back to the
-	// layout background) rather than becoming an image path.
-	it("keeps rgba() stops whole", () => {
-		const doc = makeDoc({
-			legacyEditor: { wallpaper: "linear-gradient(90deg, rgba(1,2,3,0.5), #fff)" },
-		});
-		expect(buildSceneDescription(doc).background).toEqual({
-			kind: "gradient",
-			angleDeg: 90,
-			stops: ["rgba(1,2,3,0.5)", "#fff"],
-			offsets: [0, 1],
-		});
-	});
-
-	it('resolves "to bottom right" to 135deg', () => {
-		const doc = makeDoc({
-			legacyEditor: { wallpaper: "linear-gradient(to bottom right, #a1b2c3, #d4e5f6)" },
-		});
-		expect(buildSceneDescription(doc).background).toEqual({
-			kind: "gradient",
-			angleDeg: 135,
-			stops: ["#a1b2c3", "#d4e5f6"],
-			offsets: [0, 1],
-		});
-	});
-
-	it("stays a gradient when the parser rejects the string", () => {
-		// parseCssGradient anchors on a trailing ")" — a trailing space is enough.
-		const doc = makeDoc({ legacyEditor: { wallpaper: "linear-gradient(135deg, red, blue) " } });
-		expect(buildSceneDescription(doc).background).toEqual({
-			kind: "gradient",
-			angleDeg: 180,
-			stops: [],
-			offsets: [],
-		});
-	});
-
-	// The gradient editor wrote 3-stop gradients and older presets up to 7: the compositor
-	// draws each stop at its offset, so the offsets travel with the colours.
-	it("sends every stop with its offset", () => {
-		const doc = makeDoc({
-			legacyEditor: {
-				wallpaper:
-					"linear-gradient(135deg, rgb(255, 0, 0) 0%, rgb(0, 255, 0) 50%, rgb(0, 0, 255) 100%)",
-			},
-		});
-		expect(buildSceneDescription(doc).background).toEqual({
-			kind: "gradient",
-			angleDeg: 135,
-			stops: ["rgb(255, 0, 0)", "rgb(0, 255, 0)", "rgb(0, 0, 255)"],
-			offsets: [0, 0.5, 1],
-		});
-	});
-
-	it('"/wallpapers/x.jpg" → image', () => {
-		const doc = makeDoc({ legacyEditor: { wallpaper: "/wallpapers/x.jpg" } });
+	it("a path on disk → image", () => {
+		const doc = makeDoc({ legacyEditor: { wallpaper: "/Users/ana/x.jpg" } });
 		expect(buildSceneDescription(doc).background).toEqual({
 			kind: "image",
-			path: "/wallpapers/x.jpg",
+			path: "/Users/ana/x.jpg",
 		});
 	});
 
@@ -251,64 +182,6 @@ describe("buildSceneDescription.background", () => {
 			kind: "image",
 			path: "data:image/png;base64,AAAA",
 		});
-	});
-});
-
-describe("buildSceneDescription.background motion", () => {
-	const gradient = "linear-gradient(135deg, #eaebed, #bcc0c6)";
-
-	it("attaches the chosen motion to a gradient", () => {
-		const doc = makeDoc({ legacyEditor: { wallpaper: gradient, wallpaperMotion: "aurora" } });
-		expect(buildSceneDescription(doc).background).toEqual({
-			kind: "gradient",
-			angleDeg: 135,
-			stops: ["#eaebed", "#bcc0c6"],
-			offsets: [0, 1],
-			motion: "aurora",
-		});
-	});
-
-	// The Rust side defaults the key: a still gradient sends the payload it sent before.
-	it("omits the key when the gradient is still", () => {
-		for (const wallpaperMotion of ["none", undefined, "plasma"]) {
-			const doc = makeDoc({ legacyEditor: { wallpaper: gradient, wallpaperMotion } });
-			expect(buildSceneDescription(doc).background).not.toHaveProperty("motion");
-		}
-	});
-
-	it("attaches the chosen motion to an image, and never to the webcam's own background", () => {
-		const doc = makeDoc({
-			legacyEditor: {
-				wallpaper: "/wallpapers/wallpaper1.jpg",
-				wallpaperMotion: "waves",
-				webcamBackgroundMode: "custom",
-				webcamWallpaper: gradient,
-			},
-		});
-		const scene = buildSceneDescription(doc);
-		expect(scene.background).toEqual({
-			kind: "image",
-			path: "/wallpapers/wallpaper1.jpg",
-			motion: "waves",
-		});
-		expect(scene.webcamEffect?.background).not.toHaveProperty("motion");
-	});
-
-	it("never moves a colour, or a string the compositor cannot load as an image", () => {
-		const colour = makeDoc({ legacyEditor: { wallpaper: "#123456", wallpaperMotion: "drift" } });
-		expect(buildSceneDescription(colour).background).toEqual({ kind: "color", color: "#123456" });
-		const radial = "radial-gradient(#fff, #000)";
-		const doc = makeDoc({ legacyEditor: { wallpaper: radial, wallpaperMotion: "drift" } });
-		expect(buildSceneDescription(doc).background).toEqual({ kind: "image", path: radial });
-	});
-
-	it("enables the control exactly for the wallpapers the compositor animates", () => {
-		expect(wallpaperAcceptsMotion(gradient)).toBe(true);
-		expect(wallpaperAcceptsMotion("/wallpapers/wallpaper1.jpg")).toBe(true);
-		expect(wallpaperAcceptsMotion("data:image/png;base64,AAAA")).toBe(true);
-		expect(wallpaperAcceptsMotion("#123456")).toBe(false);
-		// Drawn by the web preview only; the compositor gets it as an image path it cannot load.
-		expect(wallpaperAcceptsMotion("radial-gradient(#fff, #000)")).toBe(false);
 	});
 });
 
@@ -366,7 +239,7 @@ describe("buildSceneDescription.webcamEffect", () => {
 		expect(buildSceneDescription(doc).webcamEffect).toEqual({
 			mode: "blur",
 			blurIntensity: 0.85,
-			background: { kind: "image", path: "/wallpapers/wallpaper11.jpg" },
+			background: { kind: "color", color: "#000000" },
 		});
 	});
 

@@ -61,11 +61,16 @@ struct RecordingRequest: Decodable {
 
 	struct Outputs: Decodable {
 		let screenPath: String
+		/// Where the camera goes when `webcam.enabled`. Absent from apps that record it themselves.
+		let webcamPath: String?
 		let manifestPath: String?
 	}
 
 	let schemaVersion: Int?
 	let recordingId: Int?
+	/// Open the stream, the microphone and the camera, and write nothing until `go` on stdin.
+	/// Absent, the take starts with the first frame.
+	let hold: Bool?
 	let excludedWindowIds: [UInt32]?
 	/// Display captures only. Absent in requests from apps that predate the option.
 	let hideDesktopIcons: Bool?
@@ -106,14 +111,6 @@ enum HelperError: Error, CustomStringConvertible {
 	}
 }
 
-/// A source chosen in Apple's system picker, kept by `PickerSession` for the takes after it.
-struct PickedSource {
-	let filter: SCContentFilter
-	/// Global frame (points, top-left origin) of what was picked, for cursor mapping.
-	let frame: CGRect
-	let displayId: CGDirectDisplayID?
-}
-
 @available(macOS 13.0, *)
 final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 	private struct CaptureTarget {
@@ -140,7 +137,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 	/// Drives the mixer's cursor while nothing is arriving to drive it. Owned by the sample
 	/// queue: created when the writer session opens, cancelled on the same queue at teardown.
 	private var audioTicker: DispatchSourceTimer?
-	private var didStartWriting = false
+	private var didStartSession = false
 	private var didEmitRecordingStarted = false
 	private var didReportWriterFailure = false
 	/// The one shutdown, however many callers ask for it. A writer failure starts it on
@@ -155,6 +152,12 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 	private var totalPausedDuration = CMTime.zero
 	/// Sample queue only. See `VideoTimestampGate` for the failure it exists to prevent.
 	private var videoTimestampGate = VideoTimestampGate()
+	/// Sample queue only.
+	private var takeStart: TakeStart
+	/// Sample queue only. What the screen shows while the take is held.
+	private var keptFrame: CMSampleBuffer?
+	/// Sample queue only. See `holdLastFrame`.
+	private var lastVideoFrame: CMSampleBuffer?
 	/// Sample queue only. Frames the writer input was not ready for, or refused, reported in
 	/// `recording-stopped` so a macOS drop rate can be measured at all (#937).
 	private var droppedVideoFrames = 0
@@ -164,39 +167,19 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 	private var captureFrame = CGRect.zero
 	private let microphoneOutputTypeRawValue = 2
 	private let hostClock = CMClockGetHostTimeClock()
-	private let picked: PickedSource?
-	/// A `SystemAudioTap` (macOS 14.2+), held untyped so this class keeps its macOS 13 floor.
-	/// Sample queue only, like the microphone buffers whose arrival starts it.
-	private var systemAudioTap: AnyObject?
-	/// Sample queue only. When the tap starts anyway if the microphone has not delivered yet.
-	private var tapFallbackDeadline: Date?
-	/// Sample queue only. Cleared before the writer is finalised: a tap stops on its own
-	/// queue, and a buffer it had in flight must not reach a finished writer input.
-	private var acceptsTappedAudio = true
-	private let tapControlQueue = DispatchQueue(label: "app.openscreen.sck-helper.system-audio-control")
+	/// The camera, on its own queue: a slow camera write must not hold up the screen's.
+	private let cameraQueue = DispatchQueue(label: "app.openscreen.sck-helper.camera")
+	private var camera: CameraCapture?
+	/// Camera queue only.
+	private var cameraWriter: CameraTrackWriter?
+	/// Camera queue only. Why the camera's file is shorter than the take, when it is.
+	private var cameraInterruption: String?
+	/// How long a take waits for the camera's first picture. A Continuity camera needs seconds.
+	private static let cameraWarmUpSeconds = 5.0
 
-	/// `picked` is a choice already made in Apple's system picker (`PickerSession`). The take
-	/// then records exactly that filter: no source lookup, and no Screen Recording check,
-	/// because the user's pick IS the consent -- asking for the grant here would put back
-	/// the very prompt the picker path exists to remove.
-	init(request: RecordingRequest, picked: PickedSource? = nil) {
+	init(request: RecordingRequest) {
 		self.request = request
-		self.picked = picked
-	}
-
-	/// Whether this take's system audio comes from a Core Audio tap instead of ScreenCaptureKit.
-	///
-	/// Only for a source from Apple's picker: that capture holds no Screen Recording grant,
-	/// and ScreenCaptureKit hands a grantless capture its system audio as silence. Every other
-	/// source keeps ScreenCaptureKit's audio, which its grant already covers.
-	private var tapsSystemAudio: Bool {
-		guard picked != nil, request.audio.system.enabled else {
-			return false
-		}
-		if #available(macOS 14.2, *) {
-			return true
-		}
-		return false
+		takeStart = TakeStart(held: request.hold ?? false)
 	}
 
 	/// Whether this take's system audio comes from a second, display-wide stream.
@@ -208,33 +191,30 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 	/// display with nothing excluded. The Screen Recording grant the window capture already
 	/// holds covers it: no new permission and no new prompt.
 	private var recordsSystemAudioFromDisplay: Bool {
-		picked == nil && request.source.type == "window" && request.audio.system.enabled
+		request.source.type == "window" && request.audio.system.enabled
 	}
 
 	func start() async throws {
-		try ensureRequestedPermissions(screen: picked == nil)
+		try ensureRequestedPermissions()
+		// First, so it warms up while the screen capture is being set up.
+		startCameraIfRequested()
 
-		let target: CaptureTarget
 		var audioStream: SCStream?
-		if let picked {
-			target = makeCaptureTarget(picked: picked)
-		} else {
-			let content = try await shareableContent()
-			target = try makeCaptureTarget(from: content)
-			if recordsSystemAudioFromDisplay, let display = content.displays.first {
-				let filter = SCContentFilter(display: display, excludingApplications: [], exceptingWindows: [])
-				let candidate = SCStream(filter: filter, configuration: makeSystemAudioStreamConfiguration(), delegate: self)
-				do {
-					try candidate.addStreamOutput(self, type: .audio, sampleHandlerQueue: sampleQueue)
-					audioStream = candidate
-				} catch {
-					// Like a failed start below: the take goes on, without its system audio.
-					emit([
-						"event": "warning",
-						"code": "system-audio-unavailable",
-						"message": "System audio could not be captured: \(error)",
-					])
-				}
+		let content = try await shareableContent()
+		let target = try makeCaptureTarget(from: content)
+		if recordsSystemAudioFromDisplay, let display = content.displays.first {
+			let filter = SCContentFilter(display: display, excludingApplications: [], exceptingWindows: [])
+			let candidate = SCStream(filter: filter, configuration: makeSystemAudioStreamConfiguration(), delegate: self)
+			do {
+				try candidate.addStreamOutput(self, type: .audio, sampleHandlerQueue: sampleQueue)
+				audioStream = candidate
+			} catch {
+				// Like a failed start below: the take goes on, without its system audio.
+				emit([
+					"event": "warning",
+					"code": "system-audio-unavailable",
+					"message": "System audio could not be captured: \(error)",
+				])
 			}
 		}
 		outputWidth = target.width
@@ -244,7 +224,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		let stream = SCStream(filter: target.filter, configuration: configuration, delegate: self)
 
 		try stream.addStreamOutput(self, type: .screen, sampleHandlerQueue: sampleQueue)
-		if request.audio.system.enabled && !tapsSystemAudio && !recordsSystemAudioFromDisplay {
+		if request.audio.system.enabled && !recordsSystemAudioFromDisplay {
 			try stream.addStreamOutput(self, type: .audio, sampleHandlerQueue: sampleQueue)
 		}
 		if nativeMicrophoneEnabled {
@@ -263,20 +243,15 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 			"event": "ready",
 			"schemaVersion": 1,
 		])
-		try await stream.startCapture()
-		// On an idle Mac the tap's device does not run until something plays, and a tap
-		// started before the stream's microphone held the microphone back with it until then
-		// (#1173). So a take with a microphone starts its tap on the first microphone buffer;
-		// the deadline is the fallback for a microphone that never delivers.
-		if tapsSystemAudio {
-			sampleQueue.sync {
-				if nativeMicrophoneEnabled {
-					tapFallbackDeadline = Date().addingTimeInterval(1)
-				} else {
-					startSystemAudioTapIfNeeded()
-				}
-			}
+		if let camera, !camera.waitForFirstFrame(seconds: Self.cameraWarmUpSeconds) {
+			// The take goes on: a camera that arrives late is placed where it arrived.
+			emit([
+				"event": "warning",
+				"code": "camera-slow",
+				"message": "The camera had not delivered a picture after \(Int(Self.cameraWarmUpSeconds)) seconds.",
+			])
 		}
+		try await stream.startCapture()
 		if let audioStream {
 			do {
 				try await audioStream.startCapture()
@@ -289,12 +264,31 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 				])
 			}
 		}
-		if picked == nil,
-			request.source.type == "display" || request.source.type == "region",
+		if request.source.type == "display" || request.source.type == "region",
 			let displayID = request.source.displayId
 		{
 			startExclusionRefresh(displayID: displayID)
 		}
+	}
+
+	/// `go`: the take starts now, with what the screen shows now. When the stream is not up yet
+	/// it starts with the first frame instead.
+	func begin() {
+		let now = CMClockGetTime(hostClock)
+		sampleQueue.async { [self] in
+			takeStart.begin(at: now)
+			if let frame = keptFrame {
+				keptFrame = nil
+				writeScreenFrame(frame, pauseOffset: .zero)
+			}
+		}
+	}
+
+	/// The app went away before `go`. There is no take, so nothing may stay behind.
+	func abandonIfHeld() async {
+		guard sampleQueue.sync(execute: { takeStart.isHeld }) else { return }
+		await stop()
+		exit(0)
 	}
 
 	func stop() async {
@@ -322,88 +316,88 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 				"message": "\(error)",
 			])
 		}
-		// Stopped before the writer finishes, like the tap: no audio after the last frame.
+		// Stopped before the writer finishes: no audio after the last frame.
 		try? await systemAudioStream?.stopCapture()
 		systemAudioStream = nil
-		stopSystemAudioTap()
 
 		await finishWriter()
 	}
 
-	/// Sample queue. A microphone that never delivers must not cost the take its system audio.
-	private func startSystemAudioTapIfMicrophoneSilent() {
-		guard let deadline = tapFallbackDeadline, Date() >= deadline else {
-			return
+	/// A camera that cannot be opened costs the take its camera, never the take: the app is told
+	/// before `recording-started`, and falls back to recording it in its own window.
+	private func startCameraIfRequested() {
+		guard request.webcam.enabled, let path = request.outputs.webcamPath, !path.isEmpty else { return }
+		let writer = CameraTrackWriter(url: URL(fileURLWithPath: path), fps: request.webcam.fps) {
+			offsetMs, width, height in
+			// Said as soon as it is known, so a take whose helper dies still has its offset.
+			emit([
+				"event": "camera-started",
+				"cameraPath": path,
+				"cameraOffsetMs": offsetMs,
+				"width": width,
+				"height": height,
+			])
 		}
-		tapFallbackDeadline = nil
-		startSystemAudioTapIfNeeded()
-	}
-
-	/// Sample queue. Starts the tap once; a no-op after that, and after the take has stopped.
-	private func startSystemAudioTapIfNeeded() {
-		guard tapsSystemAudio, systemAudioTap == nil, acceptsTappedAudio, #available(macOS 14.2, *)
-		else {
-			return
-		}
-		let tap = SystemAudioTap { [weak self] sampleBuffer in
-			guard let self else {
-				return
+		let camera = CameraCapture(
+			queue: cameraQueue,
+			onFrame: { [weak self] sampleBuffer in
+				guard let self else { return }
+				let pauseState = self.currentPauseState()
+				guard !pauseState.paused,
+					let sampleBuffer = self.retimedSampleBuffer(sampleBuffer, subtracting: pauseState.offset)
+				else { return }
+				self.cameraWriter?.ingest(sampleBuffer)
+			},
+			onInterrupted: { [weak self] reason in
+				self?.cameraQueue.async {
+					guard let self, self.cameraWriter != nil, self.cameraInterruption == nil else { return }
+					self.cameraInterruption = reason
+					emit(["event": "warning", "code": "camera-interrupted", "message": "The camera stopped: \(reason)."])
+				}
 			}
-			self.sampleQueue.async {
-				self.ingestTappedSystemAudio(sampleBuffer)
-			}
-		}
-		systemAudioTap = tap
-		// Off the start path: the first time, starting a tap blocks until the user answers
-		// macOS' prompt, and the app gives a take only seconds to report it has started.
-		// Audio that arrives late lands where it belongs, with silence in front of it.
-		tapControlQueue.async {
-			do {
-				try tap.start()
-			} catch {
-				emit([
-					"event": "warning",
-					"code": "system-audio-unavailable",
-					"message": "System audio could not be captured: \(error)",
-				])
-			}
-		}
-	}
-
-	/// Queued behind the start rather than run beside it: a tap stopped while its start is
-	/// still inside AudioDeviceStart is torn down under its own feet. Not awaited, so a
-	/// prompt left unanswered cannot hold the recording's stop hostage; what the tap still
-	/// delivers is dropped by `acceptsTappedAudio`.
-	private func stopSystemAudioTap() {
-		let tap = sampleQueue.sync { () -> AnyObject? in
-			acceptsTappedAudio = false
-			defer { systemAudioTap = nil }
-			return systemAudioTap
-		}
-		guard let tap else {
-			return
-		}
-		tapControlQueue.async {
-			if #available(macOS 14.2, *), let tap = tap as? SystemAudioTap {
-				tap.stop()
-			}
+		)
+		cameraQueue.sync { cameraWriter = writer }
+		do {
+			try camera.start(
+				deviceID: request.webcam.deviceId, deviceName: request.webcam.deviceName,
+				width: request.webcam.width, height: request.webcam.height, fps: request.webcam.fps
+			)
+			self.camera = camera
+		} catch {
+			cameraQueue.sync { cameraWriter = nil }
+			emit(["event": "warning", "code": "camera-unavailable", "message": "\(error)"])
 		}
 	}
 
-	/// Sample queue. The tap's audio takes the same pause and retime path ScreenCaptureKit's
-	/// system audio took in `stream(_:didOutputSampleBuffer:of:)`.
-	private func ingestTappedSystemAudio(_ sampleBuffer: CMSampleBuffer) {
-		guard acceptsTappedAudio else {
-			return
+	/// Ends the camera file where the screen file ends. The fields go out with the terminal event.
+	private func finishCamera(at end: CMTime) async -> [String: Any] {
+		camera?.stop()
+		camera = nil
+		// After `stop`, a last hop onto the queue leaves nothing in flight.
+		let (writer, interruption) = cameraQueue.sync { () -> (CameraTrackWriter?, String?) in
+			defer { cameraWriter = nil }
+			return (cameraWriter, cameraInterruption)
 		}
-		let pauseState = currentPauseState()
-		if pauseState.paused {
-			return
+		guard let writer else { return [:] }
+		guard let summary = await writer.finish(at: end) else {
+			emit([
+				"event": "warning",
+				"code": "camera-empty",
+				"message": writer.failure.map { "The camera could not be saved: \($0)" }
+					?? "The camera never delivered a picture.",
+			])
+			return [:]
 		}
-		guard let sampleBuffer = retimedSampleBuffer(sampleBuffer, subtracting: pauseState.offset) else {
-			return
+		var fields: [String: Any] = [
+			"cameraPath": summary.path,
+			"cameraOffsetMs": summary.offsetMs,
+			"cameraFrames": summary.frames,
+			"droppedCameraFrames": summary.droppedFrames,
+		]
+		if let reason = interruption ?? writer.failure.map({ "\($0)" }) {
+			fields["cameraInterruption"] = reason
 		}
-		audioMixer?.ingest(sampleBuffer, from: .system)
+		return fields
 	}
 
 	func pause() {
@@ -485,9 +479,6 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 	}
 
 	func stream(_ stream: SCStream, didOutputSampleBuffer sampleBuffer: CMSampleBuffer, of type: SCStreamOutputType) {
-		if type.rawValue == microphoneOutputTypeRawValue {
-			startSystemAudioTapIfNeeded()
-		}
 		guard CMSampleBufferDataIsReady(sampleBuffer) else {
 			return
 		}
@@ -515,10 +506,21 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		guard isCompleteFrame(sampleBuffer) else {
 			return
 		}
+		writeScreenFrame(sampleBuffer, pauseOffset: pauseState.offset)
+	}
+
+	/// Sample queue. The take's timeline opens with the first frame written here.
+	private func writeScreenFrame(_ frame: CMSampleBuffer, pauseOffset: CMTime) {
 		guard let videoInput, let writer else {
 			return
 		}
-		let presentationTime = CMSampleBufferGetPresentationTimeStamp(sampleBuffer)
+		let captureTime = CMSampleBufferGetPresentationTimeStamp(frame)
+		guard case .write(let presentationTime) = takeStart.place(captureTime) else {
+			keptFrame = frame
+			return
+		}
+		guard let sampleBuffer = presentationTime == captureTime ? frame : copy(frame, at: presentationTime)
+		else { return }
 		// A frame that does not move the timeline forward fails the whole writer one append
 		// later (-16364), so it is dropped here instead. After a resume that is one frame the
 		// user never sees; without the check it was the end of the recording.
@@ -526,18 +528,25 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		case .admit:
 			break
 		case .invalid:
-			reportRefusedVideoFrame(presentationTime, previous: nil, pauseOffset: pauseState.offset)
+			reportRefusedVideoFrame(presentationTime, previous: nil, pauseOffset: pauseOffset)
 			return
 		case .notAfterPrevious(let previous):
-			reportRefusedVideoFrame(presentationTime, previous: previous, pauseOffset: pauseState.offset)
+			reportRefusedVideoFrame(presentationTime, previous: previous, pauseOffset: pauseOffset)
 			return
 		}
-		if !didStartWriting {
-			writer.startWriting()
+		if !didStartSession {
 			writer.startSession(atSourceTime: presentationTime)
-			didStartWriting = true
+			didStartSession = true
 			audioMixer?.beginTimeline(at: presentationTime)
 			startAudioTicker()
+			cameraQueue.async { [weak self] in
+				self?.cameraWriter?.beginTimeline(at: presentationTime)
+			}
+			// On a still screen no other frame may follow for a long time, so this one has to get in.
+			let deadline = Date().addingTimeInterval(0.25)
+			while !videoInput.isReadyForMoreMediaData, writer.status == .writing, Date() < deadline {
+				Thread.sleep(forTimeInterval: 0.002)
+			}
 		}
 		// Checked before the readiness gate, not only at a false append: a failed
 		// writer is not guaranteed to call itself ready, and an append that is never
@@ -549,12 +558,16 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 
 		if videoInput.isReadyForMoreMediaData {
 			videoTimestampGate.record(presentationTime)
+			lastVideoFrame = sampleBuffer
 			let appended = videoInput.append(sampleBuffer)
 			if appended, !didEmitRecordingStarted {
 				didEmitRecordingStarted = true
+				// When the frame was on screen, not when it reached us: the app aligns the cursor
+				// track to this instant.
+				let sinceCapture = CMTimeGetSeconds(CMTimeSubtract(timelineNow(), presentationTime))
 				emit([
 					"event": "recording-started",
-					"timestampMs": Int(Date().timeIntervalSince1970 * 1000),
+					"timestampMs": Int(((Date().timeIntervalSince1970 - sinceCapture) * 1000).rounded()),
 					"width": outputWidth,
 					"height": outputHeight,
 					"captureBounds": captureBoundsPayload(),
@@ -624,8 +637,8 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		])
 	}
 
-	private func ensureRequestedPermissions(screen: Bool) throws {
-		if screen && !CGPreflightScreenCaptureAccess() {
+	private func ensureRequestedPermissions() throws {
+		if !CGPreflightScreenCaptureAccess() {
 			let granted = CGRequestScreenCaptureAccess()
 			if !granted {
 				throw HelperError.permissionDenied("Screen recording permission is required for ScreenCaptureKit capture.")
@@ -658,20 +671,6 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 			"width": captureFrame.size.width,
 			"height": captureFrame.size.height,
 		]
-	}
-
-	private func makeCaptureTarget(picked: PickedSource) -> CaptureTarget {
-		let size = captureSize(
-			for: picked.filter,
-			fallbackPointSize: picked.frame.size,
-			fallbackDisplayId: picked.displayId ?? CGMainDisplayID()
-		)
-		return CaptureTarget(
-			filter: picked.filter,
-			width: size.width,
-			height: size.height,
-			captureFrame: captureContentFrame(for: picked.filter, fallback: picked.frame)
-		)
 	}
 
 	/// On-screen windows, unless one of the app windows to exclude is hidden right now (a
@@ -726,8 +725,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 	/// A filter excludes windows, not apps, and a notification banner is a window that did
 	/// not exist when the take started. So the exclusion is re-read while recording and the
 	/// filter swapped whenever it changes. ponytail: a 250 ms poll, so a banner can show for
-	/// up to a quarter second as it slides in; the picker path excludes Notification Center
-	/// by bundle id and has no such gap.
+	/// up to a quarter second as it slides in.
 	private func startExclusionRefresh(displayID: CGDirectDisplayID) {
 		exclusionRefreshTask = Task { [weak self] in
 			var current: [UInt32] = []
@@ -880,7 +878,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		configuration.channelCount = 2
 		configuration.excludesCurrentProcessAudio = true
 		configuration.capturesAudio =
-			request.audio.system.enabled && !tapsSystemAudio && !recordsSystemAudioFromDisplay
+			request.audio.system.enabled && !recordsSystemAudioFromDisplay
 
 		nativeMicrophoneEnabled = false
 		guard request.audio.microphone.enabled else {
@@ -992,7 +990,6 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		}
 
 		writer.add(input)
-		self.writer = writer
 		self.videoInput = input
 
 		// A single mixed AAC track at the bitrate Windows encodes its own mixed track with
@@ -1008,6 +1005,15 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 				clock: { [weak self] in self?.timelineNow() ?? .invalid }
 			)
 		}
+
+		// Here and not at the first frame: it takes from 0.1 to over a second on a busy Mac, and
+		// on the sample queue that was a second of frames lost and a start announced a second late.
+		guard writer.startWriting() else {
+			throw HelperError.writerSetupFailed(
+				writer.error.map { "\($0)" } ?? "AVAssetWriter could not start writing."
+			)
+		}
+		self.writer = writer
 	}
 
 	/// The instant the writer's timeline has reached: the host clock, less the time spent
@@ -1053,10 +1059,36 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 				return
 			}
 			self.audioMixer?.tick()
-			self.startSystemAudioTapIfMicrophoneSilent()
 		}
 		audioTicker = timer
 		timer.resume()
+	}
+
+	/// Sample queue. ScreenCaptureKit sends a frame only when something changes, and the video
+	/// track ends at the last one it got, whatever `endSession` says: a take that closed on a
+	/// still screen had seconds of sound with no picture under it, and read as that much shorter.
+	/// So the picture that is still on screen is written once more, one frame before the end.
+	private func holdLastFrame(until end: CMTime) {
+		defer { lastVideoFrame = nil }
+		guard let lastVideoFrame, let videoInput, writer?.status == .writing,
+			videoInput.isReadyForMoreMediaData
+		else { return }
+		let time = CMTimeSubtract(end, CMTime(value: 1, timescale: CMTimeScale(max(1, request.video.fps))))
+		guard case .admit = videoTimestampGate.check(time) else { return }
+		guard let held = copy(lastVideoFrame, at: time) else { return }
+		videoTimestampGate.record(time)
+		videoInput.append(held)
+	}
+
+	/// The same picture at another time.
+	private func copy(_ frame: CMSampleBuffer, at time: CMTime) -> CMSampleBuffer? {
+		var timing = CMSampleTimingInfo(duration: .invalid, presentationTimeStamp: time, decodeTimeStamp: .invalid)
+		var copied: CMSampleBuffer?
+		CMSampleBufferCreateCopyWithNewTiming(
+			allocator: kCFAllocatorDefault, sampleBuffer: frame,
+			sampleTimingEntryCount: 1, sampleTimingArray: &timing, sampleBufferOut: &copied
+		)
+		return copied
 	}
 
 	private func finishWriter() async {
@@ -1065,17 +1097,12 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		}
 
 		// A take that ended before its first frame -- a start that failed after the writer
-		// was set up, or a stop right away -- never called `startWriting`. Finishing (or
-		// even marking inputs finished on) a writer in that state raises an Objective-C
-		// exception, which kills the process: here, in a picker session, that would take
-		// every later take and the user's pick down with it. There is nothing to finalise:
-		// drop whatever file the writer may have created and say the take produced none.
-		if writer.status == .unknown {
-			sampleQueue.sync {
-				audioTicker?.cancel()
-				audioTicker = nil
-			}
+		// was set up, or a stop right away -- never opened the writer's session. There is
+		// nothing to finalise: drop the file and say the take produced none.
+		if !sampleQueue.sync(execute: { didStartSession }) {
+			writer.cancelWriting()
 			try? FileManager.default.removeItem(atPath: request.outputs.screenPath)
+			_ = await finishCamera(at: timelineNow())
 			emitError(
 				code: "writer-failed",
 				message: "The recording stopped before its first frame was written."
@@ -1094,15 +1121,17 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		// and is read after `stopCapture()` returned, so it is at or past every sample already
 		// appended — which is what makes it safe to hand to `endSession`, since a source time
 		// before an appended sample would trim that sample back out.
-		sampleQueue.sync {
+		let end = sampleQueue.sync { () -> CMTime in
 			audioTicker?.cancel()
 			audioTicker = nil
 
 			let end = timelineNow()
+			holdLastFrame(until: end)
 			audioMixer?.finish(atSourceTime: end)
-			if didStartWriting, writer.status == .writing {
+			if didStartSession, writer.status == .writing {
 				writer.endSession(atSourceTime: end)
 			}
+			return end
 		}
 
 		let (refusedVideoFrames, droppedFrames) = sampleQueue.sync {
@@ -1120,6 +1149,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		videoInput?.markAsFinished()
 		audioInput?.markAsFinished()
 
+		let cameraFields = await finishCamera(at: end)
 		await withCheckedContinuation { continuation in
 			writer.finishWriting {
 				continuation.resume()
@@ -1127,11 +1157,12 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		}
 
 		if writer.status == .completed {
-			emit([
+			let screenFields: [String: Any] = [
 				"event": "recording-stopped",
 				"screenPath": request.outputs.screenPath,
 				"droppedVideoFrames": droppedFrames,
-			])
+			]
+			emit(screenFields.merging(cameraFields) { screen, _ in screen })
 		} else {
 			emitError(
 				code: "writer-failed",
@@ -1240,7 +1271,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 		return status == .complete
 	}
 
-	/// One-window filters use `kCGWindowBounds`: a picker window's `contentRect` sits
+	/// One-window filters use `kCGWindowBounds`: a window's `contentRect` sits
 	/// below the pixels the cursor is on (#1130). Displays keep `contentRect`.
 	private func captureContentFrame(for filter: SCContentFilter, fallback: CGRect) -> CGRect {
 		if #available(macOS 15.2, *),
@@ -1317,7 +1348,7 @@ final class ScreenCaptureRecorder: NSObject, SCStreamOutput, SCStreamDelegate {
 	///
 	/// The same test the Windows helper makes before emitting this warning
 	/// (`wantedAParticularMicrophone` in wgc-capture/src/wasapi_loopback_capture.cpp),
-	/// and it has to be made here too because `resolveMicrophoneDeviceID()`
+	/// and it has to be made here too because `resolveCaptureDeviceID()`
 	/// returns nil for two very different situations. One is a chosen microphone that
 	/// nothing here could find, which is worth saying out loud. The other is no choice
 	/// at all, which is the common case and has to stay silent: the HUD leaves both
@@ -1356,14 +1387,6 @@ struct OpenScreenScreenCaptureKitHelper {
 	/// screen", printed as the usual single JSON line and nothing else.
 	private static let screenAccessStatusFlag = "--screen-access-status"
 
-	/// The flag that turns this helper into a long-lived session around Apple's system
-	/// picker. See `PickerSession`.
-	private static let pickerSessionFlag = "--picker-session"
-
-	/// The flag that raises macOS' "record system audio" prompt and exits once it is
-	/// answered. See `SystemAudioTap.requestAccess`.
-	private static let requestSystemAudioFlag = "--request-system-audio"
-
 	static func main() async {
 		do {
 			initializeCoreGraphicsWindowServerConnection()
@@ -1389,35 +1412,6 @@ struct OpenScreenScreenCaptureKitHelper {
 				exit(0)
 			}
 
-			if CommandLine.arguments.count == 2, CommandLine.arguments[1] == requestSystemAudioFlag {
-				guard #available(macOS 14.2, *) else {
-					emitError(
-						code: "system-audio-unsupported",
-						message: "Core Audio process taps need macOS 14.2 or later."
-					)
-					exit(2)
-				}
-				do {
-					try SystemAudioTap.requestAccess()
-					emit(["event": "system-audio-access-requested"])
-					exit(0)
-				} catch {
-					emitError(code: "system-audio-request-failed", message: "\(error)")
-					exit(1)
-				}
-			}
-
-			if CommandLine.arguments.count == 2, CommandLine.arguments[1] == pickerSessionFlag {
-				guard #available(macOS 15.2, *) else {
-					emitError(
-						code: "picker-session-unsupported",
-						message: "The system picker session needs macOS 15.2 or later."
-					)
-					exit(2)
-				}
-				PickerSession().run()
-			}
-
 			guard CommandLine.arguments.count == 2 else {
 				throw HelperError.invalidArguments
 			}
@@ -1434,6 +1428,8 @@ struct OpenScreenScreenCaptureKitHelper {
 				while let line = readLine() {
 					let command = line.trimmingCharacters(in: .whitespacesAndNewlines)
 					switch command {
+					case "go":
+						recorder.begin()
 					case "pause":
 						recorder.pause()
 					case "resume":
@@ -1445,6 +1441,7 @@ struct OpenScreenScreenCaptureKitHelper {
 						break
 					}
 				}
+				await recorder.abandonIfHeld()
 			}
 
 			try await recorder.start()

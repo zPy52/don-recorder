@@ -9,25 +9,21 @@
 // the compositor for (`webcamSizeCache`). It is never played, because playing it decoded the
 // whole camera recording a second time, alongside the compositor, for pixels CSS hid.
 
-import { useMemo } from "react";
 import { toFileUrl } from "@/components/video-editor/projectPersistence";
 import type { AxcutClip } from "@/lib/ai-edition/schema";
 import { useProjectStore } from "@/lib/ai-edition/store/projectStore";
 import { resolveActiveCameraTrack } from "@/lib/ai-edition/timeline/camera";
 import { setWebcamNativeSize } from "@/native/webcamSizeCache";
-import styles from "./NewEditorShell.module.css";
+import styles from "./Preview.module.css";
 
 interface WebcamOverlayProps {
 	clips: AxcutClip[];
-	currentTimeSec: number;
 }
 
 export function WebcamOverlay(props: WebcamOverlayProps) {
-	const assets = useProjectStore((s) => s.document?.assets ?? null);
-
-	const cameraTrack = useMemo(
-		() => resolveActiveCameraTrack(assets ?? [], props.clips, props.currentTimeSec),
-		[assets, props.clips, props.currentTimeSec],
+	// The track object, not the playhead: this renders again only when the camera changes.
+	const cameraTrack = useProjectStore((s) =>
+		resolveActiveCameraTrack(s.document?.assets ?? [], props.clips, s.currentTimeSec),
 	);
 
 	if (!cameraTrack?.sourcePath || !cameraTrack.visible) {
@@ -38,7 +34,7 @@ export function WebcamOverlay(props: WebcamOverlayProps) {
 		<video
 			key={cameraTrack.sourcePath}
 			src={toFileUrl(cameraTrack.sourcePath)}
-			className={styles.webcamVideo}
+			className={styles.camera}
 			muted
 			playsInline
 			preload="metadata"

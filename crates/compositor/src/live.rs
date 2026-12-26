@@ -57,6 +57,12 @@ fn webcam_seek_time(screen_source_time_sec: f64, webcam_offset_sec: f64) -> f64 
     (screen_source_time_sec - webcam_offset_sec).max(0.0)
 }
 
+/// The most one trim moves the playback clock. Beyond it the app re-anchors the view instead.
+const MAX_CLOCK_TRIM_SEC: f64 = 8.0;
+/// Frames one step may decode without composing, 0.4 s of a 60 fps recording. Decoding costs a
+/// fraction of composing, and past this the clock drops what is left (see `render_thread`).
+const MAX_SKIPPED_FRAMES: usize = 24;
+
 /// The playback accumulator that puts the clock at `t` on a frame just positioned there. The
 /// clock is the frame's pts plus `acc`, and a held frame's pts can be seconds before `t`.
 fn anchor_acc(t: f64, pts: f64) -> f64 {
@@ -606,7 +612,17 @@ impl Player {
     /// propre EOF — un clip webcam plus court que l'écran, cas normal quand la caméra
     /// s'arrête avant la capture — elle TIENT sa dernière image et laisse l'écran
     /// continuer seul, plutôt que de reboucler au début.
-    pub unsafe fn step(&mut self, comp: &Compositor, cfg: &Cfg, target_source_time: f64) -> Result<bool> {
+    ///
+    /// Every further frame due by `skip_until` is decoded over the first one and only the last
+    /// is composed: the others would be painted over before anyone sees them. The caller keeps
+    /// `skip_until` inside the clip, so a skip never runs past its end.
+    pub unsafe fn step(
+        &mut self,
+        comp: &Compositor,
+        cfg: &Cfg,
+        target_source_time: f64,
+        skip_until: f64,
+    ) -> Result<bool> {
         let use_current = self.use_current_on_next_step;
         self.use_current_on_next_step = false;
 
@@ -631,6 +647,16 @@ impl Player {
                 }
             }
         };
+        let mut sf = sf;
+        for _ in 0..MAX_SKIPPED_FRAMES {
+            if sf.is_null() || use_current {
+                break;
+            }
+            match self.sdec.peek_next_time_sec()? {
+                NextFrameTime::At(t) if t <= skip_until => sf = self.sdec.commit_peek()?,
+                _ => break,
+            }
+        }
         if sf.is_null() {
             self.has_current_frame = false;
             return Ok(false);
@@ -1336,6 +1362,10 @@ struct Shared {
     scene: Mutex<Option<Scene>>,
     scene_dirty: AtomicBool,
     playing: AtomicBool,
+    /// Source seconds to move the playback clock by, once. The app measures how far the picture
+    /// is from the sound it plays and sends the difference (`nativeSync.ts`): a seek for a few
+    /// tens of milliseconds would cost more than the gap.
+    clock_trim_sec: Mutex<f64>,
     stop: AtomicBool,
     /// Dernière frame RGBA8 readback (taille + pixels R,G,B,A tightly-packed). Écrit
     /// par le thread de rendu après chaque `compose_frame` réussi, lu par le napi
@@ -1407,6 +1437,7 @@ impl LiveView {
             scene: Mutex::new(None),
             scene_dirty: AtomicBool::new(false),
             playing: AtomicBool::new(true),
+            clock_trim_sec: Mutex::new(0.0),
             stop: AtomicBool::new(false),
             latest_frame: Mutex::new(None),
             frame_gen: AtomicU64::new(0),
@@ -1536,6 +1567,12 @@ impl LiveView {
     /// `backgroundBlur` = force 0..1 du flou du fond (0 = net) ;
     /// `motionBlur` = 0..1 mappé sur 1..16 taps.
     pub fn set_param_num(&self, key: &str, value: f64) {
+        if key == "clockTrimSec" {
+            if let Ok(mut trim) = self.shared.clock_trim_sec.lock() {
+                *trim += value.clamp(-MAX_CLOCK_TRIM_SEC, MAX_CLOCK_TRIM_SEC);
+            }
+            return;
+        }
         if let Ok(mut p) = self.shared.inspector.lock() {
             let v = value as f32;
             match key {
@@ -2369,6 +2406,9 @@ unsafe fn render_thread(
 
         // avance : seek app-piloté (presentTime) prioritaire, sinon lecture libre (60 fps)
         let requested = shared.requested_frame.lock().unwrap().take();
+        // Taken every turn: one that arrives while paused, or with a seek, is about a clock that
+        // no longer runs.
+        let trim = std::mem::take(&mut *shared.clock_trim_sec.lock().unwrap());
         let now = Instant::now();
         let dt = (now - last).as_secs_f64().min(0.1);
         last = now;
@@ -2412,7 +2452,9 @@ unsafe fn render_thread(
                     speed_at(&scene.speed_regions, active_clip_index, player.screen_time_sec() + acc)
                 })
                 .unwrap_or(1.0);
-            acc += dt * speed;
+            // A trim back leaves `acc` below zero: the frame on screen is held until the clock
+            // passes it again. A trim forward makes several frames due, which `step` skips.
+            acc += dt * speed + trim;
             let mut n = 0;
             // Cap sur le nombre de frames RÉELLEMENT adoptées par tick (pas sur le nombre de
             // ticks) : à vitesse élevée sur du contenu dense, plus de frames doivent être
@@ -2450,7 +2492,10 @@ unsafe fn render_thread(
                             acc = acc.min(clip.source_end_sec - player.screen_time_sec()).max(0.0);
                             break;
                         }
-                        if player.screen_time_sec() >= clip.source_end_sec {
+                        // The clock, not the frame on screen: over a still ending the next frame
+                        // can be a second away, and the view crossed the cut that much late.
+                        let past_end = player.screen_time_sec() + acc - clip.source_end_sec;
+                        if past_end >= 0.0 {
                             if let Some(start) = advance_to_next_scene_clip(
                                 &mut player,
                                 &comp,
@@ -2467,7 +2512,7 @@ unsafe fn render_thread(
                                 &mut last_smoothing,
                                 &mut last_breaks,
                             ) {
-                                acc = anchor_acc(start, player.screen_time_sec());
+                                acc = anchor_acc(start + past_end.min(0.1), player.screen_time_sec());
                             }
                         }
                     }
@@ -2475,7 +2520,11 @@ unsafe fn render_thread(
                 let screen_time_before_step = full_scene.as_ref().map(|_| player.screen_time_sec());
                 let before = player.screen_time_sec();
                 let target = before + acc;
-                let committed = player.step(&comp, &cfg, target)?;
+                let skip_until = full_scene
+                    .as_ref()
+                    .and_then(|scene| scene.clips.get(active_clip_index))
+                    .map_or(target, |clip| target.min(clip.source_end_sec));
+                let committed = player.step(&comp, &cfg, target, skip_until)?;
                 // Filet de sécurité : un clip NON trimmé (source_end_sec == durée totale du
                 // fichier) peut ne jamais franchir le seuil ci-dessus si la dernière frame
                 // réelle a un PTS strictement inférieur à `source_end_sec` déclaré — `step()`

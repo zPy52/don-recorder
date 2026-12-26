@@ -1,7 +1,7 @@
 // Settings for the local MCP server: whether it runs, on which port, and the
 // bearer token a client must present.
 //
-// Same split as LlmConfigStore: the non-secret part is plain JSON, the token is
+// The non-secret part is plain JSON, the token is
 // a credential and goes through the OS keychain (`safeStorage`), never plain
 // JSON. The encryption is injected rather than imported so this file stays
 // testable without Electron.
@@ -17,9 +17,8 @@ export interface McpSettings {
 	enabled: boolean;
 	port: number;
 	/**
-	 * Whether MCP clients may run the tools that change the project ("MCP edits"). Off by
-	 * default and separate from the in-app agent's "Agent edits": turning the
-	 * server on gives a client read access, and writing is a second decision.
+	 * Whether MCP clients may run the tools that change the project ("Allow edits"). Off by
+	 * default: turning the server on gives a client read access, and writing is a second decision.
 	 */
 	allowEdits: boolean;
 }

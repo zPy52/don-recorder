@@ -134,11 +134,15 @@ export function removeMedia(document: AxcutDocument, rawArgs: unknown): AgentToo
 	}
 	const clips = document.timeline.clips.filter((clip) => clip.assetId === assetId);
 	const tracks = document.audioTracks.filter((track) => track.assetId === assetId);
-	if (clips.length > 0 || tracks.length > 0) {
+	const videos = document.videoTracks.filter((track) => track.assetId === assetId);
+	if (clips.length > 0 || tracks.length > 0 || videos.length > 0) {
 		const uses = [
 			...(clips.length ? [`clips ${clips.map((clip) => clip.id).join(", ")} (removeClip)`] : []),
 			...(tracks.length
 				? [`audio tracks ${tracks.map((track) => track.id).join(", ")} (removeModifier)`]
+				: []),
+			...(videos.length
+				? [`videoTracks ${videos.map((track) => track.id).join(", ")} (in edit.json)`]
 				: []),
 		];
 		return failure(

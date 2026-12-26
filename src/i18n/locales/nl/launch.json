@@ -24,13 +24,6 @@
 		"openNotes": "Notities openen: tekst om te lezen terwijl je opneemt",
 		"openNotesPlaceholder": "Maak hier notities…",
 		"notesToolbar": {
-			"bold": "Vet",
-			"italic": "Cursief",
-			"strikethrough": "Doorhalen",
-			"bulletList": "Lijst met opsommingstekens",
-			"numberedList": "Genummerde lijst",
-			"blockquote": "Citaat",
-			"codeBlock": "Codeblok",
 			"play": "Automatisch scrollen starten",
 			"pause": "Automatisch scrollen pauzeren",
 			"speed": "Scrollsnelheid",
@@ -119,10 +112,6 @@
 				"name": "Scherm en systeemaudio",
 				"description": "Om je scherm en het geluid dat je Mac afspeelt op te nemen."
 			},
-			"systemAudio": {
-				"name": "Systeemaudio",
-				"description": "Om het geluid op te nemen dat je Mac afspeelt. Een scherm of venster kiezen vereist geen machtiging."
-			},
 			"accessibility": {
 				"name": "Toegankelijkheid",
 				"description": "Om de juiste cursor (aanwijzer, tekst) in je opnames te tonen."
@@ -152,9 +141,7 @@
 			"screenSettings": "Schakel Don Recorder in via Systeeminstellingen. Als macOS aanbiedt om de app af te sluiten en opnieuw te openen, ga dan akkoord: dit venster komt terug.",
 			"screenNotListed": "Staat Don Recorder niet in de lijst? Klik op + en kies Don Recorder in Programma’s.",
 			"screenRestart": "Toegestaan. Don Recorder moet herstarten voordat het dit kan gebruiken.",
-			"screenRecurring": "Bij je eerste opname vraagt macOS of Don Recorder rechtstreeks toegang mag krijgen tot je scherm, zonder de systeemkiezer. Klik op Toestaan. macOS vraagt dit af en toe opnieuw. Dat is normaal.",
-			"systemAudioPrompt": "macOS vraagt je om Don Recorder toe te staan het geluid op te nemen dat je Mac afspeelt.",
-			"systemAudioRequested": "Als je nee hebt gezegd, schakel Don Recorder dan in onder “Alleen systeemaudio opnemen” in Systeeminstellingen."
+			"screenRecurring": "Bij je eerste opname vraagt macOS of Don Recorder rechtstreeks toegang mag krijgen tot je scherm, zonder de systeemkiezer. Klik op Toestaan. macOS vraagt dit af en toe opnieuw. Dat is normaal."
 		},
 		"footer": {
 			"screenRequired": "Schermopname is nodig om op te nemen.",

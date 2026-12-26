@@ -424,7 +424,16 @@ export function assetCanCarrySpeech(document: AxcutDocument, assetId: string): b
 	const asset = document.assets.find((a) => a.id === assetId);
 	// A still image has no sound at all.
 	if (!asset || isStillAsset(asset)) return false;
-	if (asset.kind !== "audio") return true;
+	if (asset.kind !== "audio") {
+		// A camera laid over the take heard the words the recording has already, until its own
+		// sound is switched on.
+		const uses = (list: { assetId: string }[]) => list.some((used) => used.assetId === assetId);
+		return (
+			uses(document.timeline.clips) ||
+			!uses(document.videoTracks) ||
+			uses(document.audioTracks.filter((track) => !track.muted))
+		);
+	}
 	return document.audioTracks.some(
 		(track) => track.assetId === assetId && track.kind === "voiceover",
 	);

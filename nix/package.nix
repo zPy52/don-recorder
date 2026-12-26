@@ -105,7 +105,7 @@ buildNpmPackage {
     cp -r node_modules "$out/lib/openscreen/"
 
     # Asset resolution: run as `electron <dir>`, the app resolves the renderer's
-    # assets (wallpapers, cursors, fonts) at <appPath>/public/ (ASSET_BASE_DIR in
+    # assets (cursors, fonts) at <appPath>/public/ (ASSET_BASE_DIR in
     # electron/windows.ts). Vite already copied all of public/ into dist/, so point
     # public/ at it rather than copying trees one by one: a hand-kept list missed
     # cursors (#1085). The compositor reads the same files through dist/.

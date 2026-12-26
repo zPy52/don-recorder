@@ -2,12 +2,15 @@ import { describe, expect, it } from "vitest";
 import {
 	getNativePosition,
 	IDLE_DRIFT_WATCH,
+	IDLE_TRIM_WATCH,
 	NATIVE_DRIFT_PERSIST_MS,
 	NATIVE_FRAME_MAX_AGE_MS,
 	NATIVE_RESYNC_COOLDOWN_MS,
+	NATIVE_TRIM_SAMPLES,
 	nativeLeadSec,
 	programmeTimeSec,
 	publishNativePosition,
+	trimClock,
 	watchDrift,
 } from "./nativeSync";
 
@@ -128,6 +131,69 @@ describe("watchDrift", () => {
 		expect(state.resync).toBe(false);
 		state = watchDrift(state.watch, 0.5, at + NATIVE_RESYNC_COOLDOWN_MS);
 		expect(state.resync).toBe(true);
+	});
+});
+
+describe("trimClock", () => {
+	/** Feeds one fresh frame per 60 Hz tick, and returns the trims with their times. */
+	function run(leadAt: (nowMs: number) => number | null, untilMs: number) {
+		let watch = IDLE_TRIM_WATCH;
+		const trims: { atMs: number; trimSec: number }[] = [];
+		for (let now = 0; now < untilMs; now += 16) {
+			const step = trimClock(watch, leadAt(now), now, now);
+			watch = step.watch;
+			if (step.trimSec !== 0) trims.push({ atMs: now, trimSec: step.trimSec });
+		}
+		return trims;
+	}
+
+	it("closes the gap a cut leaves in one go, after three frames", () => {
+		let lead = 0.11;
+		let watch = IDLE_TRIM_WATCH;
+		const closedAt: number[] = [];
+		for (let now = 0; now < 1000; now += 16) {
+			const step = trimClock(watch, lead, now, now);
+			watch = step.watch;
+			lead += step.trimSec;
+			if (step.trimSec !== 0) closedAt.push(now);
+		}
+		expect(closedAt).toEqual([32]);
+		expect(lead).toBeCloseTo(0, 5);
+	});
+
+	it("takes more frames over a small gap", () => {
+		expect(run(() => 0.02, 200)[0].atMs).toBe(16 * (NATIVE_TRIM_SAMPLES - 1));
+	});
+
+	it("does not chase a reading that is off for a frame or two", () => {
+		expect(run((now) => (now % 160 <= 16 ? 0.09 : 0.004), 3000)).toEqual([]);
+	});
+
+	it("waits for a trim to show, and longer when the picture has to hold", () => {
+		const behind = run(() => -0.1, 200);
+		const ahead = run(() => 0.1, 200);
+		expect(behind).toHaveLength(2);
+		expect(ahead).toHaveLength(1);
+	});
+
+	// The view publishes nothing while its picture stands still. Aging its last frame past that
+	// read as a view 100 ms behind, and pushed a view that was in step 100 ms ahead.
+	it("reads each frame once, and never an old one", () => {
+		let watch = IDLE_TRIM_WATCH;
+		let trimmed = 0;
+		for (let now = 0; now < 1000; now += 16) {
+			const step = trimClock(watch, -0.1, 0, now);
+			watch = step.watch;
+			trimmed += step.trimSec;
+		}
+		expect(trimmed).toBe(0);
+		expect(trimClock(IDLE_TRIM_WATCH, -0.1, 0, 300).watch).toBe(IDLE_TRIM_WATCH);
+	});
+
+	it("starts over after a seek, and leaves a jump to the re-anchor", () => {
+		const [first] = run((now) => (now === 80 ? null : -0.02), 400);
+		expect(first.atMs).toBe(80 + 16 * NATIVE_TRIM_SAMPLES);
+		expect(run(() => 2, 1000)).toEqual([]);
 	});
 });
 

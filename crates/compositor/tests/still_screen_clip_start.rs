@@ -116,6 +116,32 @@ fn a_cut_inside_a_still_stretch_holds_the_last_screen_update() {
     assert_eq!(stats.frames, (1 + 4) * FPS as u64);
 }
 
+/// The same for a cut that ends just before the next update, however short the wait: 100 ms before
+/// the white frames, the picture is still red. The seek used to round up to the next frame when it
+/// was less than half a second away, so what follows a cut flashed up that much early.
+#[test]
+fn a_cut_just_before_an_update_does_not_show_it_early() {
+    let Some(source) = std::env::var_os("OPENSCREEN_STILL_GAP_SOURCE") else {
+        eprintln!("skipped: set OPENSCREEN_STILL_GAP_SOURCE");
+        return;
+    };
+    let source = source.to_string_lossy().replace('\\', "/");
+    let gpu = Gpu::create_auto(false).expect("device");
+    let comp = Compositor::new_sized(&gpu, 640, 360).expect("compositor");
+    let start = FPS as u64;
+    let clips = [clip(&source, 0.0, 1.0), clip(&source, 7.9, 9.0)];
+    let frames = unsafe {
+        render_frames(&clips, &gpu, &comp, &Cfg::c8(), FPS, &[start, start + 2, start + 3])
+    }
+    .expect("a cut before an update must export");
+    let green = |i: usize| {
+        let f = &frames[i];
+        f.rgba[((f.height / 2 * f.width + f.width / 2) * 4) as usize + 1]
+    };
+    assert!(green(0) < 60 && green(1) < 60, "red until 8 s: {} {}", green(0), green(1));
+    assert!(green(2) > 200, "white from 8 s: {}", green(2));
+}
+
 /// Frame inspection that skips more than the catch-up window past a due update must still show
 /// it: at 2.1 s the 1 s update is due even though the next one is at 8 s. Looking at that update
 /// before seeking used to drop it, because the seek cleared the lookahead and then reused the

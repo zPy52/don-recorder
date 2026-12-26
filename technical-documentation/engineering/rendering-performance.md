@@ -20,12 +20,12 @@ On the reference machine, same fixture, sustained regime:
 | path | fps @ 1080p60, full effects | status |
 |---|---:|---|
 | **D3D11 (`crates/compositor/`)** | **~126** (median 125.9, spread 11.8 %) | **shipped** |
-| WebCodecs in Chromium | 79 | removed — the web pipeline *after* the [Canvas2D rebuild](#the-fix-and-what-it-bought); never released |
+| WebCodecs in Chromium | 79 | removed; never released in this form |
 | Rust + wgpu / Vulkan | 48–68 | [rejected](#rust--wgpu-native-poc-poc-native), driver-blocked |
 
 That fps envelopes **the whole run** — demux, decode, composite, encode and mux — because the measured window is one `Instant::now()` before and one after everything. Nothing inside can falsify the clock.
 
-> **This table is not the user-facing delta, and reading it as one understates the change by about an order of magnitude.** The 79 fps row is the web pipeline *after* the [Canvas2D compositor rebuild](#the-fix-and-what-it-bought) — an intermediate state of the 1.8.0 cycle that no release ever shipped. The last **released** web pipeline is v1.7.0's, which is the `webcodecs-legacy` arm: [~8 fps at M1](#m1--the-starting-pipeline), 9.8 fps under [Gate G0](#gate-g0--passed-2026-07-17). The tell is in the tree, not in the tags: `src/lib/exporter/frameRenderer.ts` carries no `shadowCache` at all in `v1.7.0` (1184 lines), and carries it throughout by `v1.8.0-rc.4` (1552 lines). So 1.8.0 compounds two changes against what a user actually had: the rebuild (~2×, byte-identical output) and then the native engine that replaced it. Quote the magnitude, never a precise multiple across these runs — [this machine does not support that arithmetic](#bench-methodology-of-the-deleted-harness).
+> **This table is not the user-facing delta.** The 79 fps row is an intermediate state of the 1.8.0 cycle that no release shipped. The last released web pipeline, in v1.7.0, ran at about 8 to 10 fps on this machine.
 
 The effect set is not a reduced one: animated layout, zooms, NV12→RGB BT.709, rounded corners and masks (SDF), drop shadows (SDF penumbra), background blur (dual-Kawase), per-velocity motion blur, custom cursor with click bounce.
 
@@ -79,7 +79,7 @@ Reference machine, `--repeat 3`, one full C0..C8 warm-up sweep discarded first, 
 | C7 | + custom cursor (bounce) | 127.3 | 7.86 | −0.12 | 9.0 % |
 | C8 | + motion blur (velocity, 8 taps) | **104.0** | 9.62 | **+1.76** | 2.4 % |
 
-**Three layers cost; the rest are free.** Compositing at all is the big step (C0→C1, +2.79 ms/frame — the encoder's whole budget is 4.23), then background blur (+0.77) and motion blur (+1.76). Rounded corners and shadows are near-free because they draw inside a pass that already exists — the same finding the [Canvas2D-era radius measurement](#what-the-compositor-was-rebuilding-per-frame) reached by a different route.
+**Three layers cost; the rest are free.** Compositing at all is the big step (C0→C1, +2.79 ms/frame — the encoder's whole budget is 4.23), then background blur (+0.77) and motion blur (+1.76). Rounded corners and shadows are near-free because they draw inside a pass that already exists.
 
 **C5–C7 read as a flat band, and that is the honest reading.** Zoom, layout animation and cursor land at 123.2 / 125.4 / 127.3 — *above* their predecessor, which is impossible for cumulative configs. The violations are +1 to +2 fps against those configs' own spreads of 2.6 / 10.6 / 9.0 %, so they are noise around a plateau, not a measurement: **those three layers do not move the needle.** Reporting them as monotone would be inventing precision the run does not have.
 
@@ -478,161 +478,6 @@ An agent-written effect (`crates/compositor/src/shader_fx.rs`, [docs/shader-effe
 - **The export does not notice an effect:** 180 frames at 1752×1080 (`exportMulti`, three alternated runs after a warm-up) took 2469 ms without, 2428 ms with the ripple over the whole video, and 2375 ms with the spike's heavier effect. The M1 export is encoder-bound. The live view held 29.7 fps against a 30 fps source with and without the effect.
 - **Not measured yet:** the Radeon 610M.
 
-## How we got here — the WebCodecs trail
-
-> **This section is history.** It records the measurements that killed the browser-based export pipeline and motivated the native one. The code it describes is **gone**: `src/lib/exporter/videoExporter.ts`, `src/bench/runBench.ts` and the `npm run bench:export` script were deleted with the web MP4 pipeline. It is kept because it is the evidence for [why the compositor, not the encoder, was the wall](#the-wall-is-the-compositor) — which is the entire reason `crates/compositor/` exists — and because the [measurement hazards](#measurement-hazards) it uncovered still apply to any new benchmark here.
->
-> One piece of it is still live: the Canvas2D compositor described under [The fix, and what it bought](#the-fix-and-what-it-bought) survives in `src/lib/exporter/frameRenderer.ts`, which now serves **GIF export only** — GIF has no native encoder yet.
-
-### Bench methodology (of the deleted harness)
-
-`npm run bench:export` (`scripts/bench-export.mjs` + `src/bench/runBench.ts`) opened the real editor window — same `webPreferences`, preload, sandbox — loads a real saved project through the same bridge the editor uses, and calls `exportAxcutDocument` (`ExportDialog`'s entry point). React is skipped, so nothing renders alongside.
-
-Arms interleave A/B/A/B; same-arm spread is reported; a run above **10 %** spread declares itself VOID. Two earlier runs were discarded because battery and thermal drift (up to 62 % spread) inverted the conclusion. Treat any un-gated benchmark on this hardware as noise.
-
-**This machine is not reproducible.** The same arm, same project, same settings has measured **44.0, 36.8, 32.3, 31.8, 22.2 and 11.9 fps** across sessions; the 11.9 run reported 0 % spread over its two samples and did not survive a re-run 40 minutes later (22.2). **Only within-run ratios transfer between machines, never absolute times.** A stable measurement is not a true one.
-
-### M1 — the starting pipeline
-
-Export ran at **~8 fps** (94.6 s for a 9.1 s clip). 90 % of wall time sat in `encodeWait` (blocked on the encoder queue). The conclusion drawn at the time was *"the encoder is the wall."* It was wrong — see M4 and [What the numbers mean](#what-the-numbers-mean).
-
-### M2 — native ffmpeg, fed from the renderer
-
-A bundled LGPL ffmpeg with the AMD hardware encoder (`h264_amf`) measured **165 fps** encoding pre-materialised frames. So it was wired in: composite in the renderer → copy pixels to CPU → IPC to the main process → pipe into ffmpeg. End-to-end, same project:
-
-| arm | wall | fps | readback time |
-|---|---:|---:|---:|
-| WebCodecs (status quo) | 38.5 s | **36.9** | 0.16 s |
-| native ffmpeg | 80.8 s | 17.5 | **55.2 s** |
-
-**2.1× slower.** ffmpeg itself consumed frames faster than WebCodecs (`encodeWait` −29 %, `flush` −94 %) — the loss is entirely the **descent**: `copyTo()` measured 1.43 ms in an isolated probe but **38.9 ms** inside the real loop (the probe hit an idle GPU; the loop forces a pipeline stall — see [Measurement hazards](#measurement-hazards)).
-
-### M3 — the ceiling arm
-
-To bound every "make the crossing cheaper" idea at once (removing the sandbox, shared memory, zero-copy IPC): descend every frame and **throw it away** — no IPC, no encoder, no muxer, no audio. Result: **40.5 fps**, against **44.0 fps** for WebCodecs *doing the whole export including writing the file*. The descent alone, with nothing behind it, loses to the complete shipping pipeline. Every architecture that routes frames through renderer CPU RAM is dead on this machine, and none of them had to be built.
-
-### M4 — the layer bench
-
-Rebuild the pipeline layer by layer, measure each addition (same project, 1080p60):
-
-| layer | fps | ms/frame | Δ ms |
-|---|---:|---:|---:|
-| L0 — decode + encode only | **213** | 4.7 | — |
-| L1 — + flat background, scale, webcam | 111 | 9.0 | **+4.3** |
-| L2 — + wallpaper image | 75 | 13.3 | **+4.3** |
-| L4 — + rounded corners | 68 | 14.7 | +1.4 |
-| L5 — + drop shadow | 53 | 18.9 | **+4.2** |
-| L6 — + circular webcam mask | 52 | 19.2 | +0.3 |
-| L7 — + animated zoom | (see [L7 row](#the-l7-row-and-the-shadow-cache-2026-07-17)) | | |
-
-**The full WebCodecs decode→encode loop runs at 213 fps** on this machine. The encoder was never slow.
-
-### M5 — the composite-ceiling re-measurement (2026-07-17)
-
-A second derivation, on `proj_a7468696` (2 assets, 2 clips, webcam; MP4/1080p/60/H.264; 1418 frames), three arms in one run, each adding one stage to the one above:
-
-| arm | ms/frame | what it does |
-|---|---:|---|
-| `composite-ceiling` | **24.6** | decode + composite, nothing downstream |
-| `readback-ceiling` | **24.6** | the same + a full `copyTo()` |
-| `webcodecs` | 31.1 | the same + encode + mux + file |
-
-**Adding the entire GPU→CPU descent moves the wall by 0.03 ms/frame.** The compositor is **79 %** of the export; the encoder is **4.5 %**.
-
-### Gate G0 — passed 2026-07-17
-
-The premise under test: a fence (`gl.finish()`) after compositing, before the `encodeWait` timer starts, collapses `encodeWait` if the wall is the compositor.
-
-Reference machine, real bench harness, four arms interleaved, 2 runs each, effects `shadow,blur,radius`, 1080p60, 820 frames. Project: `proj_5b3ac6bc` ("Recording 15/07/2026 18:38:53") — **not** the record's `os_parity`, which was found destroyed by the [data-loss bug](#known-gaps). This project is heavier than the record's: two clips, both with a visible webcam track — absolute numbers are therefore not comparable with M1–M4; the arm-vs-arm attribution, which is all G0 claims, is.
-
-| arm | wall | fps | spread | encodeWait total | fence total |
-|---|---:|---:|---:|---:|---:|
-| webcodecs-legacy | 83.3 s | 9.8 | 5 % | 58 305 ms | — |
-| webcodecs-legacy-fence | 64.4 s | 12.8 | 8 % | **3 181 ms** | 44 538 ms |
-| webcodecs | 56.6 s | 14.6 | 5 % | 32 368 ms | — |
-| webcodecs-fence | 50.1 s | 16.4 | 9 % | **3 013 ms** | 28 199 ms |
-
-Per frame (820 frames): legacy `encodeWait` 71.1 → **3.9 ms** (×18 collapse), the difference reappearing under `fence` (54.3 ms/frame); shipping compositor 39.5 → **3.7 ms** (×10.7), `fence` 34.4 ms/frame. `encode` itself is ~0.03 ms/frame.
-
-**G0 confirmed.** `encodeWait` was billing the compositor's GPU execution; the encoder's own residual wait is ~3.7–3.9 ms/frame on this machine. The wall is the compositor — here even more so than M4 estimated, because this project composites a webcam bubble on every frame of both clips.
-
-Two findings G0 did not set out to test:
-
-- **The fenced arms are FASTER end-to-end** (legacy −23 %, shipping −11 %). Draining the GPU once per frame beats letting Chromium queue unboundedly — deep uncontrolled pipelining is actively harmful here. The "pipeline, don't await" rule needs the nuance: **bounded in-flight work, not maximal**.
-- **The compositor changes are confirmed in-run**: legacy 9.8 → shipping 14.6 fps (+49 %) on a project whose per-frame webcam compositing the changes never touched.
-
-### The L7 row and the shadow cache (2026-07-17)
-
-Same machine, same harness, `--clip=4` (122 frames), 4 runs per arm plus one discarded warm-up, four arms interleaved. **Spread 2–4 %** — the run is valid. All arms fenced, so the compositor's cost is billed to `fence` and not to the encoder. Shadow is isolated by *pairs*: an arm's twin sets `shadowIntensity: 0`, because omitting the effect still renders the project's own.
-
-| arm | camera | shadow | wall | ms/frame |
-|---|---|---|---:|---:|
-| webcodecs-fence | still | on | 4144 ms | 34.0 |
-| webcodecs-fence-noshadow | still | off | 3990 ms | 32.7 |
-| webcodecs-fence-zoom | moving | on | 5835 ms | 47.8 |
-| webcodecs-fence-zoom-noshadow | moving | off | 4659 ms | 38.2 |
-
-Shadow cache: **0.8 % miss** with a still camera (121 hits / 1 miss), **54.1 % miss** during the zoom (56 / 66) — byte-identical across all four runs, so the miss rate is a property of the timeline, not of the machine.
-
-The arithmetic, per frame:
-
-| item | cost |
-|---|---:|
-| shadow, cache HOLDING (still camera) | **1.3 ms** |
-| shadow, cache MISSING (moving camera) | **16.7 ms** |
-| everything else the zoom adds (motion-blur filter, transform) | ~10.1 ms |
-| a still frame, all in | 34.0 ms |
-| a moving frame, all in | ~59 ms |
-
-So the shadow cache is doing exactly what it was built for — it takes the shadow to ~0 on still frames — and it cannot help on a moving one, by construction. On a moving frame the shadow alone costs half again as much as the *entire rest* of the compositor (16.7 vs 32.7 ms). It is the single largest per-frame item there.
-
-#### What the 16.7 ms is
-
-A cache miss is two stacked things: the three chained gaussians, and the full-frame Canvas2D plumbing feeding them (silhouette copy, `source-in` fill, filtered blit — 2 Mpx each). They have different fixes, so they were priced apart with a third arm that runs the whole miss path with the filter chain switched off (`openscreen.shadowNoFilter` — renders no shadow; diagnostic only). Both arms fenced, 122 frames, 66 of them missing the cache, two independent runs:
-
-| arm | run A | run B |
-|---|---:|---:|
-| zoom + shadow | 3668 ms | 4086 ms |
-| zoom + shadow, no gaussians | 2734 ms | 2964 ms |
-| zoom, no shadow at all | 2513 ms | 2730 ms |
-| **⇒ gaussians** | **934 ms** | **1122 ms** |
-| **⇒ plumbing** | **221 ms** | **234 ms** |
-
-**The gaussian chain is ~81 % of the miss** (~14.2 ms per moving frame, against ~3.3 ms of plumbing). Run B is VOID on its own spread gate (31 %; the machine had been benching continuously for ten minutes and was drifting) — but it is reported because the two runs agree on the *ratio* (4.2 : 1 and 4.8 : 1) while disagreeing on the absolute, which is exactly what interleaved arms under drift should do. **A 4 : 1 ratio does not turn over inside that noise.**
-
-**So: touching less of the frame recovers ~3 ms; the fix has to be the filter.** The CSS `drop-shadow` is `feGaussianBlur` on SourceAlpha, and the SVG filter spec defines that blur, for the project's radii, as three successive box blurs of a specified width. Reimplementing that cascade in a shader is the same algorithm on a different device — not an approximation. Box blurs are separable and O(1) per pixel; this is the cheap case on a GPU.
-
-That claim is falsifiable and must be falsified before it is built: the spike is a GPU pass rendering the same silhouette, pixel-diffed against the Canvas2D output. If they do not match, the claim is wrong. Skia's real path may not follow the spec's letter.
-
-#### The moving-camera decision
-
-The product question — "how much of a typical timeline has a MOVING camera" — is the user's, not the bench's. **Answered, 2026-07-17 (product owner): a moving camera is the norm.** Screen presentations carry zooms by nature; the webcam is commonly set to resize reactively *during* those zooms; and Full Camera animates the webcam across the whole stage.
-
-### The standalone POC (`poc/`) — 2026-07-17
-
-`poc/` — its own directory, its own server, no Electron, no app code, nothing imported from the existing compositor. Two real recordings (screen + webcam), one layout, animated: two eased zooms with a focus point, and a layout move where the webcam grows from a docked circle into a panel, its shape morphing through the same SDF. Decode and mux via mediabunny, composite in WGSL, out to a watchable mp4. The layout, the easings and the effects are written from zero — the point was to prove the paradigm reconstructs the product, not to reuse what exists.
-
-**Measured by the product owner, on a visible window, interleaved A/B, one discarded warm-up round, 4-second exports at 1080p on an AMD RDNA-3 iGPU:**
-
-| arm | cruise | spread | runs |
-|---|---:|---:|---|
-| optimised | **85.1 fps** | 6 % | 88.9 / 84.0 / 85.1 |
-| naive | 46.3 fps | 35 % | 46.3 / 53.8 / 37.5 |
-
-**+84 % — it roughly doubles.** Read honestly: the naive arm's 35 % spread makes the *size* loose (85.1 against its best run is +58 %, against its worst +127 %); the direction and the order of magnitude are not in doubt. The optimised arm is steady at 6 % because it does less work, so it has less to vary.
-
-Against the shipping compositor (different project — the comparison is an order of magnitude, not a measurement): 29.5 fps on a still frame, ~17 fps while the camera moves. The POC is 3–5× that, and it does not slow down when the camera moves, because there is no cache to miss.
-
-**85 fps at 1080p is past 60.** That is the preview-fluidity target, reachable on the *weakest* machine in the fleet, with room over.
-
-The three changes that produced the 84 %:
-
-- **The background was recomputing a constant.** 16 gradient evaluations per pixel per frame, 210 times, for an image that never changes. Baked into a texture once at init; the frame reads one texel. This is *not* the shadow cache in disguise, and the difference is the whole argument: a cache guesses its input has not changed and needs a key to find out. A constant has no input.
-- **The shadow ran everywhere.** 12 taps on every pixel, including under the opaque video and far outside the rect where the answer is zero. Every tap lands within `spread` of the pixel, so the box grown by spread bounds where any tap can hit, and the box shrunk by spread bounds where all of them do — Minkowski sums with the tap disc, the same number by arithmetic rather than by twelve samples.
-- **The frame was drawn as one fullscreen triangle with `if`s.** It paid for every pixel of every effect and threw most of it away. Now each element is a quad sized to its own rect: the rasterizer runs the fragment shader only where the element is and clips what leaves the stage, in fixed function, with no branch. A zoomed recording is 2.7× the stage — two thirds of it is off-screen and now costs nothing. Plus CPU culling from the rects the pure-function `evaluate` already produced: when the recording covers the stage (every zoom), the background and its shadow are not drawn at all; an off-stage webcam is not drawn at all.
-
-The trail ends here: the D3D11 fast path that replaced all of it is measured in [Where it landed](#where-it-landed), above.
-
 ## Measurement hazards
 
 ### A synthetic fixture cannot price a decoder
@@ -724,109 +569,6 @@ The first frames of a 4-second export cost 358/113/28/350 ms — 10.3 ms/frame o
 - A stale `dist-electron` bundle runs the *previous* main process against the new renderer. It read as "export IPC not registered" once and as "the bench flag does nothing" once. The bench now refuses to run against one.
 - A second instance of the same build quits silently: the lock keys on the `userData` path, so another dev build already running makes a launch exit 0 and report nothing. The installed app (`openscreen.exe`) resolves a different `userData` path and does not conflict.
 
-## What the numbers mean
-
-> This is the conclusion the whole WebCodecs trail exists to establish, and it is why `crates/compositor/` was built. It holds on the shipped path too, in the same shape: heavy configs are composite-bound at ~84 % 3d-engine utilisation while the encoder ceiling sits far above at ~210 fps (see [What bounds it](#what-bounds-it)). The file references below are to code that has since been deleted.
-
-### The wall is the compositor
-
-```
-compositing (L1→L6):        14.5 ms
-encoder (h264_amf, alone):   6.1 ms
-                            ───────
-                            20.6 ms  →  48.5 fps
-observed WebCodecs export:  20.7 ms  →  48.4 fps      ← the numbers close
-```
-
-Confirmed by the M5 re-measurement on a different project: `composite-ceiling` 24.6 ms, `readback-ceiling` 24.6 ms (the descent adds **0.03 ms/frame**), `webcodecs` 31.1 ms. The compositor is **79 %** of the export; the encoder is **4.5 %**.
-
-**Why it hid:** `new VideoFrame(canvas)` is lazy and `encoder.encode()` is the first operation that forces the GPU/canvas work to finish (`src/lib/exporter/videoExporter.ts:477–519`). So the compositor's 14.5 ms was **billed to the encoder's timer**. The `render` timer (1.7 ms) measured *submission*, not execution.
-
-### What the compositor was rebuilding per frame
-
-| what it did | what the data was | wasted work | source | measured |
-|---|---|---|---|---:|
-| three chained `drop-shadow` over 2.07 Mpx of video, every frame | `drop-shadow` reads **only the alpha channel**. The video is opaque and masked by a rounded rect — its alpha *is* the rounded-rect silhouette. The result depends only on `(x, y, w, h, radius, intensity)`, not on a single video pixel. | the video pixels, 2.07 Mpx of them, blurred three times | `frameRenderer.ts:1045` (dup at `:533`) | **~30 ms/frame** (M2 + M5 re-measurement: **43.5 ms** isolated, spread 3–4 %) |
-| the wallpaper — a static image — cleared, re-blurred (`blur(6px)`) and re-blitted every frame | it never changes; blur it once at init | 1418 re-blurs for an image loaded once | `frameRenderer.ts:1007–1017` | ~5 ms/frame (M5 re-measurement: **17.9 ms** isolated) |
-| a `BlurFilter` that is **always zero** (all four writes to `.blur` in the export path set 0) sits permanently in `videoContainer.filters` | dead filter | forces Pixi into render-to-texture + a full-screen pass per filter, per frame; plus a GL texture is created and destroyed per frame | `frameRenderer.ts:235/238/240`, `:409–415` | the L1 +4.3 ms delta (zoom-blur cost the same data path) |
-| the rounded-rect mask retessellated per frame | identical from frame to frame | `clear()` / `roundRect()` / `fill()` over the same geometry | `frameRenderer.ts:769–771` | the L4 +1.4 ms delta |
-
-The radius change is ~free — it draws inside a pass that already exists (M5 re-measurement: radius 13.3 ms/frame isolated vs 17.9 ms/frame for blur, vs 43.5 ms/frame for shadow; the radius number is the cost of the pass, not the cost of the radius change).
-
-### The structural conclusions that follow
-
-- **(a) The frame is a pure function of `(document, t)`.** Extract `evaluate: (Document, t) → FrameState`, where `FrameState = { sourceTimes, rects, transforms, velocity, maskParams, shadowGeom, activeCaptions, annotations }`. CPU, microseconds, testable without a GPU. Parity lives here: preview and export call the *same* `evaluate`, so they cannot drift on layout, easing, timing, or reveal logic. (The geometry code already exists, smeared across `compositeLayout.ts`, `zoomTransform.ts`, `updateAnimationState` — this is an extraction, not a rewrite.)
-- **(b) The compositor is tiny.** The full feature set compiles to: 4 textures (screen · webcam · background · glyph/annotation atlas), 1 uniform block (~200 bytes: rects, matrices, velocity, radii, shadow params, mask selector, reveal progress), 2 passes (P1: directional motion blur, only when `|velocity| > 0`; P2: composite, one draw call; P3: 3D rotation, folds into P2's vertex stage), caches (wallpaper 1×, shadow per-geometry, masks per-shape, caption rasters per-segment, cursor sprites 1×). Any 2015-class GPU runs this in **< 2 ms** at 1080p. Text is the one thing that stays CPU-rasterised (glyphs → offscreen → texture, cached per segment, raster only the caption's ~1920×200 rect).
-- **(c) Only two seams matter.** With (a) at ~0 ms and (b) at ≤ 2 ms, the architecture is decided by two data handoffs: S1: decoded frame → compositor texture (decode → GPU); S2: composited target → encoder (GPU → encode). **Every measured disaster in this project happened at a seam.** The design rule: both seams stay on the GPU device and are crossed exactly once per frame. The web platform's S1 (`VideoFrame` → texture import) and S2 (`VideoFrame(canvas)` → `VideoEncoder`) are the designed fast paths and are what L0's 213 fps already includes.
-
-## The fix, and what it bought
-
-> The Canvas2D/Pixi compositor this rebuilt no longer exists. `crates/compositor/` replaced it on the MP4 path first, then on the GIF path, when GIF export moved to the native exporter and `src/lib/exporter/frameRenderer.ts` was deleted. The caches and the byte-identical parity gate below are history.
-
-### The change
-
-The compositor was rebuilt to classify by what invalidates a cache, not by layer:
-
-| never | on geometry | every frame |
-|---|---|---|
-| wallpaper blur | drop shadow, rounded mask, video texture | video, cursor, webcam, annotations |
-
-Concretely:
-
-- Pre-blur wallpaper at init; per-frame draw = plain blit with `globalCompositeOperation='copy'` (`frameRenderer.ts:1007–1017`).
-- Shadow: render the same 3-filter chain **once per geometry** onto a white rounded-rect silhouette, cache by `(rect, radius, intensity)`, per-frame = 2 `drawImage` (`:1045` and `:533`). The silhouette is taken from `videoCanvas`'s own alpha (`drawImage` + `source-in` over black), so nothing has to stay in sync as layout code evolves; the shadow output is `silhouette OVER shadow`, so drawing `videoCanvas` on top covers the silhouette exactly, **including the anti-aliased corners**.
-- Delete the always-zero `BlurFilter`; attach `motionBlurFilter` only when `velocity > 0` (pattern: `pixiCursorRenderer.ts:568`) (`:235/238/240`).
-- Reuse one GL texture, stop create/destroy per frame (pattern: `threeDPass.ts`) (`:409–415`).
-- Rebuild mask only on layout change (`:769–771`).
-- `clearRect(w,h)` before a `drawImage(w,h)` that covers the canvas is two full-frame passes where `globalCompositeOperation = "copy"` is one.
-
-**Do not** replace the shadow with an SDF/`smoothstep` approximation: the cascaded falloff is exact-cached instead, because this codebase has already been burned twice by shadow-falloff/corner-AA approximations (see the comments in `threeDPass.ts`). The separately-falsifiable shadow-on-GPU spike (three successive box blurs in a shader, pixel-diffed against the Canvas2D output) is a separate item — see [Known gaps](#known-gaps).
-
-### The measured delta
-
-Within-run ratios only (this machine is not reproducible):
-
-| run | before | after | ratio |
-|---|---:|---:|---:|
-| `composite-ceiling`, shadow+radius | 39.45 ms/frame | 20.22 | **1.95×** |
-| `webcodecs`, blur+shadow+radius | 67 717 ms | 33 707 | **2.01×** |
-| `webcodecs`, shadow+radius | 63 825 ms | 39 839 | **1.60×** |
-
-**Output is byte-identical.** Same timeline, same encoder, old compositor vs new → the files are identical byte for byte, SSIM 1.000000 across all 1418 frames. Not a pixel moved.
-
-Gate G0 measured the in-run effect: legacy 9.8 → shipping 14.6 fps (+49 %) on a project whose per-frame webcam compositing the changes never touched. The L7 row confirms the ceiling: compositor cache hits at 0.8 % miss on a still camera, so the shadow drops to ~1.3 ms/frame there.
-
-## The WebCodecs bench (retired)
-
-> Retired with the pipeline it measured. `src/bench/runBench.ts` is deleted and `npm run bench:export` is no longer a script in `package.json`; `scripts/bench-export.mjs` is deleted along with its runner. The live harness is [`x.bat --cfg C0..C8`](#measuring-it-today). The design rules below — interleaved arms, spread gates, ratios-only, gated parity — are what any replacement has to keep, which is why they are recorded.
-
-### Command
-
-```bash
-# retired — the runner this drove no longer exists
-npm run bench:export -- --project=<id|title> --arms=webcodecs,native --runs=2 --effects=shadow,blur
-```
-
-`scripts/bench-export.mjs` + `src/bench/runBench.ts`. It **simulated nothing**: it opened the real editor window (same `webPreferences`, preload and sandbox), loaded a real saved project through the same bridge the editor uses, and called `exportAxcutDocument` — `ExportDialog`'s own entry point. Only React was skipped, so nothing rendered alongside the export.
-
-It exists because driving this through the UI cost ~5 minutes a run and kept injecting confounds: one A/B ran with DevTools open on **one arm only**; another ran on a laptop at 5 % battery whose SoC budget drifted 26 % *between the two arms* — enough to invert the conclusion.
-
-### Arms
-
-Arms set `localStorage` flags read at runtime, so one app session measures every arm against one document: `webcodecs`, `native`, `*-legacy` (the pre-2026-07-17 compositor, for attribution), `composite-ceiling` (render only), `readback-ceiling` (render + `copyTo`, discard).
-
-### Fixture
-
-`--effects=shadow,blur,radius,zoom` patches an in-memory **copy** of the document; nothing reaches disk. Saved projects carry no appearance at all (`shadowIntensity` defaults to **0**), so whole effects never execute — "fixing" the shadow on a default project measures exactly zero. The `zoom` effect matters beyond its own cost: it is the only effect that changes geometry per frame, so it is what invalidates a geometry-keyed cache. **A parity test without it passes with a broken cache key**, because nothing ever asks the cache to invalidate.
-
-### Parity is gated, not argued
-
-Unit tests never look at a pixel. The `native*` arms write real files: export the same timeline through the same encoder with each compositor, then `cmp` and `ffmpeg -lavfi ssim`. Every compositor change above cleared it byte-for-byte. **"Obviously equivalent" is what this pipeline keeps punishing** — gate it.
-
-### Ratios only
-
-**Only within-run ratios transfer between machines, never absolute times.** Arms interleave (A, B, A, B), and the bench reports same-arm spread and declares itself VOID above 10 %. A stable measurement is not a true one — see [Measurement hazards](#measurement-hazards) for the full set of traps this bench exists to prevent.
-
 ## Rejected routes
 
 ### Capping the macOS decoder's thread count
@@ -851,7 +593,7 @@ Unit tests never look at a pixel. The `native*` arms write real files: export th
 
 ### Rust + wgpu native POC (`poc-native/`)
 
-**What it was.** `poc-native/` — Rust, wgpu (Vulkan on the reference AMD iGPU), the AMD hardware encoder via ffmpeg `h264_amf`. No browser, no WebCodecs. **What the measurement said.** The compositor is portable, proven: wgpu runs `composite.wgsl` **unchanged** — the only edits are the two the web platform forces and native lacks (`texture_external` → `texture_2d`, `textureSampleBaseClampToEdge` → `textureSampleLevel`); the native frame at t=0.5 s is pixel-identical to the web POC. Encoder ceilings measured (ffmpeg, `-benchmark`): `h264_amf` with CPU-decoded frames ~180 fps; `d3d11va` decode → `h264_amf`, frames stay on GPU **256 fps** — the hardware encoder is not the wall. The naive Vulkan pipeline measured 31 fps end-to-end (decoded via wgpu, composite in WGSL, encode `h264_amf`), but the cause was measured before it was concluded: with encode pipe 31.2 fps vs without 31.7 fps, the encoder isn't the wall; the decode pipe alone (ffmpeg → /dev/null, 180 frames) is **30 fps**, 3.9 s of system time — 8 MB/frame × 180 = 1.4 GB of *uncompressed* pixels shoved between subprocesses. The wall is the subprocess raw-RGBA pipes, an artifact of reaching ffmpeg as a child process, not the descent, not the compositor (1.9 ms), not the encoder (256 fps). The CPU path was pushed to its ceiling and loses by construction: subprocess pipes 31 fps, in-process CPU decode synchronous 25 fps, in-process CPU decode threaded (overlapped) no encode 61 fps, threaded decode + composite + `h264_amf` ~48 fps, threaded no-readback no encode 68 fps — against WebCodecs 79 fps and `d3d11va` → `h264_amf` all on GPU 256 fps. Threading the decode was the real lever (25 → 61): the subprocess version's advantage was never "pipes", it was parallel decode. The CPU path plateaus UNDER the browser, and the reason is pinned by the no-readback probe: the descent (GPU→CPU) is only ~10 % (61 → 68); the wall is **CPU↔GPU transport** — 9 MB uploaded per frame on input, 8 MB read back on output, plus CPU swscale at both ends (YUV→RGBA decode, RGBA→NV12 encode). The browser pays none of this: WebCodecs decodes into GPU-backed `VideoFrame`s that `importExternalTexture` wraps with no CPU copy. **The Vulkan route is blocked on the driver:** `VK_KHR_video_maintenance1` is required and the AMD iGPU's driver (24.10.38) predates it. `crates/compositor/` delivers the same GPU-resident principle on the shipped driver and is the retained native fast path (see [D3D11](#the-d3d11-native-fast-path-cratescompositor--2026-07-18) above). **One-line reason not to re-propose:** portability is proven but the GPU-resident native ceiling requires a path the AMD driver doesn't expose; the same goal is reached on D3D11.
+**What it was.** `poc-native/` — Rust, wgpu (Vulkan on the reference AMD iGPU), the AMD hardware encoder via ffmpeg `h264_amf`. No browser, no WebCodecs. **What the measurement said.** The compositor is portable, proven: wgpu runs `composite.wgsl` **unchanged** — the only edits are the two the web platform forces and native lacks (`texture_external` → `texture_2d`, `textureSampleBaseClampToEdge` → `textureSampleLevel`); the native frame at t=0.5 s is pixel-identical to the web POC. Encoder ceilings measured (ffmpeg, `-benchmark`): `h264_amf` with CPU-decoded frames ~180 fps; `d3d11va` decode → `h264_amf`, frames stay on GPU **256 fps** — the hardware encoder is not the wall. The naive Vulkan pipeline measured 31 fps end-to-end (decoded via wgpu, composite in WGSL, encode `h264_amf`), but the cause was measured before it was concluded: with encode pipe 31.2 fps vs without 31.7 fps, the encoder isn't the wall; the decode pipe alone (ffmpeg → /dev/null, 180 frames) is **30 fps**, 3.9 s of system time — 8 MB/frame × 180 = 1.4 GB of *uncompressed* pixels shoved between subprocesses. The wall is the subprocess raw-RGBA pipes, an artifact of reaching ffmpeg as a child process, not the descent, not the compositor (1.9 ms), not the encoder (256 fps). The CPU path was pushed to its ceiling and loses by construction: subprocess pipes 31 fps, in-process CPU decode synchronous 25 fps, in-process CPU decode threaded (overlapped) no encode 61 fps, threaded decode + composite + `h264_amf` ~48 fps, threaded no-readback no encode 68 fps — against WebCodecs 79 fps and `d3d11va` → `h264_amf` all on GPU 256 fps. Threading the decode was the real lever (25 → 61): the subprocess version's advantage was never "pipes", it was parallel decode. The CPU path plateaus UNDER the browser, and the reason is pinned by the no-readback probe: the descent (GPU→CPU) is only ~10 % (61 → 68); the wall is **CPU↔GPU transport** — 9 MB uploaded per frame on input, 8 MB read back on output, plus CPU swscale at both ends (YUV→RGBA decode, RGBA→NV12 encode). The browser pays none of this: WebCodecs decodes into GPU-backed `VideoFrame`s that `importExternalTexture` wraps with no CPU copy. **The Vulkan route is blocked on the driver:** `VK_KHR_video_maintenance1` is required and the AMD iGPU's driver (24.10.38) predates it. `crates/compositor/` delivers the same GPU-resident principle on the shipped driver and is the retained native fast path. **One-line reason not to re-propose:** portability is proven but the GPU-resident native ceiling requires a path the AMD driver doesn't expose; the same goal is reached on D3D11.
 
 ### Tauri / a separate native core
 
@@ -893,21 +635,6 @@ Unit tests never look at a pixel. The `native*` arms write real files: export th
 > round-trip and keeps the readback / quantize / LZW layers
 > auditable in one file. See [`crates/compositor/src/gif_export.rs`](../../crates/compositor/src/gif_export.rs) for
 > the implementation, [`crates/poc-d3d/src/bench.rs`](../../crates/poc-d3d/src/bench.rs) for the bench.
->
-> **No prior `gif.js` baseline is documented in this file.** The browser-side
-> `npm run bench:export` that measured `gif.js` (Canvas2D compositor +
-> `gif.js` worker, the same path `gifExporter.ts` still uses today) was
-> deleted with the rest of the WebCodecs export pipeline (see
-> [The WebCodecs bench (retired)](#the-webcodecs-bench-retired)). The
-> closest historical anchor is the M2 arm of the retired harness, which
-> measured the full `native ffmpeg` path (encode `h264_amf` of pre-materialised
-> frames) at **165 fps** — but that was the encode alone, not the
-> descent, and the comparison with GIF's CPU quantize + LZW is apples
-> to oranges anyway. **The honest signal here is the wall-time of the
-> native GIF path itself**; the comparison with `gif.js` is a separate
-> cross-stack measurement to be added once the renderer-side `gif.js`
-> is exercised through the same harness, and a follow-up PR will pick
-> that up.
 
 The slice-1 bench lives at `--cfg GIF` on the existing
 `crates/poc-d3d/src/bench.rs` (the same C0..C8 harness, just a separate

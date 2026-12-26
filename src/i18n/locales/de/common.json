@@ -12,7 +12,6 @@
 		"checkForUpdates": "Nach Updates suchen",
 		"update": "Aktualisieren",
 		"updateTo": "Auf {{version}} aktualisieren",
-		"usagePing": "Anonyme Nutzungszählung senden",
 		"viewRelease": "Release ansehen",
 		"downloadUpdate": "Update herunterladen",
 		"restartNow": "Jetzt neu starten",
@@ -59,9 +58,6 @@
 		"blockedLocation": "Verschiebe Don Recorder in deinen Programme-Ordner, bevor du aktualisierst.",
 		"failed": "Nach Updates konnte nicht gesucht werden.",
 		"downloadFailed": "Das Update konnte nicht heruntergeladen werden."
-	},
-	"usagePing": {
-		"notSaved": "Don Recorder konnte diese Auswahl nicht speichern, sie bleibt unverändert."
 	},
 	"units": {
 		"pixelsPerSecond": "{{value}} px/s",

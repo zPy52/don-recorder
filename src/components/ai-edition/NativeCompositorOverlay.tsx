@@ -7,6 +7,7 @@ import { useProjectStore } from "@/lib/ai-edition/store/projectStore";
 import { assetCameraSource } from "@/lib/ai-edition/timeline/camera";
 import { findActiveSpeedRegion, type SpeedRegion } from "@/lib/ai-edition/timeline/speed";
 import { resolveNativePosition } from "@/lib/ai-edition/timeline/timelineMap";
+import { nativeClipInput } from "@/lib/ai-edition/tracks/videoTracks";
 import {
 	pushAllNativeParams,
 	setActiveClip,
@@ -14,6 +15,7 @@ import {
 	setNativePlaying,
 	setNativeScene,
 	subscribeNativeCompositor,
+	trimNativeClock,
 	useIsCpuCompositor,
 	useNativeCompositorView,
 } from "@/native";
@@ -21,8 +23,13 @@ import {
 	type DriftWatch,
 	getNativePosition,
 	IDLE_DRIFT_WATCH,
+	IDLE_TRIM_WATCH,
 	NATIVE_DRIFT_TOLERANCE_SEC,
+	NATIVE_PAINT_SEC,
 	nativeLeadSec,
+	readPlaybackClock,
+	type TrimWatch,
+	trimClock,
 	watchDrift,
 } from "@/native/nativeSync";
 import { buildSceneDescription, resolveVisibleClips } from "@/native/sceneDescription";
@@ -249,7 +256,7 @@ export function NativeCompositorOverlay({
 		if (!asset?.originalPath) {
 			return;
 		}
-		const camera = assetCameraSource(asset);
+		const media = nativeClipInput(activeClip, asset, activeSourceTimeSec, false);
 		const targetClipId = activeClipId;
 		// Sonde de fluidité (diagnostic) : sépare les mesures d'avant et d'après un
 		// franchissement de clip, qui se sont déjà révélées non comparables.
@@ -283,9 +290,9 @@ export function NativeCompositorOverlay({
 
 		setActiveClip(
 			viewId,
-			asset.originalPath,
-			camera.path,
-			camera.offsetSec,
+			media.screenPath,
+			media.webcamPath,
+			media.webcamOffsetSec,
 			activeClipIndex,
 			activeSourceTimeSec,
 		)
@@ -328,6 +335,7 @@ export function NativeCompositorOverlay({
 	// recalage devinait la dérive à l'horloge murale, à vitesse 1 : dans une région à 2× il
 	// relançait une recherche dix fois par seconde.
 	const driftRef = useRef<DriftWatch>(IDLE_DRIFT_WATCH);
+	const trimRef = useRef<TrimWatch>(IDLE_TRIM_WATCH);
 	useEffect(() => {
 		if (
 			viewId === null ||
@@ -338,6 +346,7 @@ export function NativeCompositorOverlay({
 			activeSourceTimeSec === null
 		) {
 			driftRef.current = { ...driftRef.current, outSinceMs: null };
+			trimRef.current = IDLE_TRIM_WATCH;
 			return;
 		}
 		const now = performance.now();
@@ -348,6 +357,27 @@ export function NativeCompositorOverlay({
 			playbackSpeed,
 			now,
 		);
+		// Small gaps against what is heard; the playhead only decides on the large ones.
+		const heardSec = readPlaybackClock();
+		const trim = trimClock(
+			trimRef.current,
+			heardSec === null
+				? null
+				: nativeLeadSec(
+						getNativePosition(),
+						{
+							clipIndex: activeClipIndex,
+							sourceTimeSec: heardSec + NATIVE_PAINT_SEC * playbackSpeed,
+						},
+						nativeClips,
+						playbackSpeed,
+						now,
+					),
+			getNativePosition()?.receivedAtMs ?? Number.NEGATIVE_INFINITY,
+			now,
+		);
+		trimRef.current = trim.watch;
+		if (trim.trimSec !== 0) trimNativeClock(trim.trimSec * playbackSpeed);
 		const { watch, resync } = watchDrift(driftRef.current, lead, now);
 		driftRef.current = watch;
 		if (!resync) {
@@ -357,12 +387,12 @@ export function NativeCompositorOverlay({
 		if (!asset?.originalPath) {
 			return;
 		}
-		const camera = assetCameraSource(asset);
+		const media = nativeClipInput(activeClip, asset, activeSourceTimeSec, false);
 		setActiveClip(
 			viewId,
-			asset.originalPath,
-			camera.path,
-			camera.offsetSec,
+			media.screenPath,
+			media.webcamPath,
+			media.webcamOffsetSec,
 			activeClipIndex,
 			activeSourceTimeSec,
 		).catch((error: unknown) => {

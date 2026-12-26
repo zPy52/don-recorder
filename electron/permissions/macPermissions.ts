@@ -24,29 +24,20 @@
  * Accessibility has the same bool-only read, and the same note is kept for it.
  */
 
-export type PermissionKind = "screen" | "accessibility" | "microphone" | "camera" | "systemAudio";
+export type PermissionKind = "screen" | "accessibility" | "microphone" | "camera";
 
 /**
  * - `not-requested`: nothing has been asked yet, so a request can raise macOS' prompt.
  * - `denied`: asked and not granted. Only System Settings can change it now.
  * - `restricted`: forbidden by policy (MDM, Screen Time). Nothing the user can do here.
- * - `requested`: asked, and the answer cannot be read. Only system audio: macOS exposes no
- *   public read of the "System Audio Recording Only" grant, and a refused tap simply records
- *   silence, so the most the app knows is that it asked.
  */
-export type PermissionStatus = "granted" | "not-requested" | "denied" | "restricted" | "requested";
+export type PermissionStatus = "granted" | "not-requested" | "denied" | "restricted";
 
 export interface PermissionsSnapshot {
 	/** False off macOS, where none of this applies and every permission reads granted. */
 	supported: boolean;
 	/** macOS major version (13, 14, 15, 26...), 0 when unknown or off macOS. */
 	macosMajor: number;
-	/**
-	 * Whether recording needs Screen Recording at all. Not when sources come from Apple's
-	 * system picker (macOS 15.2+): the pick is the consent, and the grant only still
-	 * matters for system audio.
-	 */
-	screenRequired: boolean;
 	screen: PermissionStatus;
 	/**
 	 * Screen Recording is granted, but this process still reads its cached refusal, so the
@@ -57,19 +48,12 @@ export interface PermissionsSnapshot {
 	accessibility: PermissionStatus;
 	microphone: PermissionStatus;
 	camera: PermissionStatus;
-	/**
-	 * System audio for a source from Apple's picker, captured by a Core Audio process tap
-	 * under its own "System Audio Recording Only" grant. Meaningful only while
-	 * `screenRequired` is false; with the app's own picker, system audio rides on Screen
-	 * Recording and this reads granted.
-	 */
-	systemAudio: PermissionStatus;
 }
 
 /** What a fresh-process read of the Screen Recording grant answered. */
 export type ScreenProbe = { answered: true; granted: boolean } | { answered: false };
 
-export type NotedKind = "screen" | "accessibility" | "systemAudio";
+export type NotedKind = "screen" | "accessibility";
 
 export interface PermissionsStore {
 	hasRequested(kind: NotedKind): boolean;
@@ -82,10 +66,6 @@ export interface PermissionsStore {
 export interface MacPermissionsDeps {
 	platform: NodeJS.Platform;
 	macosMajor: number;
-	/** Sources are picked in Apple's system picker, which needs no Screen Recording grant. */
-	systemPickerOwnsScreen(): boolean;
-	/** Raises macOS' "record system audio" prompt; resolves once it is answered. */
-	requestSystemAudio(): Promise<void>;
 	probeScreen(): Promise<ScreenProbe>;
 	/** The app's own, per-process cached Screen Recording read. */
 	appScreenGranted(): boolean;
@@ -110,8 +90,6 @@ const SETTINGS_ANCHOR: Record<PermissionKind, string> = {
 	accessibility: "Privacy_Accessibility",
 	microphone: "Privacy_Microphone",
 	camera: "Privacy_Camera",
-	// "System Audio Recording Only", in the Screen & System Audio Recording pane (14.2+).
-	systemAudio: "Privacy_AudioCapture",
 };
 
 export function permissionSettingsUrl(kind: PermissionKind): string {
@@ -134,13 +112,11 @@ function mediaPermissionStatus(status: string): PermissionStatus {
 const OFF_MACOS: PermissionsSnapshot = {
 	supported: false,
 	macosMajor: 0,
-	screenRequired: false,
 	screen: "granted",
 	screenRequiresRelaunch: false,
 	accessibility: "granted",
 	microphone: "granted",
 	camera: "granted",
-	systemAudio: "granted",
 };
 
 export function createMacPermissions(deps: MacPermissionsDeps) {
@@ -157,12 +133,7 @@ export function createMacPermissions(deps: MacPermissionsDeps) {
 		if (!granted) {
 			return { status: notedStatus("screen"), requiresRelaunch: false };
 		}
-		// The relaunch only ever mattered to Chromium's picker, which reads the app's cached
-		// refusal. With Apple's picker nothing reads it.
-		return {
-			status: "granted",
-			requiresRelaunch: !appGranted && !deps.systemPickerOwnsScreen(),
-		};
+		return { status: "granted", requiresRelaunch: !appGranted };
 	}
 
 	async function read(): Promise<PermissionsSnapshot> {
@@ -174,17 +145,11 @@ export function createMacPermissions(deps: MacPermissionsDeps) {
 		return {
 			supported: true,
 			macosMajor: deps.macosMajor,
-			screenRequired: !deps.systemPickerOwnsScreen(),
 			screen: screen.status,
 			screenRequiresRelaunch: screen.requiresRelaunch,
 			accessibility: deps.accessibilityTrusted(false) ? "granted" : notedStatus("accessibility"),
 			microphone: mediaPermissionStatus(deps.mediaStatus("microphone")),
 			camera: mediaPermissionStatus(deps.mediaStatus("camera")),
-			systemAudio: !deps.systemPickerOwnsScreen()
-				? "granted"
-				: deps.store.hasRequested("systemAudio")
-					? "requested"
-					: "not-requested",
 		};
 	}
 
@@ -205,7 +170,7 @@ export function createMacPermissions(deps: MacPermissionsDeps) {
 		if (status === "granted" || status === "restricted") {
 			return;
 		}
-		if (status === "denied" || status === "requested") {
+		if (status === "denied") {
 			await openSettings(kind);
 			return;
 		}
@@ -225,22 +190,6 @@ export function createMacPermissions(deps: MacPermissionsDeps) {
 			case "camera":
 				await deps.askForMedia(kind);
 				return;
-			case "systemAudio":
-				deps.store.markRequested("systemAudio");
-				await deps.requestSystemAudio();
-				return;
-		}
-	}
-
-	/**
-	 * Raises the system-audio prompt if it was never raised, and does nothing otherwise --
-	 * for the HUD's system-audio toggle, which must never send anyone to System Settings.
-	 * Turning system audio on is the moment the grant becomes wanted; asking then keeps the
-	 * prompt off the first take, which a pending prompt would otherwise hold up.
-	 */
-	async function askForSystemAudioOnce(): Promise<void> {
-		if ((await read()).systemAudio === "not-requested") {
-			await request("systemAudio");
 		}
 	}
 
@@ -263,15 +212,6 @@ export function createMacPermissions(deps: MacPermissionsDeps) {
 		if (!snapshot.supported) {
 			return false;
 		}
-		if (!snapshot.screenRequired) {
-			// Nothing blocks a recording, so the window is an offer, made once: until it has
-			// been closed, and only while something in it is still unasked.
-			if (deps.store.isCompleted()) {
-				return false;
-			}
-			const rows = ["systemAudio", "accessibility", "microphone", "camera"] as const;
-			return rows.some((kind) => snapshot[kind] === "not-requested");
-		}
 		if (snapshot.screen !== "granted" || snapshot.screenRequiresRelaunch) {
 			return true;
 		}
@@ -280,7 +220,7 @@ export function createMacPermissions(deps: MacPermissionsDeps) {
 
 	/** Called when the window closes: done once recording no longer waits on it. */
 	function noteWindowClosed(snapshot: PermissionsSnapshot): void {
-		if (snapshot.screen === "granted" || !snapshot.screenRequired) {
+		if (snapshot.screen === "granted") {
 			deps.store.markCompleted();
 		}
 	}
@@ -290,7 +230,6 @@ export function createMacPermissions(deps: MacPermissionsDeps) {
 		request,
 		openSettings,
 		noteRequested,
-		askForSystemAudioOnce,
 		shouldShowAtLaunch,
 		noteWindowClosed,
 	};

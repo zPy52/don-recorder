@@ -80,7 +80,7 @@ fn main() -> anyhow::Result<()> {
 			let mut stepped = false;
 			loop {
 				let before = player.screen_time_sec();
-				if !player.step(&comp, &cfg, before + acc)? {
+				if !player.step(&comp, &cfg, before + acc, before)? {
 					break;
 				}
 				stepped = true;

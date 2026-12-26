@@ -18,7 +18,7 @@ import {
 } from "@/lib/projectDefaults";
 import type { ProjectMedia } from "@/lib/recordingSession";
 import { normalizeProjectMedia } from "@/lib/recordingSession";
-import { DEFAULT_WALLPAPER, WALLPAPER_PATHS } from "@/lib/wallpaper";
+import { readWallpaper } from "@/lib/wallpaper";
 import { type AspectRatio, isAspectRatio, isPortraitAspectRatio } from "@/utils/aspectRatioUtils";
 import { clamp } from "@/utils/math";
 import {
@@ -46,7 +46,6 @@ import {
 	DEFAULT_WEBCAM_REACTIVE_ZOOM,
 	DEFAULT_ZOOM_DEPTH,
 	DEFAULT_ZOOM_MOTION_BLUR,
-	isWallpaperMotion,
 	MAX_BLUR_BLOCK_SIZE,
 	MAX_BLUR_INTENSITY,
 	MIN_BLUR_BLOCK_SIZE,
@@ -54,7 +53,6 @@ import {
 	readRotation3DPreset,
 	type SpeedRegion,
 	type TrimRegion,
-	type WallpaperMotion,
 	type WebcamLayoutPreset,
 	type WebcamMaskShape,
 	type WebcamPosition,
@@ -64,26 +62,10 @@ import {
 
 const VALID_BLUR_SHAPES = new Set(["rectangle", "oval", "freehand"] as const);
 
-// Old projects persisted machine-specific file:// URLs for bundled wallpapers.
-// Match only the known install layouts (packaged resources/[assets/]wallpapers,
-// dev public/wallpapers) so a user's own file under some "wallpapers" folder isn't
-// silently replaced.
-const LEGACY_FILE_WALLPAPER_RE =
-	/^file:\/\/.*?\/(?:resources\/(?:assets\/)?|public\/)wallpapers\/(wallpaper\d+\.jpg)$/i;
-const CANONICAL_WALLPAPERS = new Set(WALLPAPER_PATHS);
-
-function normalizeWallpaperValue(value: string): string {
-	const match = LEGACY_FILE_WALLPAPER_RE.exec(value);
-	if (!match) return value;
-	const canonical = `/wallpapers/${match[1]}`;
-	return CANONICAL_WALLPAPERS.has(canonical) ? canonical : DEFAULT_WALLPAPER;
-}
-
 export const PROJECT_VERSION = 2;
 
 export interface ProjectEditorState {
 	wallpaper: string;
-	wallpaperMotion: WallpaperMotion;
 	shadowIntensity: number;
 	backgroundBlur: number;
 	motionBlurAmount: number;
@@ -523,13 +505,7 @@ export function normalizeProjectEditor(editor: Partial<ProjectEditorState>): Pro
 		...(typeof editor.formatFollowCursor === "boolean"
 			? { formatFollowCursor: editor.formatFollowCursor }
 			: {}),
-		wallpaper:
-			typeof editor.wallpaper === "string"
-				? normalizeWallpaperValue(editor.wallpaper)
-				: DEFAULT_EDITOR_LAYOUT_SETTINGS.wallpaper,
-		// Carried here too: the CLI export reads the project through this function, and a
-		// key it drops is a motion the preview shows and the export does not.
-		wallpaperMotion: isWallpaperMotion(editor.wallpaperMotion) ? editor.wallpaperMotion : "none",
+		wallpaper: readWallpaper(editor.wallpaper),
 		shadowIntensity:
 			typeof editor.shadowIntensity === "number"
 				? editor.shadowIntensity

@@ -409,10 +409,7 @@ describe("Linux fallback preview suspension", () => {
 		await settle(3500);
 		expect(api.prepareCameraPreviewCapture).toHaveBeenCalledOnce();
 		expect(api.restoreCameraPreviewCapture).not.toHaveBeenCalled();
-		// Replace the pending start with a new countdown, then cancel that countdown.
-		await act(async () => view.result.current.toggleRecording());
-		await settle();
-		await act(async () => view.result.current.cancelRecording());
+		await act(async () => view.result.current.cancelStart());
 		await act(async () => finishCapture?.(captured));
 		await settle();
 		expect(view.result.current.recording).toBe(false);

@@ -8,9 +8,7 @@ import type { KeyboardEvent } from "react";
 export function moveMenuFocus(e: KeyboardEvent<HTMLElement>) {
 	if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
 	e.preventDefault();
-	const items = Array.from(
-		e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"], [role="menuitemradio"]'),
-	);
+	const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role^="menuitem"]'));
 	if (items.length === 0) return;
 	const at = items.indexOf(document.activeElement as HTMLElement);
 	const next = e.key === "ArrowDown" ? at + 1 : at - 1;

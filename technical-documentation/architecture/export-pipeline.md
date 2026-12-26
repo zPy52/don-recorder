@@ -68,8 +68,12 @@ and **one** encoder + muxer pair:
   audio follows the same integer accumulation (`AudioConcatPlan`).
 
 - **Audio and video junctions are seamless.** Audio is decoded per clip
-  (`audio.rs::decode_clip_audio`), a libavfilter `atempo` chain stretches
-  each speed sub-segment to its output sample count, and
+  (`audio.rs::decode_clip_audio`). A span at 1× is copied sample for sample from
+  where its first output frame falls, for as long as its frames last: stretching
+  it over the last fraction of a frame moved the sound of every cut clip by up to
+  30 ms. A libavfilter `atempo` chain stretches the spans with another speed to
+  their output sample count (within about 15 ms from 1.25× to 3×, and up to 50 ms
+  early at the start of 0.5×), and
   `assemble_concatenated_pcm` concatenates the per-segment PCM at the
   integer sample offsets the video loop just produced — never
   `round(cumulativeSec * sampleRate)`, because that compounds per-segment
@@ -122,8 +126,8 @@ and **one** encoder + muxer pair:
   across trims and clip junctions. An export of *P* programme seconds is
   therefore `⌈(P − 1 ms) × fps⌉` frames, however many spans it has. Each
   span used to round its own count up instead, which added up to a frame
-  per span: +7 frames on a 14-span timeline. Audio is stretched to each
-  span's frame count, so it follows the same grid.
+  per span: +7 frames on a 14-span timeline. Audio lasts as long as each
+  span's frames, so it follows the same grid.
 
 - **Cancel stops between frames, and only a finished file is published.**
   The dialog's Cancel reaches the same `ExportControl` the GIF export uses
@@ -171,7 +175,7 @@ and **one** encoder + muxer pair:
   User-facing failures travel through the napi task error, the native bridge
   (which logs the original error and redacts paths), and `NativeBridgeRequestError`
   to `ExportDialog`. The dialog uses
-  [`exportErrorMessage`](../../src/components/ai-edition/exportError.ts) to present
+  [`exportErrorMessage`](../../src/components/viewer/exportError.ts) to present
   these known frame/source/validation failures through the existing `editor`
   translations in all supported locales, in both the error panel and notification.
   Decoder context remains in the main-process log; unknown errors retain their

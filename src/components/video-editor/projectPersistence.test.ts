@@ -36,7 +36,6 @@ describe("projectPersistence media compatibility", () => {
 			},
 			{
 				wallpaper: "/wallpapers/wallpaper1.jpg",
-				wallpaperMotion: "none",
 				shadowIntensity: 0,
 				backgroundBlur: 0,
 				motionBlurAmount: 0,
@@ -73,16 +72,6 @@ describe("projectPersistence media compatibility", () => {
 			webcamVideoPath: "/tmp/webcam.webm",
 		});
 		expect(validateProjectData(project)).toBe(true);
-	});
-
-	// The CLI export reads projects through this function: a dropped key is a motion the
-	// preview shows and the export does not.
-	it("keeps a known wallpaper motion and drops an unknown one", () => {
-		expect(normalizeProjectEditor({ wallpaperMotion: "drift" }).wallpaperMotion).toBe("drift");
-		expect(normalizeProjectEditor({}).wallpaperMotion).toBe("none");
-		expect(normalizeProjectEditor({ wallpaperMotion: "plasma" as never }).wallpaperMotion).toBe(
-			"none",
-		);
 	});
 
 	it("passes cursor tuning keys through so the CLI export can read them", () => {
@@ -127,7 +116,7 @@ describe("projectPersistence media compatibility", () => {
 		expect(normalizeProjectEditor({ webcamMaskShape: "rounded" }).webcamMaskShape).toBe("rounded");
 		expect(
 			normalizeProjectEditor({ webcamMaskShape: "not-a-real-shape" as never }).webcamMaskShape,
-		).toBe("square");
+		).toBe("rectangle");
 	});
 
 	it("normalizes webcam mirroring safely", () => {
@@ -279,62 +268,16 @@ it("detects unsaved changes from differing snapshots", () => {
 	expect(hasProjectUnsavedChanges("current", "baseline")).toBe(true);
 });
 
-describe("wallpaper legacy normalization", () => {
-	it("rewrites pre-fix packaged paths (resources/assets/wallpapers/…)", () => {
-		const normalized = normalizeProjectEditor({
-			wallpaper: "file:///opt/Openscreen/resources/assets/wallpapers/wallpaper5.jpg",
-		});
-		expect(normalized.wallpaper).toBe("/wallpapers/wallpaper5.jpg");
-	});
-
-	it("rewrites new packaged layout (resources/wallpapers/…)", () => {
-		const normalized = normalizeProjectEditor({
-			wallpaper: "file:///opt/Openscreen/resources/wallpapers/wallpaper3.jpg",
-		});
-		expect(normalized.wallpaper).toBe("/wallpapers/wallpaper3.jpg");
-	});
-
-	it("rewrites unpackaged dev layout (public/wallpapers/…)", () => {
-		const normalized = normalizeProjectEditor({
-			wallpaper: "file:///home/user/project/public/wallpapers/wallpaper1.jpg",
-		});
-		expect(normalized.wallpaper).toBe("/wallpapers/wallpaper1.jpg");
-	});
-
-	it("rewrites Windows-style file URLs with drive letter", () => {
-		const normalized = normalizeProjectEditor({
-			wallpaper: "file:///C:/Users/me/openscreen/resources/wallpapers/wallpaper2.jpg",
-		});
-		expect(normalized.wallpaper).toBe("/wallpapers/wallpaper2.jpg");
-	});
-
-	it("leaves canonical relative paths untouched", () => {
-		const normalized = normalizeProjectEditor({ wallpaper: "/wallpapers/wallpaper2.jpg" });
-		expect(normalized.wallpaper).toBe("/wallpapers/wallpaper2.jpg");
-	});
-
-	it("leaves data URIs untouched", () => {
-		const dataUri = "data:image/png;base64,AAA";
-		expect(normalizeProjectEditor({ wallpaper: dataUri }).wallpaper).toBe(dataUri);
-	});
-
-	it("leaves colors and gradients untouched", () => {
-		expect(normalizeProjectEditor({ wallpaper: "#1a1a2e" }).wallpaper).toBe("#1a1a2e");
-		expect(
-			normalizeProjectEditor({ wallpaper: "linear-gradient(90deg, red, blue)" }).wallpaper,
-		).toBe("linear-gradient(90deg, red, blue)");
-	});
-
-	it("does NOT rewrite user files outside the known install layout", () => {
-		const userPath = "file:///home/user/Pictures/wallpapers/wallpaper1.jpg";
-		expect(normalizeProjectEditor({ wallpaper: userPath }).wallpaper).toBe(userPath);
-	});
-
-	it("falls back to default for bundled paths outside WALLPAPER_PATHS", () => {
-		const normalized = normalizeProjectEditor({
-			wallpaper: "file:///opt/Openscreen/resources/wallpapers/wallpaper99.jpg",
-		});
-		expect(normalized.wallpaper).toBe(DEFAULT_WALLPAPER);
+describe("wallpaper", () => {
+	it("keeps a colour or the user's own image, and reads older builds' backgrounds as black", () => {
+		const read = (wallpaper: string) => normalizeProjectEditor({ wallpaper }).wallpaper;
+		expect(read("#1a1a2e")).toBe("#1a1a2e");
+		expect(read("data:image/png;base64,AAA")).toBe("data:image/png;base64,AAA");
+		expect(read("file:///home/user/Pictures/wallpapers/wallpaper1.jpg")).toBe(
+			"/home/user/Pictures/wallpapers/wallpaper1.jpg",
+		);
+		expect(read("/wallpapers/wallpaper2.jpg")).toBe(DEFAULT_WALLPAPER);
+		expect(read("linear-gradient(90deg, red, blue)")).toBe(DEFAULT_WALLPAPER);
 	});
 });
 

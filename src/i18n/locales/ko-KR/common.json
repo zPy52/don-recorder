@@ -12,7 +12,6 @@
 		"checkForUpdates": "업데이트 확인",
 		"update": "업데이트",
 		"updateTo": "{{version}}(으)로 업데이트",
-		"usagePing": "익명 사용 집계 보내기",
 		"viewRelease": "릴리스 보기",
 		"downloadUpdate": "업데이트 다운로드",
 		"restartNow": "지금 다시 시작",
@@ -59,9 +58,6 @@
 		"blockedLocation": "업데이트하기 전에 Don Recorder을 응용 프로그램 폴더로 옮기세요.",
 		"failed": "업데이트를 확인할 수 없습니다.",
 		"downloadFailed": "업데이트를 다운로드하지 못했습니다."
-	},
-	"usagePing": {
-		"notSaved": "Don Recorder이 이 선택을 저장하지 못해 변경되지 않았습니다."
 	},
 	"units": {
 		"pixelsPerSecond": "{{value}} px/초",

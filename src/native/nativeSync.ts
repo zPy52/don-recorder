@@ -9,11 +9,10 @@
  * one timeline both share: programme time, the trim-compressed one, where a cut is no jump.
  */
 
+import type { NativeSegment } from "@/lib/ai-edition/tracks/videoTracks";
+
 /** A segment of the trim-compressed programme, as `resolveVisibleClips` lays them out. */
-export interface ProgrammeSegment {
-	timelineStartSec: number;
-	sourceStartSec: number;
-}
+export type ProgrammeSegment = Pick<NativeSegment, "timelineStartSec" | "sourceStartSec" | "added">;
 
 /** Where a frame is: the active clip in the scene and the frame's time in its source file. */
 export interface NativePosition {
@@ -26,10 +25,9 @@ export interface ReportedNativePosition extends NativePosition {
 	receivedAtMs: number;
 }
 
-/** Beyond this the picture is visibly off the sound: re-anchor the view. Lip sync is noticed
- *  from ~45 ms when the picture leads and ~125 ms when it lags (ITU-R BT.1359); frames reach
- *  the renderer up to a frame or two late, so a tighter bound would chase measurement noise. */
-export const NATIVE_DRIFT_TOLERANCE_SEC = 0.15;
+/** Beyond this the view and the playhead are in different places: re-anchor the view with a
+ *  seek. Anything smaller is a clock to trim (`trimClock`). */
+export const NATIVE_DRIFT_TOLERANCE_SEC = 0.4;
 /** The gap must hold this long: right at a cut the view and the playhead cross it a frame or
  *  two apart, and a scene edit re-indexes the clips for a frame before both agree again. */
 export const NATIVE_DRIFT_PERSIST_MS = 100;
@@ -49,7 +47,8 @@ export function programmeTimeSec(
 	if (!segment) {
 		return null;
 	}
-	return segment.timelineStartSec + (position.sourceTimeSec - segment.sourceStartSec);
+	const recordingSec = position.sourceTimeSec - (segment.added?.picture?.shiftSec ?? 0);
+	return segment.timelineStartSec + (recordingSec - segment.sourceStartSec);
 }
 
 /** How far ahead of the playhead the view is now, in seconds of playback (negative: behind).
@@ -105,6 +104,84 @@ export function watchDrift(
 		return { watch: { ...watch, outSinceMs }, resync: false };
 	}
 	return { watch: { outSinceMs: null, lastResyncMs: nowMs }, resync: true };
+}
+
+/** A picture this close to its sound is left alone: about a frame of the preview. Lip sync is
+ *  noticed from ~45 ms when the picture leads (ITU-R BT.1359). */
+export const NATIVE_TRIM_START_SEC = 0.015;
+/** From a frame's arrival to the display. The view runs this far ahead of the sound, which its
+ *  element already reports as heard. On captures of the display it took next to nothing on an
+ *  idle Mac and about 25 ms on a busy one; this keeps both within a frame. */
+export const NATIVE_PAINT_SEC = 0.01;
+/** Each reading is a frame or so off, so a trim takes the median of this many. */
+export const NATIVE_TRIM_SAMPLES = 7;
+/** A gap this size stands out of that noise, so three readings are enough: right after a cut. */
+export const NATIVE_TRIM_FAST_SEC = 0.045;
+const NATIVE_TRIM_FAST_SAMPLES = 3;
+/** How long a trim takes to show in the frames that come back. */
+export const NATIVE_TRIM_SETTLE_MS = 100;
+/** A frame is only a reading while it is fresh. The view sends none while its picture stands
+ *  still, and an old one says nothing about where its clock is now. */
+const NATIVE_TRIM_MAX_AGE_MS = 100;
+
+export interface TrimWatch {
+	leads: readonly number[];
+	/** Arrival of the last frame read: each one counts once. Frames that arrive before a trim
+	 *  shows are not read, so after one this lies in the future. */
+	readUntilMs: number;
+}
+
+export const IDLE_TRIM_WATCH: TrimWatch = { leads: [], readUntilMs: Number.NEGATIVE_INFINITY };
+
+/** How far to move the view's clock now, in seconds of playback: 0 almost always. `leadSec` is
+ *  the view's lead according to the frame that arrived at `frameAtMs`.
+ *
+ *  The view and the media elements run on separate clocks. At every cut the elements stop to
+ *  seek, for 80 to 250 ms on a laptop, and the view does not; a sound that starts late is then
+ *  sped up over two seconds. Measured on a take with ten cuts, the picture ended up from 260 ms
+ *  behind its sound to 110 ms ahead of it, a different amount in every clip, all of it inside
+ *  the tolerance that a seek needs. A trim has no such floor: the view holds its frame for a
+ *  moment, or skips a few. */
+export function trimClock(
+	watch: TrimWatch,
+	leadSec: number | null,
+	frameAtMs: number,
+	nowMs: number,
+): { watch: TrimWatch; trimSec: number } {
+	if (leadSec === null || Math.abs(leadSec) > NATIVE_DRIFT_TOLERANCE_SEC) {
+		return { watch: { ...watch, leads: [] }, trimSec: 0 };
+	}
+	if (frameAtMs <= watch.readUntilMs || nowMs - frameAtMs > NATIVE_TRIM_MAX_AGE_MS) {
+		return { watch, trimSec: 0 };
+	}
+	const leads = [...watch.leads, leadSec].slice(-NATIVE_TRIM_SAMPLES);
+	const middle = (values: readonly number[]) =>
+		[...values].sort((a, b) => a - b)[values.length >> 1];
+	const latest = leads.slice(-NATIVE_TRIM_FAST_SAMPLES);
+	const fast =
+		latest.length === NATIVE_TRIM_FAST_SAMPLES &&
+		Math.min(...latest.map((lead) => lead * Math.sign(latest[0]))) > NATIVE_TRIM_FAST_SEC;
+	const gapSec = middle(fast ? latest : leads);
+	if (!fast && (leads.length < NATIVE_TRIM_SAMPLES || Math.abs(gapSec) < NATIVE_TRIM_START_SEC)) {
+		return { watch: { leads, readUntilMs: frameAtMs }, trimSec: 0 };
+	}
+	// A view that was ahead holds its frame for that long before it moves again.
+	const readUntilMs = nowMs + NATIVE_TRIM_SETTLE_MS + Math.max(0, gapSec) * 1000;
+	return { watch: { leads: [], readUntilMs }, trimSec: -gapSec };
+}
+
+/** Source time of what the listener hears now: the recording's sound when it has one, the
+ *  playback clock otherwise, `null` while either is stopped or on its way to a new place. Read
+ *  live, because the playhead in the store is a render behind. */
+type PlaybackClock = () => number | null;
+let playbackClock: PlaybackClock | null = null;
+
+export function setPlaybackClock(clock: PlaybackClock | null): void {
+	playbackClock = clock;
+}
+
+export function readPlaybackClock(): number | null {
+	return playbackClock?.() ?? null;
 }
 
 let reported: ReportedNativePosition | null = null;

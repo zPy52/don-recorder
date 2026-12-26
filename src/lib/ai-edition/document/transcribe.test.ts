@@ -44,6 +44,7 @@ function makeDoc(): AxcutDocument {
 		annotations: [],
 		zoomRanges: [],
 		audioTracks: [],
+		videoTracks: [],
 		legacyEditor: null,
 	};
 }

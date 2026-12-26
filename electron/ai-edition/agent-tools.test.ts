@@ -184,13 +184,7 @@ function zoomWithCustomScale(document: AxcutDocument, customScale: number): Axcu
 
 describe("the mutating-tool table", () => {
 	it("names every write and nothing else", () => {
-		// ponytail: this used to read the `name`/`mutating` pairs off
-		// AGENT_TOOL_SPECS, ~300 lines of JSON schema whose comment claimed it was
-		// "sent verbatim to the provider" and which had not reached a provider in a
-		// release. The names are now pinned where they are actually built — see
-		// deep-agent/service.test.ts, which ties TOOL_DESCRIPTIONS, buildTools and
-		// this executor's switch to one another. What is left here is the one thing
-		// the specs carried that production still needs: which tools write.
+		// `document-tools.test.ts` pins the names to the schemas and to what each tool does.
 		expect([...MUTATING_TOOL_NAMES].sort()).toEqual(
 			[
 				"addAnnotation",
@@ -221,7 +215,6 @@ describe("the mutating-tool table", () => {
 				"setEffect",
 				"setEffectDefinition",
 				"setEditorSettings",
-				"applyStylePreset",
 				"setLayoutPreset",
 				"setSpeed",
 				"setTrim",
@@ -1604,7 +1597,7 @@ describe("a full-camera region needs a camera", () => {
 // them, and returned `ok: true`. The model then reported that the trim was
 // preserved. Every layer of that is fixed separately below.
 describe("replaceTimeline refuses what it would destroy", () => {
-	/** The workbench's `twoClipsWithTrim`: clips placed by the AGENT, which is
+	/** Clips placed by the AGENT, which is
 	 *  exactly what the old `origin === "user"` guard could not see. */
 	function twoAgentClipsWithTrim(): AxcutDocument {
 		const base = createEmptyDocument({
@@ -1672,7 +1665,7 @@ describe("replaceTimeline refuses what it would destroy", () => {
 		reason: "swap",
 	});
 
-	it("refuses the swap the workbench measured, and says which tool does it", () => {
+	it("refuses the swap a model was seen to make, and says which tool does it", () => {
 		const result = executeAgentTool(twoAgentClipsWithTrim(), "replaceTimeline", swapArgs);
 		expect(result.ok).toBe(false);
 		expect(result.document).toBeUndefined();
@@ -1901,12 +1894,7 @@ describe("moveClip — the tool the prompt used to promise", () => {
 	});
 });
 
-// ── D-CONSENT ───────────────────────────────────────────────────────────────
-//
-// Settings offers "Agent edits — when off, the agent must ask before changing
-// the timeline". `chat-service.ts` computed `editsAllowed` and then did
-// `void editsAllowed;`. The flag reached nothing: not the tools, not the prompt.
-describe("allowAgentEdits=false refuses every write", () => {
+describe("the edit switch turned off refuses every write", () => {
 	it("refuses a write with a payload that tells the model what to do instead", () => {
 		const result = executeAgentTool(
 			fixtureDocument(),
@@ -3461,7 +3449,7 @@ describe("region tools reach the inspector's settings (#1180)", () => {
 	});
 
 	it("takes customScale alone wherever the arguments were parsed first", () => {
-		// The MCP server and the in-app agent hand the tool its arguments through the same schema,
+		// The MCP server hands the tool its arguments through the same schema,
 		// and addZooms hands each region to addZoom parsed. A default depth filled in there read as
 		// "depth and customScale both passed", so a free level could never be set in one call.
 		const zoomOnly = { startSec: 2, endSec: 4, customScale: 1.6 };

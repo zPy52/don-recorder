@@ -27,6 +27,7 @@ use crate::audio::{
 };
 use crate::export_control::{ExportCancelled, ExportControl};
 use crate::regions::SpeedSegment;
+use crate::scene::Scene;
 use std::collections::VecDeque;
 use std::thread::JoinHandle;
 
@@ -58,7 +59,10 @@ pub fn decode_and_stretch_clip_audio(
     if control.check().is_err() {
         return None;
     }
-    match decode_clip_audio_cancellable(screen_path, source_start_sec, source_end_sec, control) {
+    // One output frame past the cut: the clip's last frame can outlast it by that much.
+    let decode_end_sec = source_end_sec
+        + speed_segments.last().map_or(0.0, |segment| segment.speed / out_fps);
+    match decode_clip_audio_cancellable(screen_path, source_start_sec, decode_end_sec, control) {
         Ok(Some(pcm)) => {
             if control.check().is_err() {
                 return None;
@@ -186,6 +190,144 @@ impl<T> Drop for ClipAudioJobs<T> {
     }
 }
 
+/// One stretch of the recording's sound: usually one clip. An added camera or picture splits a
+/// clip in several while the recording is heard throughout, so those clips form one run, decoded
+/// and stretched in one go. Decoding them one by one would fade the sound out and in, and shift it
+/// by up to a frame, at a place where nothing was cut.
+#[derive(Debug, Clone)]
+pub struct SoundRun {
+    path: String,
+    has_audio: bool,
+    /// Index of the last clip of the run.
+    last_clip: usize,
+    /// (start, end) heard, in the recording's own time.
+    window: Option<(f64, f64)>,
+    segments: Vec<SpeedSegment>,
+}
+
+/// The sound runs of an export, filled in while the walk goes through its clips.
+pub struct SoundRuns {
+    runs: Vec<SoundRun>,
+    /// Per clip: its run, and what turns its source time into the recording's.
+    clips: Vec<(usize, f64)>,
+}
+
+impl SoundRuns {
+    /// `clips`: the screen file of each exported clip and whether it is heard. The scene says
+    /// where a clip is only a change of picture (`SceneClip::sound_continues`).
+    pub fn new<'a>(
+        clips: impl IntoIterator<Item = (&'a str, bool)>,
+        scene: Option<&Scene>,
+    ) -> Self {
+        let mut runs: Vec<SoundRun> = Vec::new();
+        let mut of_clip = Vec::new();
+        for (index, (screen, has_audio)) in clips.into_iter().enumerate() {
+            let scene_clip = scene.and_then(|scene| scene.clips.get(index));
+            let path = scene_clip
+                .and_then(|clip| clip.sound_path.clone())
+                .unwrap_or_else(|| screen.to_string());
+            match runs.last_mut() {
+                Some(run)
+                    if scene_clip.is_some_and(|clip| clip.sound_continues)
+                        && run.path == path
+                        && run.has_audio == has_audio =>
+                {
+                    run.last_clip = index;
+                }
+                _ => runs.push(SoundRun {
+                    path,
+                    has_audio,
+                    last_clip: index,
+                    window: None,
+                    segments: Vec::new(),
+                }),
+            }
+            of_clip.push((runs.len() - 1, scene_clip.map_or(0.0, |clip| clip.sound_offset_sec)));
+        }
+        Self { runs, clips: of_clip }
+    }
+
+    pub fn len(&self) -> usize {
+        self.runs.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.runs.is_empty()
+    }
+
+    /// The walk reached `clip_index`. Returns the run to decode once its last clip is known.
+    pub fn clip_started(
+        &mut self,
+        clip_index: usize,
+        speed_segments: &[SpeedSegment],
+    ) -> Option<(usize, SoundRun)> {
+        let &(run_index, offset) = self.clips.get(clip_index)?;
+        let run = &mut self.runs[run_index];
+        for segment in speed_segments {
+            let segment = SpeedSegment {
+                start_sec: segment.start_sec + offset,
+                end_sec: segment.end_sec + offset,
+                ..*segment
+            };
+            let start = run.window.map_or(segment.start_sec, |(start, _)| start);
+            run.window = Some((start, segment.end_sec));
+            match run.segments.last_mut() {
+                // Same speed on both sides: one stretch, so no seam in the middle of a word.
+                Some(last) if last.speed == segment.speed => {
+                    last.end_sec = segment.end_sec;
+                    last.frame_count += segment.frame_count;
+                }
+                _ => run.segments.push(segment),
+            }
+        }
+        if run.last_clip != clip_index {
+            return None;
+        }
+        self.take(run_index)
+    }
+
+    /// Runs whose last clip the walk skipped (it had no frame left to show).
+    pub fn unfinished(&mut self) -> Vec<(usize, SoundRun)> {
+        (0..self.runs.len()).filter_map(|index| self.take(index)).collect()
+    }
+
+    fn take(&mut self, run_index: usize) -> Option<(usize, SoundRun)> {
+        let run = &mut self.runs[run_index];
+        if !run.has_audio || run.segments.is_empty() {
+            return None;
+        }
+        let job = run.clone();
+        run.segments.clear();
+        Some((run_index, job))
+    }
+
+    /// Frames and "is it heard" per run, from the frames each clip produced: what
+    /// `build_audio_concat_plan` lays the sound out from.
+    pub fn plan_input(&self, frames_by_clip: &[u64]) -> (Vec<u64>, Vec<bool>) {
+        let mut frames = vec![0; self.runs.len()];
+        for (&(run, _), count) in self.clips.iter().zip(frames_by_clip) {
+            frames[run] += count;
+        }
+        (frames, self.runs.iter().map(|run| run.has_audio).collect())
+    }
+}
+
+impl SoundRun {
+    /// Decode the run and fit it to the frames its clips produce.
+    pub fn decode(&self, run_index: usize, out_fps: f64, control: &ExportControl) -> Option<PlanarPcm> {
+        let (start_sec, end_sec) = self.window?;
+        decode_and_stretch_clip_audio(
+            run_index,
+            &self.path,
+            start_sec,
+            end_sec,
+            &self.segments,
+            out_fps,
+            control,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -309,5 +451,55 @@ mod tests {
             // Drop avant `into_results` : simule un `?` sur erreur d'encodage/rendu.
         }
         assert!(control.check().is_err());
+    }
+
+    fn segment(start_sec: f64, end_sec: f64, speed: f64, frame_count: u64) -> SpeedSegment {
+        SpeedSegment { start_sec, end_sec, speed, output_start_sec: 0.0, first_frame: 0, frame_count }
+    }
+
+    fn scene(clips: &str) -> Scene {
+        Scene::from_json(&format!(
+            r##"{{"clips":[{clips}],"layout":{{"preset":"no-webcam","webcamSize":1,"webcamShape":"rectangle","webcamMirror":false,"webcamPosition":null,"webcamReactiveZoom":false}},"effects":{{"padding":0,"blur":false,"shadow":0,"roundnessFrac":0,"motionBlur":0}},"background":{{"kind":"color","color":"#000000"}},"zoomRegions":[],"cursor":{{"show":false,"size":1,"smoothing":0,"motionBlur":0,"clickBounce":0,"clipToBounds":false,"theme":"default"}},"cropByClip":[],"output":{{"width":1920,"height":1080,"fps":30}}}}"##
+        ))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_change_of_picture_keeps_one_run_of_sound() {
+        // take [0,2] | added picture at 10 s over take [2,4] | take [4,6], then a real cut to 8.
+        let scene = scene(
+            r#"{"screenPath":"a","webcamPath":"","sourceStartSec":0,"sourceEndSec":2,"webcamOffsetSec":0,"hasAudio":true},
+            {"screenPath":"b","webcamPath":"","sourceStartSec":10,"sourceEndSec":12,"webcamOffsetSec":0,"hasAudio":true,"soundPath":"a","soundOffsetSec":-8,"soundContinues":true},
+            {"screenPath":"a","webcamPath":"","sourceStartSec":4,"sourceEndSec":6,"webcamOffsetSec":0,"hasAudio":true,"soundContinues":true},
+            {"screenPath":"a","webcamPath":"","sourceStartSec":8,"sourceEndSec":9,"webcamOffsetSec":0,"hasAudio":true}"#,
+        );
+        let clips = [("a", true), ("b", true), ("a", true), ("a", true)];
+        let mut runs = SoundRuns::new(clips, Some(&scene));
+        assert_eq!(runs.len(), 2);
+        assert!(runs.clip_started(0, &[segment(0.0, 2.0, 1.0, 60)]).is_none());
+        assert!(runs.clip_started(1, &[segment(10.0, 11.0, 1.0, 30), segment(11.0, 12.0, 2.0, 15)]).is_none());
+        let (index, run) = runs.clip_started(2, &[segment(4.0, 6.0, 2.0, 30)]).unwrap();
+        assert_eq!((index, run.path.as_str(), run.window), (0, "a", Some((0.0, 6.0))));
+        let spans: Vec<_> =
+            run.segments.iter().map(|s| (s.start_sec, s.end_sec, s.speed, s.frame_count)).collect();
+        assert_eq!(spans, vec![(0.0, 3.0, 1.0, 90), (3.0, 6.0, 2.0, 45)]);
+        let (index, run) = runs.clip_started(3, &[segment(8.0, 9.0, 1.0, 30)]).unwrap();
+        assert_eq!((index, run.window), (1, Some((8.0, 9.0))));
+        assert!(runs.unfinished().is_empty());
+        assert_eq!(runs.plan_input(&[60, 45, 30, 30]), (vec![135, 30], vec![true, true]));
+    }
+
+    #[test]
+    fn a_run_whose_last_clip_is_skipped_is_still_decoded_and_a_muted_one_never() {
+        let scene = scene(
+            r#"{"screenPath":"a","webcamPath":"","sourceStartSec":0,"sourceEndSec":2,"webcamOffsetSec":0,"hasAudio":true},
+            {"screenPath":"a","webcamPath":"","sourceStartSec":2,"sourceEndSec":2,"webcamOffsetSec":0,"hasAudio":true,"soundContinues":true}"#,
+        );
+        let mut runs = SoundRuns::new([("a", true), ("a", true)], Some(&scene));
+        assert!(runs.clip_started(0, &[segment(0.0, 2.0, 1.0, 60)]).is_none());
+        assert_eq!(runs.unfinished().len(), 1);
+        let mut muted = SoundRuns::new([("a", false)], None);
+        assert!(muted.clip_started(0, &[segment(0.0, 2.0, 1.0, 60)]).is_none());
+        assert!(muted.unfinished().is_empty());
     }
 }

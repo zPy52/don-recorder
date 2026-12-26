@@ -5,7 +5,6 @@ import os from "node:os";
 import path from "node:path";
 import { app } from "electron";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { sendUsagePing, setUsagePingEnabled } from "../usage-ping";
 import { runCli } from "./cliMain";
 
 const mocks = vi.hoisted(() => ({
@@ -74,7 +73,7 @@ beforeEach(() => {
 	streamErrorListeners = new Map(
 		[process.stdout, process.stderr].map((stream) => [stream, new Set(stream.listeners("error"))]),
 	);
-	mocks.userData = mkdtempSync(path.join(os.tmpdir(), "cli-usage-ping-"));
+	mocks.userData = mkdtempSync(path.join(os.tmpdir(), "cli-main-"));
 	mocks.isPackaged = false;
 	mocks.channel = "nsis";
 	mocks.serve.mockClear();
@@ -85,8 +84,6 @@ beforeEach(() => {
 	mocks.netFetch.mockReset();
 	fetchMock.mockClear();
 	vi.stubGlobal("fetch", fetchMock);
-	vi.stubEnv("DO_NOT_TRACK", "");
-	vi.stubEnv("CI", "");
 	// The darwin branch touches the dock and menu, which this test is not about.
 	vi.spyOn(process, "platform", "get").mockReturnValue("linux");
 	// runCli's fatal-error handlers would outlive the test and exit the worker.
@@ -109,7 +106,7 @@ afterEach(() => {
 	rmSync(mocks.userData, { recursive: true, force: true });
 });
 
-/** Runs `openscreen mcp` up to the point its server is listening and the ping went out. */
+/** Runs `openscreen mcp` up to the point its server is listening. */
 async function runMcp() {
 	runCli({ kind: "mcp" });
 	await vi.waitFor(() => expect(mocks.serve).toHaveBeenCalled());
@@ -117,27 +114,10 @@ async function runMcp() {
 }
 
 describe("Don Recorder MCP privacy", () => {
-	it("starts without sending upstream usage data or writing to stdout", async () => {
+	it("starts without any network request or writing to stdout", async () => {
 		await runMcp();
 		expect(fetchMock).not.toHaveBeenCalled();
 		expect(stdoutWrite).not.toHaveBeenCalled();
-	});
-
-	it("honours the tray toggle and DO_NOT_TRACK", async () => {
-		setUsagePingEnabled(mocks.userData, false);
-		await runMcp();
-		setUsagePingEnabled(mocks.userData, true);
-		vi.stubEnv("DO_NOT_TRACK", "1");
-		await runMcp();
-		expect(fetchMock).not.toHaveBeenCalled();
-	});
-
-	it("counts a day the app already counted only once", async () => {
-		const facts = { version: "2.1.0", os: "linux", arch: "x64", channel: "nsis" } as const;
-		await sendUsagePing(mocks.userData, { ...facts, surface: "app" });
-		fetchMock.mockClear();
-		await runMcp();
-		expect(fetchMock).not.toHaveBeenCalled();
 	});
 });
 

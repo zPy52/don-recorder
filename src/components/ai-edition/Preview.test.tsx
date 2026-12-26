@@ -76,20 +76,18 @@ function previewProps(props: {
 	videoSources: VideoSource[];
 	clips: AxcutClip[];
 	primaryAssetId?: string;
-	hasAsset?: boolean;
-	hasProject?: boolean;
 }) {
 	return (
 		<I18nProvider>
 			<Preview
-				hasProject={props.hasProject ?? true}
-				hasAsset={props.hasAsset ?? true}
 				videoSources={props.videoSources}
 				primaryAssetId={props.primaryAssetId}
 				clips={props.clips}
+				audioTracks={[]}
+				speedRegions={[]}
+				trimRanges={[]}
 				seekTarget={null}
 				onTimeChange={vi.fn()}
-				onSeek={vi.fn()}
 				onLoadedMetadata={vi.fn()}
 				onVideoElement={vi.fn()}
 				playing={false}
@@ -103,7 +101,6 @@ function renderPreview(props: Parameters<typeof previewProps>[0]) {
 }
 
 const canvas = () => screen.queryByTestId("preview-canvas");
-const emptyState = () => screen.queryByText(/add a video to get started/i);
 const errorCard = () => screen.queryByTestId("preview-error-card");
 const click = (testId: string) =>
 	act(() => {
@@ -129,7 +126,6 @@ describe("Preview follows the timeline, not the asset list", () => {
 
 		expect(canvas()).toBeInTheDocument();
 		expect(canvas()).toHaveAttribute("data-sources", "valid");
-		expect(emptyState()).not.toBeInTheDocument();
 	});
 
 	// Mounting index 0 is VirtualPreview's own starting point, so the source list
@@ -228,7 +224,7 @@ describe("Preview keeps the stage when the media fails", () => {
 		vi.clearAllMocks();
 	});
 
-	it("shows a retry card over the canvas instead of the empty state", () => {
+	it("shows a retry card over the canvas", () => {
 		renderPreview({
 			videoSources: [source("truncated")],
 			clips: [clip("clip_a", "truncated", 0, 60)],
@@ -238,7 +234,6 @@ describe("Preview keeps the stage when the media fails", () => {
 
 		expect(canvas()).toBeInTheDocument();
 		expect(errorCard()).toBeInTheDocument();
-		expect(emptyState()).not.toBeInTheDocument();
 	});
 
 	// The MediaError code is the one thing that makes a user's report actionable;
@@ -262,7 +257,6 @@ describe("Preview keeps the stage when the media fails", () => {
 		click("fail-healthy");
 
 		expect(canvas()).toBeInTheDocument();
-		expect(emptyState()).not.toBeInTheDocument();
 	});
 
 	// Self-healing: VirtualPreview reports a decoded frame, so the card must go —
@@ -354,45 +348,8 @@ describe("Preview keeps the stage when the media fails", () => {
 	});
 });
 
-describe("Preview shows the empty state only when there is nothing to show", () => {
-	afterEach(() => {
-		cleanup();
-		vi.clearAllMocks();
-	});
-
-	it("shows the empty state when the project has no asset at all", () => {
-		renderPreview({ videoSources: [], clips: [], hasAsset: false });
-
-		expect(canvas()).not.toBeInTheDocument();
-		expect(emptyState()).toBeInTheDocument();
-	});
-
-	it("shows the empty state when the project has no usable source", () => {
-		renderPreview({ videoSources: [], clips: [] });
-
-		expect(canvas()).not.toBeInTheDocument();
-		expect(emptyState()).toBeInTheDocument();
-	});
-
-	it("shows the empty state when there is no project", () => {
-		renderPreview({ videoSources: [], clips: [], hasProject: false, hasAsset: false });
-
-		expect(emptyState()).not.toBeInTheDocument();
-		expect(screen.getByText(/start with a recording/i)).toBeInTheDocument();
-	});
-
-	// The guard for #395 itself: no failure, however reported, may reach the
-	// branch that tells a user with media loaded that they have none.
-	it("never reaches the empty state while the project has media", () => {
-		renderPreview({
-			videoSources: [source("a"), source("b")],
-			clips: [clip("clip_a", "a", 0, 10), clip("clip_b", "b", 10, 20)],
-		});
-
-		for (const id of ["a", "b"]) {
-			click(`fail-${id}`);
-			expect(emptyState()).not.toBeInTheDocument();
-			expect(canvas()).toBeInTheDocument();
-		}
-	});
+it("mounts no canvas when the project has no video", () => {
+	renderPreview({ videoSources: [], clips: [] });
+	expect(canvas()).not.toBeInTheDocument();
+	cleanup();
 });

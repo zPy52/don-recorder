@@ -18,6 +18,7 @@
 // forward by the trimmed duration.
 
 import type { AxcutClip } from "../schema";
+import { type NativeSegment, pictureShiftSec } from "../tracks/videoTracks";
 import { ventilateSpanAcrossClips } from "./region-ventilation";
 import { findRawClipForSegment, getRawVirtualStartTime } from "./virtual-preview";
 
@@ -817,10 +818,10 @@ export function projectRegionsToSource<
 
 export interface NativePosition {
 	/** The trim-narrowed playback segment (from `visibleSegments`) that is active. */
-	clip: AxcutClip;
+	clip: NativeSegment;
 	/** Its index in `visibleSegments`, matching `SceneDescription.clips` / native `clip_index`. */
 	clipIndex: number;
-	/** Screen-source seconds the native decoder should present for this segment. */
+	/** Seconds in the file shown as the main picture that the native decoder should present. */
 	sourceTimeSec: number;
 }
 
@@ -853,7 +854,7 @@ const NATIVE_EOF_MARGIN_SEC = 0.033;
  */
 export function resolveNativePosition(
 	rawSec: number,
-	visibleSegments: AxcutClip[],
+	visibleSegments: NativeSegment[],
 	rawClips: AxcutClip[],
 ): NativePosition | null {
 	if (!Number.isFinite(rawSec) || visibleSegments.length === 0) return null;
@@ -869,11 +870,14 @@ export function resolveNativePosition(
 	const seg = visibleSegments[index];
 	const segSourceEnd = seg.sourceEndSec ?? seg.sourceStartSec;
 	const unclamped = seg.sourceStartSec + (rawSec - spans[index].startSec);
-	const maxSource = Math.max(seg.sourceStartSec, segSourceEnd - NATIVE_EOF_MARGIN_SEC);
+	// Where only the picture changes the file goes on: no end to keep clear of.
+	const margin = visibleSegments[index + 1]?.added?.continues ? 0 : NATIVE_EOF_MARGIN_SEC;
+	const maxSource = Math.max(seg.sourceStartSec, segSourceEnd - margin);
 	return {
 		clip: seg,
 		clipIndex: index,
-		sourceTimeSec: Math.max(seg.sourceStartSec, Math.min(maxSource, unclamped)),
+		sourceTimeSec:
+			Math.max(seg.sourceStartSec, Math.min(maxSource, unclamped)) + pictureShiftSec(seg),
 	};
 }
 
@@ -890,7 +894,7 @@ export function resolveNativePosition(
  */
 function positionUnderCut(
 	rawSec: number,
-	visibleSegments: AxcutClip[],
+	visibleSegments: NativeSegment[],
 	rawClips: AxcutClip[],
 ): NativePosition {
 	const rawClip = rawClipAt(rawSec, rawClips);
@@ -911,7 +915,9 @@ function positionUnderCut(
 			return {
 				clip: visibleSegments[index],
 				clipIndex: index,
-				sourceTimeSec: Math.max(rawClip.sourceStartSec, Math.min(maxSource, sourceSec)),
+				sourceTimeSec:
+					Math.max(rawClip.sourceStartSec, Math.min(maxSource, sourceSec)) +
+					pictureShiftSec(visibleSegments[index]),
 			};
 		}
 	}
@@ -927,6 +933,7 @@ function positionUnderCut(
 	return {
 		clip: seg,
 		clipIndex: index,
-		sourceTimeSec: Math.max(seg.sourceStartSec, Math.min(maxSource, unclamped)),
+		sourceTimeSec:
+			Math.max(seg.sourceStartSec, Math.min(maxSource, unclamped)) + pictureShiftSec(seg),
 	};
 }

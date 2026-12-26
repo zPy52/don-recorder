@@ -24,13 +24,6 @@
 		"openNotes": "Abrir notas: texto para ler durante a gravação",
 		"openNotesPlaceholder": "Escreva suas notas aqui...",
 		"notesToolbar": {
-			"bold": "Negrito",
-			"italic": "Itálico",
-			"strikethrough": "Tachado",
-			"bulletList": "Lista com marcadores",
-			"numberedList": "Lista numerada",
-			"blockquote": "Citação",
-			"codeBlock": "Bloco de código",
 			"play": "Iniciar rolagem automática",
 			"pause": "Pausar rolagem automática",
 			"speed": "Velocidade de rolagem",
@@ -119,10 +112,6 @@
 				"name": "Tela e áudio do sistema",
 				"description": "Para gravar sua tela e o som do seu Mac."
 			},
-			"systemAudio": {
-				"name": "Áudio do sistema",
-				"description": "Para gravar o som do seu Mac. Escolher uma tela ou janela não precisa de permissão."
-			},
 			"accessibility": {
 				"name": "Acessibilidade",
 				"description": "Para mostrar o cursor certo (seta, texto) nas suas gravações."
@@ -152,9 +141,7 @@
 			"screenSettings": "Nos Ajustes do Sistema, ative o Don Recorder. Se o macOS oferecer encerrar e reabrir o app, aceite: esta janela voltará.",
 			"screenNotListed": "O Don Recorder não está na lista? Clique em + e escolha o Don Recorder em Aplicativos.",
 			"screenRestart": "Permitido. O Don Recorder precisa reiniciar para usá-la.",
-			"screenRecurring": "Na sua primeira gravação, o macOS perguntará se o Don Recorder pode acessar sua tela diretamente, sem o seletor do sistema. Clique em Permitir. O macOS pergunta de novo de vez em quando; isso é normal.",
-			"systemAudioPrompt": "O macOS pedirá que você permita ao Don Recorder gravar o som do seu Mac.",
-			"systemAudioRequested": "Se você recusou, ative o Don Recorder em “Apenas Gravação do Áudio do Sistema” nos Ajustes do Sistema."
+			"screenRecurring": "Na sua primeira gravação, o macOS perguntará se o Don Recorder pode acessar sua tela diretamente, sem o seletor do sistema. Clique em Permitir. O macOS pergunta de novo de vez em quando; isso é normal."
 		},
 		"footer": {
 			"screenRequired": "A gravação de tela é necessária para gravar.",

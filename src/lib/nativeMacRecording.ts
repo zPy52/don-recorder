@@ -6,6 +6,8 @@ export type NativeMacSourceType = "display" | "window" | "region";
 export type NativeMacRecordingRequest = {
 	schemaVersion: 1;
 	recordingId?: number;
+	/** Main-process injected: open everything and write nothing until the helper is told `go`. */
+	hold?: boolean;
 	/** Main-process injected native BrowserWindow IDs excluded from display capture. */
 	excludedWindowIds?: number[];
 	/** Display captures: leave Finder's desktop icons out. Notifications are always left out. */
@@ -49,6 +51,8 @@ export type NativeMacRecordingRequest = {
 	};
 	outputs: {
 		screenPath: string;
+		/** Main-process injected: where the helper writes the camera. */
+		webcamPath?: string;
 		manifestPath?: string;
 	};
 };
@@ -69,6 +73,12 @@ export type NativeMacHelperRecordingStoppedEvent = {
 	screenPath: string;
 	/** Frames the writer was not ready for or refused. Absent from helpers built before #937. */
 	droppedVideoFrames?: number;
+	/** The camera's own file, when it has one. See `NativeMacCameraTrack`. */
+	cameraPath?: string;
+	cameraOffsetMs?: number;
+	cameraFrames?: number;
+	droppedCameraFrames?: number;
+	cameraInterruption?: string;
 };
 
 export type NativeMacHelperWarningEvent = {
@@ -126,6 +136,8 @@ export type NativeMacRecordingStartResult = {
 	microphoneUnavailable?: boolean;
 	/** The microphone was asked for, but macOS lists no audio input: the take has no voice. */
 	microphoneNotFound?: boolean;
+	/** Why the helper could not record the camera. The take is running without it. */
+	cameraUnavailable?: string;
 	error?: string;
 };
 

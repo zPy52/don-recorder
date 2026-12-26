@@ -1,16 +1,11 @@
-// The OpenScreen MCP server: the in-app agent's tools, offered to any MCP client
-// (Claude Code, Codex, Cursor…) that the user runs themselves, on any of the
-// user's projects — not only the one open in the editor.
+// The MCP server: the document tools, offered to any MCP client (Claude Code, Codex,
+// Cursor…) that the user runs, on any of the user's projects, not only the open one.
 //
-// Nothing here is a second implementation. The tool list, argument schemas,
-// descriptions and guidance are the in-app agent's own (`TOOL_ARG_SCHEMAS`,
-// `TOOL_DESCRIPTIONS`, `buildSystemPrompt`), and every call runs through
-// `runDocumentTool` — the same executor, consent gate and cursor read the
-// in-app agent uses. The one difference is where the document comes from: the
-// in-app agent is handed a snapshot per chat turn, while here each call reads
-// the live document from the editor window and writes the result back through
-// the same revision-guarded apply, so a user edit landing mid-call is never
-// overwritten and every edit is one undo step.
+// The tool list, argument schemas, descriptions and guidance come from
+// `ai-edition/document-tools.ts`, and every call runs through its `runDocumentTool`. Each
+// call reads the live document from the editor window and writes the result back through
+// a revision-guarded apply, so a user edit landing mid-call is never overwritten and
+// every edit is one undo step.
 //
 // A call can name another project with `projectId` (see `listProjects`). The
 // project open in the editor is still only ever edited through the editor; any
@@ -22,10 +17,7 @@
 // Two tools exist only here: `createCheckpoint` / `restoreCheckpoint`. A client
 // chains several edits per turn, and undo is per call, so they give it one step
 // back to where the turn started. For a project that is not open they are the
-// only way back, so an edit to one is refused until it has a checkpoint. The
-// in-app agent has no need for them: its whole turn is already a single apply.
-// Nor for the project's own edits (project-tools.ts: its name, its media), which
-// reach a file on disk the in-app agent has no way to name.
+// only way back, so an edit to one is refused until it has a checkpoint.
 //
 // Two transports serve these tools: the in-app server over HTTP (below) and
 // `openscreen mcp` over stdio (`stdio-server.ts`), both with the media tools around
@@ -58,7 +50,6 @@ import type {
 	ShaderEffectChecker,
 	ShaderEffectImageStore,
 } from "../../src/lib/ai-edition/shaderEffects";
-import type { StylePreset } from "../../src/lib/ai-edition/stylePresets";
 import {
 	segmentsFromStt,
 	transcriptFromSegments,
@@ -71,8 +62,15 @@ import type { AiEditionMcpTranscription, SegmentationSupport } from "../../src/n
 import {
 	type AgentToolExecution,
 	consentRequired,
+	EDITS_SETTING,
 	isMutatingTool,
 } from "../ai-edition/agent-tools";
+import {
+	DocumentNotFoundError,
+	ProjectOpenInEditorError,
+	type ProjectSummary,
+	type ProjectVersion,
+} from "../ai-edition/document-service";
 import {
 	buildSystemPrompt,
 	type CursorTelemetryReader,
@@ -80,13 +78,7 @@ import {
 	runDocumentTool,
 	TOOL_ARG_SCHEMAS,
 	TOOL_DESCRIPTIONS,
-} from "../ai-edition/deep-agent/service";
-import {
-	DocumentNotFoundError,
-	ProjectOpenInEditorError,
-	type ProjectSummary,
-	type ProjectVersion,
-} from "../ai-edition/document-service";
+} from "../ai-edition/document-tools";
 import { writeFileReplacing } from "../atomic-rename";
 import type { SttTranscribeRequest, SttTranscribeResponse } from "../stt/transcriptionContract";
 import { EFFECTS_CONTRACT, EFFECTS_CONTRACT_URI, EFFECTS_NOTE } from "./effects-contract";
@@ -103,7 +95,7 @@ import {
 	setProjectInfo,
 } from "./project-tools";
 
-export const MCP_SERVER_NAME = "openscreen";
+export const MCP_SERVER_NAME = "don-recorder";
 export const MCP_ENDPOINT_PATH = "/mcp";
 
 export interface McpDocumentSnapshot {
@@ -172,7 +164,7 @@ export interface McpToolDeps extends ImportMediaDeps {
 	transport: McpTransport;
 	host: McpDocumentHost;
 	projects: McpProjectStore;
-	/** The MCP server's own edit switch ("MCP edits"), separate from the in-app agent's. */
+	/** The MCP server's edit switch ("Allow edits" in its menu). */
 	editsAllowed(): boolean;
 	cursor?: CursorTelemetryReader;
 	/** Whether this machine can cut out the camera background; absent where nothing can ask. */
@@ -181,17 +173,12 @@ export interface McpToolDeps extends ImportMediaDeps {
 	checkShaderEffect?: ShaderEffectChecker;
 	/** The copy kept of the image an agent-written effect reads; absent where none can be kept. */
 	storeEffectImage?: ShaderEffectImageStore;
-	/** The user's saved style presets (`StylePresetService.list`); absent where none can be read. */
-	stylePresets?: () => Promise<StylePreset[]>;
 	/** The main process's on-device Whisper (`SttManager.transcribe`). Absent: no transcribe tool. */
 	transcribe?(request: SttTranscribeRequest): Promise<SttTranscribeResponse>;
 	version: string;
 	/** `openscreen mcp` only: a newer OpenScreen to tell the user about, for the user who never
 	 *  opens the app and so never sees its update button. */
 	updateNotice?: string;
-	/** Told the name of each tool a client calls, and nothing of the call (usage-ping.ts).
-	 *  Absent on the app's channel: `openscreen mcp` counted the call where the client made it. */
-	onToolCall?(name: string): void;
 }
 
 export const LIST_PROJECTS_TOOL = "listProjects";
@@ -221,9 +208,6 @@ const TRANSCRIBE_DESCRIPTION =
 
 const TRANSCRIBE_NOTE =
 	"Speech: transcribe makes an asset's transcript with Don Recorder's on-device Whisper. Everything that reads speech needs it (getTranscript, getTranscriptWords, removeWords, the captions); a fresh take has none until you call it.";
-
-/** The in-app server's edit switch, as AI settings label it (`mcpServer.editsLabel`). */
-export const MCP_EDITS_SETTING = "'MCP edits' under MCP server in AI settings";
 
 const LIST_PROJECTS_DESCRIPTION =
 	"List every Don Recorder project: id, title, last update, asset count, and `open`: whether the Don Recorder editor has it open, in which case an edit to it goes through the editor, shows there live and the user can undo it with Ctrl/Cmd+Z. Pass a project's id as `projectId` to any other tool to read or edit that project.";
@@ -295,8 +279,8 @@ const CORE_PREAMBLES: Record<McpTransport, readonly string[]> = {
 
 /**
  * The server's instructions: the capability block of the media tools, the
- * projects-and-checkpoints rules of this transport, then the in-app agent's editing
- * guidance, naming this server's edit switch, which holds back recording and export too.
+ * projects-and-checkpoints rules of this transport, then the editing
+ * guidance, naming the edit switch, which holds back recording and export too.
  */
 export function mcpInstructions(options: {
 	transport: McpTransport;
@@ -318,17 +302,14 @@ export function mcpInstructions(options: {
 		CHECKPOINT_LIFETIMES[transport],
 		...(media && !editsAllowed
 			? [
-					`startRecording, exportVideo, exportAudio, exportCaptions and createProject are refused too while ${MCP_EDITS_SETTING} is off.`,
+					`startRecording, exportVideo, exportAudio, exportCaptions and createProject are refused too while ${EDITS_SETTING} is off.`,
 				]
 			: []),
 		...(options.transcribe ? [TRANSCRIBE_NOTE] : []),
 		EFFECTS_NOTE,
 		"",
 	].join("\n");
-	return (
-		preamble +
-		buildSystemPrompt({ editsAllowed, editsSetting: MCP_EDITS_SETTING, canExport: !!media })
-	);
+	return preamble + buildSystemPrompt({ editsAllowed, canExport: !!media });
 }
 
 function checkpointTools(media: boolean) {
@@ -454,7 +435,7 @@ export function createToolRunner(deps: McpToolDeps): McpToolRunner {
 		if (!editsAllowed) {
 			return {
 				ok: false,
-				resultJson: `Edits by MCP clients are turned off in Don Recorder, so the checkpoint was NOT restored. Ask the user to turn on ${MCP_EDITS_SETTING}, or to undo the edits themselves.`,
+				resultJson: `Edits by MCP clients are turned off in Don Recorder, so the checkpoint was NOT restored. Ask the user to turn on ${EDITS_SETTING}, or to undo the edits themselves.`,
 			};
 		}
 		const id = (args as { checkpointId?: unknown } | null)?.checkpointId;
@@ -610,9 +591,8 @@ export function createToolRunner(deps: McpToolDeps): McpToolRunner {
 		if (name === "createCheckpoint") return createCheckpoint(document);
 		if (name === "restoreCheckpoint") return restoreCheckpoint(document, args, editsAllowed);
 		if (name === READ_CHECKPOINT_TOOL) return readCheckpoint(document, args);
-		// This server's own switch, so the refusal names it rather than the in-app agent's.
 		if ((edit || isMutatingTool(name) || PROJECT_EDIT_TOOLS.has(name)) && !editsAllowed) {
-			return consentRequired(name, args, MCP_EDITS_SETTING);
+			return consentRequired(name, args);
 		}
 		if (edit) return edit(document);
 		if (name === SET_PROJECT_INFO_TOOL) return setProjectInfo(document, args);
@@ -624,7 +604,6 @@ export function createToolRunner(deps: McpToolDeps): McpToolRunner {
 			cameraSegmentation: deps.cameraSegmentation,
 			checkShaderEffect: deps.checkShaderEffect,
 			storeEffectImage: deps.storeEffectImage,
-			stylePresets: deps.stylePresets,
 		});
 	}
 
@@ -677,7 +656,7 @@ export function createToolRunner(deps: McpToolDeps): McpToolRunner {
 		const parsed = transcribeArgs.safeParse(args ?? {});
 		if (!parsed.success) return textResult(JSON.stringify({ error: parsed.error.message }), true);
 		if (!editsAllowed) {
-			return textResult(consentRequired(TRANSCRIBE_TOOL, args, MCP_EDITS_SETTING).resultJson, true);
+			return textResult(consentRequired(TRANSCRIBE_TOOL, args).resultJson, true);
 		}
 		const { language } = parsed.data;
 		const snapshot = await deps.host.snapshot();
@@ -891,37 +870,13 @@ function keepTranscriptsMadeSince(
 	return restored;
 }
 
-/**
- * `server`, with every tool registered through it telling `onToolCall` its name on each call.
- * One place for the document tools and the media tools alike, whoever registers them.
- */
-function countingToolCalls(server: McpServer, onToolCall: (name: string) => void): McpServer {
-	return new Proxy(server, {
-		get(target, key) {
-			if (key !== "registerTool") {
-				const value = Reflect.get(target, key, target);
-				return typeof value === "function" ? value.bind(target) : value;
-			}
-			return (name: string, config: unknown, handler: (...args: unknown[]) => unknown) =>
-				Reflect.apply(target.registerTool, target, [
-					name,
-					config,
-					(...args: unknown[]) => {
-						onToolCall(name);
-						return handler(...args);
-					},
-				]);
-		},
-	});
-}
-
 export function createOpenScreenMcpServer(
 	deps: McpToolDeps,
 	runTool: McpToolRunner,
 	/** The media tools (media-tools.ts), served by both servers but not the app's channel. */
 	media?: MediaTools,
 ): McpServer {
-	const mcpServer = new McpServer(
+	const server = new McpServer(
 		{ name: MCP_SERVER_NAME, version: deps.version },
 		{
 			instructions: mcpInstructions({
@@ -933,7 +888,6 @@ export function createOpenScreenMcpServer(
 			}),
 		},
 	);
-	const server = deps.onToolCall ? countingToolCalls(mcpServer, deps.onToolCall) : mcpServer;
 	const projectIdArg = z.string().optional().describe(PROJECT_ID_DESCRIPTIONS[deps.transport]);
 	server.registerTool(
 		LIST_PROJECTS_TOOL,
@@ -1016,7 +970,7 @@ export function createOpenScreenMcpServer(
 			contents: [{ uri: uri.href, mimeType: "text/markdown", text: EFFECTS_CONTRACT }],
 		}),
 	);
-	return mcpServer;
+	return server;
 }
 
 function isAllowedHost(hostHeader: string | undefined, port: number): boolean {

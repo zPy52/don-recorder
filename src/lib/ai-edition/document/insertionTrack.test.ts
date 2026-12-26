@@ -67,6 +67,7 @@ const doc = (): AxcutDocument =>
 		},
 		annotations: [],
 		zoomRanges: [],
+		videoTracks: [],
 		audioTracks: [
 			{
 				id: "t1",

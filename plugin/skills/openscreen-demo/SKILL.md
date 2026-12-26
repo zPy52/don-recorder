@@ -14,7 +14,7 @@ This skill carries the whole job on its own. Where this plugin's other skills ar
 
 ## 1. Set up OpenScreen
 
-You need the tools `startRecording`, `stopRecording`, `exportVideo` and `getFrames`. <!-- full-plugin -->Both of OpenScreen's MCP servers have them: the one the app serves (*AI settings* → *MCP server*), and `openscreen mcp`. With the OpenScreen plugin installed in Claude Code, `openscreen mcp` is already connected: the plugin starts it through a small launcher (Node) that finds the installed app. If you have the tools, go to step 2.
+You need the tools `startRecording`, `stopRecording`, `exportVideo` and `getFrames`. <!-- full-plugin -->Both of OpenScreen's MCP servers have them: the one the app serves (app menu → *MCP server*), and `openscreen mcp`. With the OpenScreen plugin installed in Claude Code, `openscreen mcp` is already connected: the plugin starts it through a small launcher (Node) that finds the installed app. If you have the tools, go to step 2.
 
 If you have only the tool `openscreenSetup`, the plugin's launcher is running but did not find a usable app: call it, and it says why and which locations it checked. Otherwise the tools are missing for one of these reasons, so do only what is missing:
 
@@ -170,7 +170,7 @@ Use the `openscreen-deliver` skill: shape and size per destination (10 MB for a 
 ## When it goes wrong
 
 - **`The recording did not start`:** the window title did not match, or capture is not permitted. Check `listSources` and the permissions in step 1.
-- **Recording, exporting or an edit refused, naming *MCP edits*:** you are connected to the server in the app, which records, exports and edits only once the user allows it. Ask them to turn on *MCP edits* under *AI settings* → *MCP server*.
+- **Recording, exporting or an edit refused, naming *Allow edits*:** you are connected to the server in the app, which records, exports and edits only once the user allows it. Ask them to turn on *Allow edits* in the app menu, under *MCP server*.
 - **No cursor in the video:** the app was driven by a script. See step 4.
 - **`transcribe` fails with `no-audio`:** the take was recorded with neither `microphone` nor `systemAudio`. Record again with one of them.
 - **No zoom on an early click:** the first 2.5 s stay wide on purpose. Start the first action after that.

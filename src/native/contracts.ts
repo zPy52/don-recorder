@@ -1,6 +1,3 @@
-import type { ChatExecutionStep } from "../lib/ai-edition/chatExecution";
-import type { StylePreset, StylePresetAppearance } from "../lib/ai-edition/stylePresets";
-
 export const NATIVE_BRIDGE_CHANNEL = "native-bridge:invoke";
 export const NATIVE_BRIDGE_VERSION = 1;
 
@@ -209,6 +206,12 @@ export interface CompositorClipInput {
 	 *  convention). Populated by `buildSceneDescription` and `buildNativeClipList`;
 	 *  see the comment on the producer side for the exact rule. */
 	hasAudio: boolean;
+	/** The recording heard under an added picture (`videoTracks`, role "screen"), and what turns
+	 *  this clip's time into the recording's. Absent when the picture is the recording. */
+	soundPath?: string;
+	soundOffsetSec?: number;
+	/** Only the picture changes here: the sound carries on from the previous clip, uncut. */
+	soundContinues?: true;
 }
 
 /** Bilan d'un export natif (mesure enveloppante §10 : frames, durée, fps). */
@@ -335,42 +338,7 @@ export interface AiEditionRecordingsDeleteResult {
 	error?: string;
 }
 
-export interface AiEditionLlmConfig {
-	provider: string;
-	model: string;
-	baseUrl?: string;
-	reasoningEffort?: string;
-	/** P2.5 — when false, the agent must ask before running write tools.
-	 * Undefined means enabled (edits allowed, protected by checkpoints). */
-	allowAgentEdits?: boolean;
-}
-
-export type AiEditionLlmCredentialKind = "api-key" | "codex" | "github-device" | "github-pat";
-
-export interface AiEditionLlmSnapshot {
-	config: AiEditionLlmConfig | null;
-	connectedProviders: string[];
-	availableProviders: Array<{ id: string; label: string; authKind: string }>;
-	/** Per-provider credential metadata so the UI can show `Connect via OAuth` vs `Connect via API key`. */
-	credentialSummary: Array<{
-		providerId: string;
-		connected: boolean;
-		authKind: string;
-		credentialKind: AiEditionLlmCredentialKind | null;
-	}>;
-}
-
-export interface AiEditionLlmDisconnectResult {
-	success: boolean;
-	snapshot: AiEditionLlmSnapshot;
-}
-
-export interface AiEditionLlmProviderModelsResult {
-	models: string[];
-	error?: string;
-}
-
-/** The local MCP server that offers the agent's tools to external MCP clients. */
+/** The local MCP server that offers the document tools to external MCP clients. */
 export interface AiEditionMcpStatus {
 	enabled: boolean;
 	port: number;
@@ -429,134 +397,11 @@ export const AI_EDITION_MCP_RESPONSE_CHANNEL = "ai-edition.mcp-response";
 /** Editor → main: the id of the project the editor holds, or `null` when it holds none. */
 export const AI_EDITION_OPEN_PROJECT_CHANNEL = "ai-edition.open-project";
 
-/** One executed agent tool call, rendered as a compact "applied: …" line in
- * the chat panel (P1.7). */
-export interface AiEditionToolCallSummary {
-	name: string;
-	summary: string;
-}
-
-/** Usage reported by observable model calls in one agent turn, not HTTP billing. */
-export interface AgentTurnUsage {
-	inputTokens: number;
-	outputTokens: number;
-	totalTokens: number;
-	modelCallCount: number;
-	countedCallCount: number;
-	status: "complete" | "partial" | "unavailable";
-	cachedInputTokens?: number;
-	cacheCreationInputTokens?: number;
-	reasoningOutputTokens?: number;
-}
-
-export interface AiEditionChatMessage {
-	executionSteps?: ChatExecutionStep[];
-	stopped?: boolean;
-	/** Elapsed agent turn time, measured in the main process. Absent on older messages. */
-	durationMs?: number;
-	usage?: AgentTurnUsage;
-	id: string;
-	role: "user" | "assistant";
-	content: string;
-	createdAt: string;
-	toolCalls?: AiEditionToolCallSummary[];
-	/**
-	 * id of the rewind-able document snapshot taken right before
-	 * the user message triggered its chat turn. Non-null = the per-message
-	 * ↩ button is shown. Matches axcut's Message.checkpointId.
-	 */
-	checkpointId?: string | null;
-}
-
-export interface AiEditionChatResult {
-	cancelled?: boolean;
-	userMessage?: AiEditionChatMessage;
-	success: boolean;
-	assistantMessage?: AiEditionChatMessage;
-	/** Updated document when the agent ran write tools during this turn. */
-	document?: unknown;
-	toolCalls?: AiEditionToolCallSummary[];
-	error?: string;
-	/** Document checkpoint id recorded for the user message that triggered this turn (axcut parity). */
-	userMessageCheckpointId?: string;
-	/** Id the session stored the user's message under, once it did. The panel shows the message
-	 *  before that under a local id, which a rewind cannot name. */
-	userMessageId?: string;
-}
-
-export interface AiEditionChatRewindResult {
-	success: true;
-	document: unknown;
-	messages: AiEditionChatMessage[];
-	/** The user message content of the rewound turn, prefilled back into the composer. */
-	prompt: string;
-}
-
-export interface AiEditionChatSessionSummary {
-	id: string;
-	projectId: string;
-	title: string;
-	createdAt: string;
-	messageCount: number;
-}
-
-export interface AiEditionChatSession {
-	id: string;
-	projectId: string;
-	title: string;
-	createdAt: string;
-	messages: AiEditionChatMessage[];
-}
-
-export interface AiEditionChatBudget {
-	usedTokens: number;
-	budgetTokens: number;
-	ratio: number;
-	/** Ratio * 100, clamped to 0..100 — what the "% context" pill shows. */
-	fillPercent: number;
-}
-
-export interface AiEditionChatCompactResult {
-	session: AiEditionChatSession;
-	summaryMessageId: string | null;
-	summary: string;
-}
-
-/**
- * Result of a caption translation run. `segments` maps TRANSCRIPT SEGMENT ID →
- * translated text; it is written into the document's caption translation layer,
- * never back onto the transcript. Partial maps are valid — a run that fails
- * halfway still returns what it managed to translate.
- */
-export interface AiEditionCaptionTranslateResult {
-	success: boolean;
-	segments: Record<string, string>;
-	/** Model that produced the translation, for provenance in the UI. */
-	model?: string;
-	error?: string;
-}
-
-// ---- Style presets domain -------------------------------------------------
-// One `<name>.openscreenpreset` file per preset in Documents/OpenScreen Presets. The
-// shape and its validation live in src/lib/ai-edition/stylePresets.ts, shared with main.
-
-export type { StylePreset, StylePresetAppearance };
-
-export interface StylePresetDeleteResult {
-	success: true;
-}
-
-export interface StylePresetRevealResult {
-	success: true;
-}
-
 export type NativeBridgeErrorCode =
 	| "CANCELLED"
 	| "INVALID_REQUEST"
 	| "UNSUPPORTED_ACTION"
 	| "NOT_FOUND"
-	/** A style preset create/rename collided with an existing name (case-insensitive). */
-	| "NAME_TAKEN"
 	| "UNAVAILABLE"
 	| "INTERNAL_ERROR";
 
@@ -756,171 +601,6 @@ export type NativeBridgeRequest =
 			requestId?: string;
 	  }
 	| {
-			domain: "aiEdition";
-			action: "llm.getSnapshot";
-			payload?: EmptyPayload;
-			requestId?: string;
-	  }
-	| {
-			domain: "aiEdition";
-			action: "llm.setConfig";
-			payload: { config: AiEditionLlmConfig };
-			requestId?: string;
-	  }
-	| {
-			domain: "aiEdition";
-			action: "llm.setApiKey";
-			payload: { providerId: string; apiKey: string };
-			requestId?: string;
-	  }
-	| {
-			domain: "aiEdition";
-			action: "llm.removeApiKey";
-			payload: { providerId: string };
-			requestId?: string;
-	  }
-	| {
-			domain: "aiEdition";
-			action: "llm.disconnect";
-			payload: { providerId: string };
-			requestId?: string;
-	  }
-	| {
-			domain: "aiEdition";
-			action: "llm.listProviderModels";
-			payload: { providerId: string };
-			requestId?: string;
-	  }
-	| {
-			domain: "aiEdition";
-			action: "mcp.getStatus";
-			payload?: EmptyPayload;
-			requestId?: string;
-	  }
-	| {
-			domain: "aiEdition";
-			action: "mcp.setEnabled";
-			payload: { enabled: boolean };
-			requestId?: string;
-	  }
-	| {
-			domain: "aiEdition";
-			action: "mcp.setPort";
-			payload: { port: number };
-			requestId?: string;
-	  }
-	| {
-			domain: "aiEdition";
-			action: "mcp.setAllowEdits";
-			payload: { allowEdits: boolean };
-			requestId?: string;
-	  }
-	| {
-			domain: "aiEdition";
-			action: "mcp.regenerateToken";
-			payload?: EmptyPayload;
-			requestId?: string;
-	  }
-	| {
-			domain: "aiEdition";
-			action: "chat.run";
-			payload: {
-				runId: string;
-				projectId: string;
-				sessionId: string;
-				message: string;
-				/** Current AxcutDocument snapshot — enables the agent tool loop.
-				 * When omitted the chat runs text-only (no tools). */
-				document?: unknown;
-			};
-			requestId?: string;
-	  }
-	| {
-			domain: "aiEdition";
-			action: "chat.cancel";
-			payload: { projectId: string; sessionId: string; runId: string };
-			requestId?: string;
-	  }
-	| {
-			domain: "aiEdition";
-			action: "chat.undoLastBatch";
-			payload: { projectId: string; sessionId: string };
-			requestId?: string;
-	  }
-	| {
-			domain: "aiEdition";
-			action: "chat.listSessions";
-			payload: { projectId: string };
-			requestId?: string;
-	  }
-	| {
-			domain: "aiEdition";
-			action: "chat.createSession";
-			payload: { projectId: string; title?: string };
-			requestId?: string;
-	  }
-	| {
-			domain: "aiEdition";
-			action: "chat.selectSession";
-			payload: { projectId: string; sessionId: string };
-			requestId?: string;
-	  }
-	| {
-			domain: "aiEdition";
-			action: "chat.renameSession";
-			payload: { projectId: string; sessionId: string; title: string };
-			requestId?: string;
-	  }
-	| {
-			domain: "aiEdition";
-			action: "chat.deleteSession";
-			payload: { projectId: string; sessionId: string };
-			requestId?: string;
-	  }
-	| {
-			domain: "aiEdition";
-			action: "chat.budget";
-			payload: { projectId: string; sessionId: string };
-			requestId?: string;
-	  }
-	| {
-			domain: "aiEdition";
-			action: "chat.compact";
-			payload: { projectId: string; sessionId: string };
-			requestId?: string;
-	  }
-	| {
-			domain: "aiEdition";
-			action: "chat.rewind";
-			payload: { projectId: string; sessionId: string; messageId: string };
-			requestId?: string;
-	  }
-	| {
-			domain: "aiEdition";
-			action: "chat.contextUsage";
-			payload: { projectId: string; sessionId: string };
-			requestId?: string;
-	  }
-	| {
-			domain: "aiEdition";
-			action: "chat.compactNow";
-			payload: { projectId: string; sessionId: string };
-			requestId?: string;
-	  }
-	| {
-			domain: "aiEdition";
-			action: "captions.translate";
-			/** `segments` are TRANSCRIPT segments, sent by id so the reply can be
-			 *  re-keyed exactly. Stateless: no projectId, and nothing is written to
-			 *  the document on the main side. */
-			payload: {
-				segments: Array<{ id: string; text: string }>;
-				targetLanguage: string;
-				sourceLanguage?: string;
-			};
-			requestId?: string;
-	  }
-	| {
 			domain: "compositor";
 			action: "createView";
 			/** F3: optional real-recording sources (screen + webcam, two separate H264 files) +
@@ -1067,72 +747,12 @@ export type NativeBridgeRequest =
 			action: "cancelExport";
 			payload: { exportId: string };
 			requestId?: string;
-	  }
-	| {
-			domain: "presets";
-			action: "list";
-			payload?: EmptyPayload;
-			requestId?: string;
-	  }
-	| {
-			domain: "presets";
-			action: "create";
-			payload: { name: string; appearance: StylePresetAppearance };
-			requestId?: string;
-	  }
-	| {
-			domain: "presets";
-			action: "rename";
-			payload: { id: string; name: string };
-			requestId?: string;
-	  }
-	| {
-			domain: "presets";
-			action: "update";
-			payload: { id: string; appearance: StylePresetAppearance };
-			requestId?: string;
-	  }
-	| {
-			domain: "presets";
-			action: "delete";
-			payload: { id: string };
-			requestId?: string;
-	  }
-	| {
-			domain: "presets";
-			action: "setForNewProjects";
-			/** `null` clears the mark: new projects then start from the last project's look. */
-			payload: { id: string | null };
-			requestId?: string;
-	  }
-	| {
-			domain: "presets";
-			action: "reveal";
-			payload: { id: string };
-			requestId?: string;
 	  };
 
 export type NativeBridgeEventName =
 	| "project.contextChanged"
 	| "cursor.providerChanged"
-	| "cursor.telemetryLoaded"
-	| "ai-edition.chat-event";
-
-// streamed chat-progress event broadcast by runChat so the renderer
-// can render text deltas + tool ops live instead of waiting for the final RPC
-// return. Empty `assistant` slot + `kind: "error"` means the upstream
-// provider failed and the toast was a side-channel; the renderer shows it
-// inline so the chat doesn't appear to "echo back my question".
-export type AiEditionChatEvent = { projectId: string; runId: string } & (
-	| { kind: "executionStep"; sessionId: string; step: ChatExecutionStep }
-	| { kind: "text"; sessionId: string; delta: string }
-	| { kind: "thinking"; sessionId: string; delta: string }
-	| { kind: "usage"; sessionId: string; usage: AgentTurnUsage }
-	| { kind: "toolStart"; sessionId: string; name: string; args: unknown }
-	| { kind: "toolEnd"; sessionId: string; name: string; ok: boolean; summary?: string }
-	| { kind: "error"; sessionId: string; message: string }
-	| { kind: "document"; sessionId: string; document: unknown }
-);
+	| "cursor.telemetryLoaded";
 
 export interface NativeBridgeEvent<TPayload = unknown> {
 	name: NativeBridgeEventName;

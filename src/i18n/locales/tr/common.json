@@ -12,7 +12,6 @@
 		"checkForUpdates": "Güncellemeleri denetle",
 		"update": "Güncelle",
 		"updateTo": "{{version}} sürümüne güncelle",
-		"usagePing": "Anonim kullanım sayımı gönder",
 		"viewRelease": "Sürümü görüntüle",
 		"downloadUpdate": "Güncellemeyi indir",
 		"restartNow": "Şimdi yeniden başlat",
@@ -59,9 +58,6 @@
 		"blockedLocation": "Güncellemeden önce Don Recorder'i Uygulamalar klasörüne taşıyın.",
 		"failed": "Güncellemeler denetlenemedi.",
 		"downloadFailed": "Güncelleme indirilemedi."
-	},
-	"usagePing": {
-		"notSaved": "Don Recorder bu seçimi kaydedemedi, bu yüzden değişmedi."
 	},
 	"units": {
 		"pixelsPerSecond": "{{value}} piks/sn",

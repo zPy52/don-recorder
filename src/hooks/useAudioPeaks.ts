@@ -4,6 +4,9 @@ import { MAX_IN_MEMORY_SOURCE_BYTES } from "@/lib/exporter/sourceFileLimits";
 import { loadFileAsArrayBuffer } from "@/lib/exporter/streamingDecoder";
 import { computePeaksFromFileStreaming } from "./streamingAudioPeaks";
 
+/** The file is not approved for reading yet, which says nothing about its sound. */
+class ReadDeniedError extends Error {}
+
 let _audioCtx: AudioContext | null = null;
 /** Returns the shared AudioContext, creating it lazily on first call. */
 function getAudioCtx(): AudioContext {
@@ -113,10 +116,13 @@ async function computePeaksForUrl(
 			if (native.success) {
 				if (native.peaks && native.peaks.length > 0) return native.peaks;
 				if (native.peaks !== null) return new Float32Array(0);
+			} else if (native.denied) {
+				throw new ReadDeniedError(native.message);
 			} else {
 				return new Float32Array(0);
 			}
-		} catch {
+		} catch (error) {
+			if (error instanceof ReadDeniedError) throw error;
 			// The IPC itself failed — that IS a gap, so fall through.
 		}
 	}
@@ -181,8 +187,9 @@ function loadPeaks(videoUrl: string, durationSec: number): Promise<Float32Array>
 		})
 		.catch((err: unknown) => {
 			// "This file has no waveform" is an answer, and a permanent one — record
-			// it so the decode is never attempted again for this file.
-			peaksCache.set(videoUrl, null);
+			// it so the decode is never attempted again for this file. A denied read is no answer:
+			// the file may be approved a moment later, so the next mount asks again.
+			if (!(err instanceof ReadDeniedError)) peaksCache.set(videoUrl, null);
 			throw err;
 		})
 		.finally(() => {

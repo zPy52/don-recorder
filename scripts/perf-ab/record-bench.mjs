@@ -149,31 +149,7 @@ try {
 		);
 		await sleep(1500);
 	}
-	await hud.evaluate(
-		`document.querySelector('[data-testid="launch-source-selector-button"]').click(), true`,
-	);
-	const sel = await connect(
-		await waitTarget(port, (ts) => ts.find((t) => t.url.includes("source-selector"))),
-	);
-	await until(
-		() =>
-			sel.evaluate(
-				`!!document.querySelector('[data-testid="source-selector-card"][data-source-kind="screen"]')`,
-			),
-		30000,
-	);
-	await sel.evaluate(
-		`document.querySelector('[data-testid="source-selector-card"][data-source-kind="screen"]').click(), true`,
-	);
-	await sleep(500);
-	await sel
-		.evaluate(
-			`document.querySelector('[data-testid="source-selector-share-button"]').click(), true`,
-		)
-		.catch(() => {
-			// the picker closes on this click, so the evaluation may never answer
-		});
-	await sleep(1500);
+	await hud.evaluate("window.electronAPI.selectScreen()");
 	await hud.evaluate(
 		`document.querySelector('[data-testid="launch-record-button"]').click(), true`,
 	);

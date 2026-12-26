@@ -752,6 +752,29 @@ export const audioTrackSchema = endGteStart(
 	"startMs",
 );
 
+// Another file laid over a stretch of the ruler: a second camera, or footage shown instead of
+// the recording. `startMs` / `endMs` are ruler ms, like `htmlEffects`, and nothing moves when a
+// clip does. Only its picture plays here; its sound, if wanted, is an `audioTracks` entry.
+// Later entries win where two of one role overlap. See `tracks/videoTracks.ts`.
+export const videoTrackSchema = z
+	.object({
+		id: z.string().min(1),
+		assetId: z.string().min(1),
+		label: z.string().default(""),
+		startMs: z.number().nonnegative(),
+		endMs: z.number().nonnegative(),
+		// Time inside the file at `startMs`, in seconds.
+		sourceStartSec: z.number().nonnegative().default(0),
+		// "camera" fills the presenter's slot in every layout, "screen" replaces the main picture.
+		role: z.enum(["camera", "screen"]).default("camera"),
+		visible: z.boolean().default(true),
+		origin: z.enum(["system", "agent", "user"]).default("user"),
+	})
+	.refine((track) => track.endMs > track.startMs, {
+		message: "endMs must be greater than startMs",
+		path: ["endMs"],
+	});
+
 // Legacy OpenScreen appearance / export settings that the v3 schema doesn't
 // normalize into the timeline / assets model. They are applied at export time
 // by the existing pipeline (see technical-documentation/architecture/document-model.md).
@@ -825,6 +848,7 @@ const documentSchemaShape = z.object({
 	// Imported audio tracks (issue #350). Defaulted so every document written
 	// before this loads unchanged; an older build simply strips the key on save.
 	audioTracks: z.array(audioTrackSchema).default([]),
+	videoTracks: z.array(videoTrackSchema).default([]),
 	// Absent/empty means one global layout; fragments are materialised on first change.
 	layoutRegions: z.array(layoutRegionSchema).optional(),
 	legacyEditor: legacyEditorSchema.nullable().default(null),
@@ -1344,7 +1368,23 @@ export function isAxcutDocumentFile(raw: unknown): raw is Record<string, unknown
 
 /** A document read from a file, at any supported `schemaVersion`: upgraded, then validated. */
 export function parseDocumentFile(raw: unknown): AxcutDocument {
-	return documentSchema.parse(migrateRawDocumentToCurrent(raw));
+	return parseCurrentDocument(migrateRawDocumentToCurrent(raw));
+}
+
+/** `documentSchema.parse` for a file someone may have written by hand: what is wrong, and where,
+ *  in one line. */
+export function parseCurrentDocument(raw: unknown): AxcutDocument {
+	const parsed = documentSchema.safeParse(raw);
+	if (parsed.success) return parsed.data;
+	const [first, ...rest] = parsed.error.issues;
+	const where = first.path.reduce<string>(
+		(at, key) =>
+			typeof key === "number" ? `${at}[${key}]` : at ? `${at}.${String(key)}` : String(key),
+		"",
+	);
+	throw new Error(
+		`edit.json: ${where ? `${where}: ` : ""}${first.message}${rest.length ? ` (and ${rest.length} more)` : ""}`,
+	);
 }
 
 export const createProjectInputSchema = z.object({
@@ -1483,6 +1523,7 @@ export type AxcutAnnotationRegion = z.infer<typeof annotationRegionSchema>;
 export type AxcutZoomRegion = z.infer<typeof zoomRegionSchema>;
 export type AxcutCameraTrack = z.infer<typeof cameraTrackSchema>;
 export type AxcutAudioTrack = z.infer<typeof audioTrackSchema>;
+export type AxcutVideoTrack = z.infer<typeof videoTrackSchema>;
 export type AxcutShaderEffect = z.infer<typeof shaderEffectSchema>;
 export type AxcutShaderEffectParam = z.infer<typeof shaderEffectParamSchema>;
 export type AxcutShaderEffectRange = z.infer<typeof shaderEffectRangeSchema>;
@@ -1522,6 +1563,7 @@ export function createEmptyDocument(
 		annotations: [],
 		zoomRanges: [],
 		audioTracks: [],
+		videoTracks: [],
 		legacyEditor: null,
 	});
 }

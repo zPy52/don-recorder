@@ -12,9 +12,7 @@ import {
 	type CropRegion,
 	type CursorVisualSettings,
 	DEFAULT_CROP_REGION,
-	isWallpaperMotion,
 	isWebcamBackgroundMode,
-	type WallpaperMotion,
 	type WebcamBackgroundMode,
 	type WebcamLayoutPreset,
 	type WebcamMaskShape,
@@ -35,6 +33,7 @@ import {
 	type WebcamAnchor,
 	type WebcamMask,
 } from "@/lib/projectDefaults";
+import { readWallpaper } from "@/lib/wallpaper";
 import type { AspectRatio } from "@/utils/aspectRatioUtils";
 import type { AxcutDocument } from "../schema";
 
@@ -87,8 +86,6 @@ const DEFAULT_CROP_PAN: CropPan = { x: 0.5, y: 0.5 };
 
 export interface EditorSettingsSnapshot {
 	wallpaper: string;
-	/** Only a gradient wallpaper moves; kept as chosen when the wallpaper changes kind. */
-	wallpaperMotion: WallpaperMotion;
 	/** The frame drawn around the recording (window chrome or a modelled device), or "none". */
 	frame: RecordingFrame;
 	/** Light or dark, for whichever frame is on. Inert with `frame: "none"`. */
@@ -137,11 +134,6 @@ export interface EditorSettingsSnapshot {
 }
 
 export const DEFAULT_EDITOR_SETTINGS: EditorSettingsSnapshot = {
-	// Opinionated by default: the wallpaper and the padding were already on, but
-	// with square corners and no shadow the recording read as a rectangle pasted
-	// onto the background rather than a window floating above it (#271 reported
-	// the symptom and blamed the padding). These three are the rest of that look;
-	// shipping the background without them was shipping half a composition.
 	...DEFAULT_PROJECT_APPEARANCE,
 	cropRegion: DEFAULT_CROP_REGION,
 	webcamCropRegion: DEFAULT_CROP_REGION,
@@ -153,7 +145,6 @@ export const DEFAULT_EDITOR_SETTINGS: EditorSettingsSnapshot = {
 
 interface LegacyShape {
 	wallpaper?: string;
-	wallpaperMotion?: WallpaperMotion;
 	/** `unknown`: it may still hold `window-light` / `window-dark` (`readRecordingFrame`). */
 	frame?: unknown;
 	frameTheme?: FrameTheme;
@@ -212,15 +203,11 @@ function isNumber(v: unknown): v is number {
 function isBoolean(v: unknown): v is boolean {
 	return typeof v === "boolean";
 }
-function isString(v: unknown): v is string {
-	return typeof v === "string";
-}
 
 export function getEditorSettings(doc: AxcutDocument | null | undefined): EditorSettingsSnapshot {
 	const legacy = isShape(doc?.legacyEditor) ? (doc.legacyEditor as LegacyShape) : null;
 	const num = (v: unknown, fallback: number) => (isNumber(v) ? v : fallback);
 	const bool = (v: unknown, fallback: boolean) => (isBoolean(v) ? v : fallback);
-	const str = (v: unknown, fallback: string) => (isString(v) ? v : fallback);
 	// `window-light` / `window-dark` were the frame AND its theme; they split here.
 	const stored = readRecordingFrame(legacy?.frame);
 
@@ -271,13 +258,7 @@ export function getEditorSettings(doc: AxcutDocument | null | undefined): Editor
 	};
 
 	return {
-		wallpaper: str(legacy?.wallpaper, DEFAULT_EDITOR_SETTINGS.wallpaper),
-		wallpaperMotion: isWallpaperMotion(legacy?.wallpaperMotion)
-			? legacy.wallpaperMotion
-			: DEFAULT_EDITOR_SETTINGS.wallpaperMotion,
-		// An unknown value (a frame a newer build added) reads as no frame, like the compositor.
-		// `window-light` / `window-dark` split into a frame PLUS a theme, so a project written
-		// before the theme existed opens with the look it had (`readRecordingFrame`).
+		wallpaper: readWallpaper(legacy?.wallpaper),
 		frame: stored?.frame ?? DEFAULT_EDITOR_SETTINGS.frame,
 		frameTheme: isFrameTheme(legacy?.frameTheme)
 			? legacy.frameTheme
@@ -334,7 +315,7 @@ export function getEditorSettings(doc: AxcutDocument | null | undefined): Editor
 		webcamBackgroundMode: isWebcamBackgroundMode(legacy?.webcamBackgroundMode)
 			? legacy.webcamBackgroundMode
 			: DEFAULT_EDITOR_SETTINGS.webcamBackgroundMode,
-		webcamWallpaper: str(legacy?.webcamWallpaper, DEFAULT_EDITOR_SETTINGS.webcamWallpaper),
+		webcamWallpaper: readWallpaper(legacy?.webcamWallpaper),
 		// Unclamped, a stored 1000 reached `blur(25000px)` on the preview canvas and wedged the
 		// compositing thread.
 		webcamBlurIntensity: readBounded(
@@ -354,7 +335,6 @@ export function getEditorSettings(doc: AxcutDocument | null | undefined): Editor
 }
 export interface EditorSettingsPatch {
 	wallpaper?: string;
-	wallpaperMotion?: WallpaperMotion;
 	frame?: RecordingFrame;
 	frameTheme?: FrameTheme;
 	aspectRatio?: AspectRatio;

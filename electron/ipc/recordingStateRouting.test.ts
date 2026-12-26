@@ -51,12 +51,13 @@ describe("recording state routing", () => {
 		expect(stop).toContain("retrySalvage = retryable && !releaseAfterRetry");
 		expect(stop).toContain("const released = retryable && releaseAfterRetry");
 		const cleanup = stop.slice(stop.indexOf("} finally {"));
-		const guard = cleanup.indexOf("if (!retrySalvage) {");
-		expect(guard).toBeGreaterThan(cleanup.indexOf("nativeMacStopInFlight = false"));
-		const reset = cleanup.slice(guard, cleanup.indexOf("}", guard));
-		expect(reset).toContain("nativeMacCaptureProcess = null");
-		expect(reset).toContain("nativeMacCaptureTargetPath = null");
-		const start = handlerBody("start-native-mac-recording");
+		expect(cleanup.indexOf("if (!retrySalvage) resetNativeMacTake()")).toBeGreaterThan(
+			cleanup.indexOf("nativeMacStopInFlight = false"),
+		);
+		const start = source.slice(
+			source.indexOf("async function openNativeMacTake("),
+			source.indexOf("const heldMacTake ="),
+		);
 		expect(start).toMatch(/nativeMacStopInFlight,\s+stopNativeMacRecording,/);
 		expect(start.indexOf("finishExitedNativeMacCaptureBeforeStart(")).toBeLessThan(
 			start.indexOf("fs.lstat(outputPath)"),

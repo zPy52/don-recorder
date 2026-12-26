@@ -12,7 +12,6 @@
 		"checkForUpdates": "Sprawdź aktualizacje",
 		"update": "Aktualizuj",
 		"updateTo": "Zaktualizuj do {{version}}",
-		"usagePing": "Wyślij anonimową liczbę użyć",
 		"viewRelease": "Zobacz wydanie",
 		"downloadUpdate": "Pobierz aktualizację",
 		"restartNow": "Uruchom ponownie teraz",
@@ -59,9 +58,6 @@
 		"blockedLocation": "Przenieś Don Recorder do folderu Aplikacje przed aktualizacją.",
 		"failed": "Nie udało się sprawdzić aktualizacji.",
 		"downloadFailed": "Nie udało się pobrać aktualizacji."
-	},
-	"usagePing": {
-		"notSaved": "Don Recorder nie mógł zapisać tego wyboru, więc pozostaje bez zmian."
 	},
 	"units": {
 		"pixelsPerSecond": "{{value}} px/s",

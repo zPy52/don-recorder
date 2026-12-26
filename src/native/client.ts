@@ -1,19 +1,7 @@
 import {
 	type AiEditionAssetResult,
-	type AiEditionCaptionTranslateResult,
-	type AiEditionChatBudget,
-	type AiEditionChatCompactResult,
-	type AiEditionChatResult,
-	type AiEditionChatRewindResult,
-	type AiEditionChatSession,
-	type AiEditionChatSessionSummary,
 	type AiEditionDeleteResult,
 	type AiEditionDocumentResult,
-	type AiEditionLlmConfig,
-	type AiEditionLlmDisconnectResult,
-	type AiEditionLlmProviderModelsResult,
-	type AiEditionLlmSnapshot,
-	type AiEditionMcpStatus,
 	type AiEditionProjectRecordingsResult,
 	type AiEditionProjectSummary,
 	type AiEditionRecordingsDeleteResult,
@@ -31,10 +19,6 @@ import {
 	type ProjectContext,
 	type ProjectFileResult,
 	type ProjectPathResult,
-	type StylePreset,
-	type StylePresetAppearance,
-	type StylePresetDeleteResult,
-	type StylePresetRevealResult,
 	type SystemCapabilities,
 } from "./contracts";
 
@@ -53,11 +37,6 @@ export class NativeBridgeRequestError extends Error {
 		this.code = error.code;
 		this.retryable = error.retryable;
 	}
-}
-
-/** True when a style preset create/rename failed because the name is already used. */
-export function isStylePresetNameTakenError(error: unknown): boolean {
-	return error instanceof NativeBridgeRequestError && error.code === "NAME_TAKEN";
 }
 
 function createRequestId() {
@@ -248,211 +227,6 @@ export const nativeBridgeClient = {
 				domain: "aiEdition",
 				action: "document.removeAsset",
 				payload: { projectId, assetId },
-			}),
-		llmGetSnapshot: () =>
-			requireNativeBridgeData<AiEditionLlmSnapshot>({
-				domain: "aiEdition",
-				action: "llm.getSnapshot",
-			}),
-		llmSetConfig: (config: AiEditionLlmConfig) =>
-			requireNativeBridgeData<AiEditionDocumentResult>({
-				domain: "aiEdition",
-				action: "llm.setConfig",
-				payload: { config },
-			}),
-		llmSetApiKey: (providerId: string, apiKey: string) =>
-			requireNativeBridgeData<AiEditionDocumentResult>({
-				domain: "aiEdition",
-				action: "llm.setApiKey",
-				payload: { providerId, apiKey },
-			}),
-		llmRemoveApiKey: (providerId: string) =>
-			requireNativeBridgeData<AiEditionDocumentResult>({
-				domain: "aiEdition",
-				action: "llm.removeApiKey",
-				payload: { providerId },
-			}),
-		llmDisconnect: (providerId: string) =>
-			requireNativeBridgeData<AiEditionLlmDisconnectResult>({
-				domain: "aiEdition",
-				action: "llm.disconnect",
-				payload: { providerId },
-			}),
-		llmListProviderModels: (providerId: string) =>
-			requireNativeBridgeData<AiEditionLlmProviderModelsResult>({
-				domain: "aiEdition",
-				action: "llm.listProviderModels",
-				payload: { providerId },
-			}),
-		mcpGetStatus: () =>
-			requireNativeBridgeData<AiEditionMcpStatus>({
-				domain: "aiEdition",
-				action: "mcp.getStatus",
-			}),
-		mcpSetEnabled: (enabled: boolean) =>
-			requireNativeBridgeData<AiEditionMcpStatus>({
-				domain: "aiEdition",
-				action: "mcp.setEnabled",
-				payload: { enabled },
-			}),
-		mcpSetPort: (port: number) =>
-			requireNativeBridgeData<AiEditionMcpStatus>({
-				domain: "aiEdition",
-				action: "mcp.setPort",
-				payload: { port },
-			}),
-		mcpSetAllowEdits: (allowEdits: boolean) =>
-			requireNativeBridgeData<AiEditionMcpStatus>({
-				domain: "aiEdition",
-				action: "mcp.setAllowEdits",
-				payload: { allowEdits },
-			}),
-		mcpRegenerateToken: () =>
-			requireNativeBridgeData<AiEditionMcpStatus>({
-				domain: "aiEdition",
-				action: "mcp.regenerateToken",
-			}),
-		chatRun: (
-			projectId: string,
-			sessionId: string,
-			message: string,
-			document?: unknown,
-			runId = crypto.randomUUID(),
-		): Promise<AiEditionChatResult> =>
-			requireNativeBridgeData<AiEditionChatResult>({
-				domain: "aiEdition",
-				action: "chat.run",
-				payload: { projectId, sessionId, message, document, runId },
-			}),
-		chatCancel: (projectId: string, sessionId: string, runId: string) =>
-			requireNativeBridgeData<{ accepted: boolean }>({
-				domain: "aiEdition",
-				action: "chat.cancel",
-				payload: { projectId, sessionId, runId },
-			}),
-		chatUndoLastBatch: (projectId: string, sessionId: string) =>
-			requireNativeBridgeData<AiEditionChatResult>({
-				domain: "aiEdition",
-				action: "chat.undoLastBatch",
-				payload: { projectId, sessionId },
-			}),
-		chatListSessions: (projectId: string) =>
-			requireNativeBridgeData<AiEditionChatSessionSummary[]>({
-				domain: "aiEdition",
-				action: "chat.listSessions",
-				payload: { projectId },
-			}),
-		chatCreateSession: (projectId: string, title?: string) =>
-			requireNativeBridgeData<AiEditionChatSessionSummary>({
-				domain: "aiEdition",
-				action: "chat.createSession",
-				payload: { projectId, title },
-			}),
-		chatSelectSession: (projectId: string, sessionId: string) =>
-			requireNativeBridgeData<AiEditionChatSession | null>({
-				domain: "aiEdition",
-				action: "chat.selectSession",
-				payload: { projectId, sessionId },
-			}),
-		chatRenameSession: (projectId: string, sessionId: string, title: string) =>
-			requireNativeBridgeData<AiEditionChatSessionSummary | null>({
-				domain: "aiEdition",
-				action: "chat.renameSession",
-				payload: { projectId, sessionId, title },
-			}),
-		chatDeleteSession: (projectId: string, sessionId: string) =>
-			requireNativeBridgeData<{ success: boolean }>({
-				domain: "aiEdition",
-				action: "chat.deleteSession",
-				payload: { projectId, sessionId },
-			}),
-		chatBudget: (projectId: string, sessionId: string) =>
-			requireNativeBridgeData<AiEditionChatBudget | null>({
-				domain: "aiEdition",
-				action: "chat.budget",
-				payload: { projectId, sessionId },
-			}),
-		chatCompact: (projectId: string, sessionId: string) =>
-			requireNativeBridgeData<AiEditionChatCompactResult | null>({
-				domain: "aiEdition",
-				action: "chat.compact",
-				payload: { projectId, sessionId },
-			}),
-		chatRewind: (projectId: string, sessionId: string, messageId: string) =>
-			requireNativeBridgeData<AiEditionChatRewindResult | { success: false; error: string }>({
-				domain: "aiEdition",
-				action: "chat.rewind",
-				payload: { projectId, sessionId, messageId },
-			}),
-		chatContextUsage: (projectId: string, sessionId: string) =>
-			requireNativeBridgeData<AiEditionChatBudget | null>({
-				domain: "aiEdition",
-				action: "chat.contextUsage",
-				payload: { projectId, sessionId },
-			}),
-		chatCompactNow: (projectId: string, sessionId: string) =>
-			requireNativeBridgeData<AiEditionChatCompactResult | null>({
-				domain: "aiEdition",
-				action: "chat.compactNow",
-				payload: { projectId, sessionId },
-			}),
-		/** Translate transcript segments for the caption layer through the
-		 *  configured chat provider. Returns segmentId → translated text; the
-		 *  caller stores it in the caption translation layer. */
-		translateCaptions: (input: {
-			segments: Array<{ id: string; text: string }>;
-			targetLanguage: string;
-			sourceLanguage?: string;
-		}) =>
-			requireNativeBridgeData<AiEditionCaptionTranslateResult>({
-				domain: "aiEdition",
-				action: "captions.translate",
-				payload: input,
-			}),
-	},
-	/** Style presets. `create` and `rename` reject with a `NativeBridgeRequestError` whose
-	 *  `code` is `"NAME_TAKEN"` when the name is in use — see `isStylePresetNameTakenError`. */
-	presets: {
-		list: () =>
-			requireNativeBridgeData<StylePreset[]>({
-				domain: "presets",
-				action: "list",
-			}),
-		create: (name: string, appearance: StylePresetAppearance) =>
-			requireNativeBridgeData<StylePreset>({
-				domain: "presets",
-				action: "create",
-				payload: { name, appearance },
-			}),
-		rename: (id: string, name: string) =>
-			requireNativeBridgeData<StylePreset>({
-				domain: "presets",
-				action: "rename",
-				payload: { id, name },
-			}),
-		update: (id: string, appearance: StylePresetAppearance) =>
-			requireNativeBridgeData<StylePreset>({
-				domain: "presets",
-				action: "update",
-				payload: { id, appearance },
-			}),
-		delete: (id: string) =>
-			requireNativeBridgeData<StylePresetDeleteResult>({
-				domain: "presets",
-				action: "delete",
-				payload: { id },
-			}),
-		setForNewProjects: (id: string | null) =>
-			requireNativeBridgeData<{ success: true }>({
-				domain: "presets",
-				action: "setForNewProjects",
-				payload: { id },
-			}),
-		reveal: (id: string) =>
-			requireNativeBridgeData<StylePresetRevealResult>({
-				domain: "presets",
-				action: "reveal",
-				payload: { id },
 			}),
 	},
 };

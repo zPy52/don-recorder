@@ -598,8 +598,7 @@ compilateur qui diffère d'une machine à l'autre.
 ## E. Le DSL : ce que l'agent appelle et relit
 
 Les effets passent par les outils de document, comme le reste : `TOOL_ARG_SCHEMAS`,
-`TOOL_DESCRIPTIONS`, `executeAgentTool`. Le serveur MCP les sert sans rien de plus, et l'agent
-intégré les reçoit par le même tableau.
+`TOOL_DESCRIPTIONS`, `executeAgentTool`. Le serveur MCP les sert sans rien de plus.
 
 ### E.1 Les outils
 
@@ -707,25 +706,6 @@ lente.
   - les effets dans la ligne des bases de temps.
 - **Le skill `openscreen-demo`** gagne une entrée « effets » à son étape 6.
 
-### E.6 L'agent intégré
-
-Il a les mêmes outils et le même validateur que le serveur MCP : `handlers.ts` passe
-`checkShaderEffect: (code, params) => loudnessService.checkShaderEffect(code, params)` à
-`runChat`, qui le transmet par `ChatRunEnv` et `InvokeArgs` jusqu'à `buildTools`.
-
-### E.7 Le banc (workbench)
-
-Un scénario, `effect-ripple-on-click`, sur une mire avec trois clics :
-
-- **Attendu :** un `addEffect` dont le code lit `ctx.clicks`, une région qui couvre chaque clic et
-  la demi-seconde qui suit, et la cible `image`, puisque rien ne demande les textes.
-- **Pas exigé :** lire la piste du curseur. Le compositeur donne déjà les clics placés sur la
-  sortie, c'est tout l'intérêt du contrat (C.2).
-
-`documentInvariants` valide les deux nouvelles listes : chaque région pointe une définition
-existante, et ses `values` sont dans les bornes. Hors ligne, rien ne compile le code : le résultat
-dit `validated: false`, et les checks lisent le code comme du texte.
-
 ---
 
 ## F. L'interface
@@ -735,12 +715,10 @@ dit `validated: false`, et les checks lisent le code comme du texte.
 - **Où.** Une seule rangée « Effets », sous la piste Full Camera : les effets ne se chevauchent
   pas (K.6). Elle n'apparaît que si le projet a un effet, puisqu'aucun bouton n'en ajoute, et
   la timeline grandit alors de sa hauteur (`EFFECT_LANE_EXPANSION_PX`).
-- **La pilule** porte le nom de la définition. La glisser, l'étirer, la sélectionner et la
-  supprimer se font comme pour un zoom (`selectPill`, `startPillDrag`, `removeRegions`).
+- **La pilule** porte le nom de la définition. La fenêtre la montre ; un agent la change.
 - **L'annulation** passe par l'historique habituel (`saveDocument({ history: true })`). Une
   édition d'agent reste un seul pas d'annulation par tour (`agentDocumentApply.ts`).
-- **Pas de bouton « ajouter un effet » en v1.** Un effet naît d'un agent : le chat intégré ou un
-  client MCP. Un bouton qui ouvrirait un panneau vide n'aurait rien à proposer. La bibliothèque
+- **Pas de bouton « ajouter un effet » en v1.** Un effet naît d'un client MCP. Un bouton qui ouvrirait un panneau vide n'aurait rien à proposer. La bibliothèque
   d'effets (J) lui donnera un contenu.
 - **Le copier-coller** (`regionClipboard`) copie la région avec sa définition. Collée dans un
   autre projet, la définition y est recréée.
@@ -877,7 +855,6 @@ Le détail est dans
 | TS, timeline | La région suit `moveClip`, `removeClip`, `replaceTimeline` et les trims (`timelineMap.test.ts`, `timeline.test.ts`). |
 | TS, outils | `addEffect` avec `effect` puis avec `effectId` ; `setEffect` ; `setEffectDefinition` ; `getEffect` ; `removeModifier` ; les refus (compilation, boucle sans borne, chevauchement, aucun clip) ; le palier et sa recommandation dans le retour ; le snapshot. |
 | TS, scène | Projection, `programmeStart/EndSec` d'une pilule coupée, normalisation des `values`. |
-| Banc | Les deux scénarios de E.7. |
 | Bout en bout | La boucle du spike par la CLI `mcp` : prompt, `addEffect`, `getFrames`, puis comparaison de la vue live avec l'export. Une ligne dans le [journal e2e](../technical-documentation/testing/manual-e2e-checklist.md). |
 
 ---
@@ -933,7 +910,6 @@ ailleurs (`legacyEditor`, sans ancre).
 2. **Modèle de données et DSL (TS).**
    - Schéma (B.2) et `RegionKind` dans tout le pipeline (B.3) ;
    - outils (E.1), snapshot (E.2), projection de scène (B.5) ;
-   - validateur branché sur l'agent intégré (E.6) ;
    - descriptions, prompt de base, ressource MCP du contrat, skill, `openscreen info`, banc.
 3. **Passe macOS.** naga `msl-out`, samplers inline, bindings explicites, thread de fond, tests
    sur le runner CI.
@@ -950,7 +926,6 @@ Chaque PR met à jour la documentation qu'elle rend fausse, dans le même change
 - `document-model.md` et `timeline-model.md` ;
 - `editor-shell.md`, dont la checklist « Adding a region kind » a ses numéros de ligne à
   rafraîchir ;
-- `ai-agent.md`, dont le tableau d'outils annonce encore « 26 tools » ;
 - `mcp-server.md` ;
 - une ligne de [decisions.md](../technical-documentation/architecture/decisions.md) : WGSL et
   naga 24, compilation hors du rendu, effet pur ;

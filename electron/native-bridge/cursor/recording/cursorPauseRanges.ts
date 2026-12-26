@@ -42,3 +42,24 @@ export function compactCursorTelemetryPauseRanges(
 			.sort((a, b) => a.timeMs - b.timeMs),
 	};
 }
+
+/**
+ * Moves the start of the telemetry to `startMs`. The pointer is sampled before the first frame
+ * is captured, through the whole countdown on macOS. Of that only where it was at the start
+ * remains: a click made before the take is not part of it.
+ */
+export function startCursorTelemetryAt(
+	recording: CursorRecordingData,
+	startMs: number,
+): CursorRecordingData {
+	const sorted = [...recording.samples].sort((a, b) => a.timeMs - b.timeMs);
+	const first = sorted.findIndex((sample) => sample.timeMs >= startMs);
+	const taken = (first < 0 ? [] : sorted.slice(first)).map((sample) => ({
+		...sample,
+		timeMs: sample.timeMs - startMs,
+	}));
+	const before = first < 0 ? sorted[sorted.length - 1] : sorted[first - 1];
+	if (!before) return { ...recording, samples: taken };
+	const { interactionType: _, ...position } = before;
+	return { ...recording, samples: [{ ...position, timeMs: 0 }, ...taken] };
+}

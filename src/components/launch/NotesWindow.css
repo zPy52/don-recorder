@@ -4,10 +4,14 @@
 .tiptap {
 	height: 100%;
 	width: 100%;
-	outline: none;
 	overflow-y: auto;
 	color: var(--fg);
 	caret-color: var(--fg);
+}
+
+/* The caret already says where typing goes. */
+.tiptap:focus-visible {
+	outline: none;
 }
 
 .notes-teleprompter-content[data-mirrored="true"] {

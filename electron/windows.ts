@@ -1,14 +1,15 @@
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { app, BrowserWindow, ipcMain, Menu, screen } from "electron";
+import { app, BrowserWindow, ipcMain, screen } from "electron";
+import { HUD_BAR_BOTTOM } from "../src/components/launch/hudGeometry";
 import { cameraPreviewBounds, resizedCameraPreviewBounds } from "../src/lib/cameraPreview";
+import { AppSettingsStore } from "./app-settings";
 import { trackWaylandCountdownRenderer } from "./countdownOverlay";
 import {
 	fitEditorRect,
 	loadEditorWindowState,
 	resolveEditorCreation,
 	saveEditorWindowState,
-	shouldTrackEditorWindow,
 	WAYLAND_MAXIMIZE_SETTLE_MS,
 } from "./editorWindowState";
 import {
@@ -24,8 +25,8 @@ import {
 	parseHudContentRect,
 	sameRect,
 } from "./hudWindowBounds";
-import { getMainLocaleNames } from "./i18n";
 import { keepAlwaysOnTop, reassertAlwaysOnTop } from "./keepOnTop";
+import { neverActivate, takeKeyboard } from "./macPanel";
 import { followAcrossSpaces, overlayWindowOptions } from "./macSpaces";
 import { markSheetless } from "./messageBox";
 import { shrinkOncePlaced, topEdgeOpeningHeight } from "./notesPlacement";
@@ -146,41 +147,14 @@ function applyContentProtection(win: BrowserWindow, label: string, { clickThroug
 	win.setContentProtection(true);
 }
 
-// Asset base URL for renderer (wallpapers, etc.). Packaged: extraResources copies
-// public/wallpapers to resources/wallpapers. Unpackaged: <appRoot>/public/.
+// Asset base URL for renderer (cursors, fonts). Packaged: extraResources copies
+// public/cursors to resources/cursors. Unpackaged: <appRoot>/public/.
 const ASSET_BASE_DIR = process.defaultApp
 	? path.join(__dirname, "..", "public")
 	: process.resourcesPath;
 export const ASSET_BASE_URL_ARG = `--asset-base-url=${pathToFileURL(`${ASSET_BASE_DIR}${path.sep}`).toString()}`;
 
 let hudOverlayWindow: BrowserWindow | null = null;
-
-function showHudLanguageMenu(win: BrowserWindow, activeLocale: unknown, x: unknown, y: unknown) {
-	if (win.isDestroyed()) return null;
-	return new Promise<string | null>((resolve) => {
-		let selected: string | null = null;
-		const menu = Menu.buildFromTemplate(
-			getMainLocaleNames().map(([id, label]) => ({
-				label,
-				checked: id === activeLocale,
-				type: "radio",
-				click: () => {
-					selected = id;
-				},
-			})),
-		);
-		const position =
-			typeof x === "number" &&
-			typeof y === "number" &&
-			Number.isInteger(x) &&
-			Number.isInteger(y) &&
-			x >= 0 &&
-			y >= 0
-				? { x, y }
-				: {};
-		menu.popup({ window: win, ...position, callback: () => resolve(selected) });
-	});
-}
 
 // The HUD's size in DIP, as last given: at creation, then by "hud-overlay-set-size".
 // Every move re-applies this size, never one read back from the window, because the
@@ -245,6 +219,16 @@ function hudWorkAreaFor(bounds: Electron.Rectangle): Electron.Rectangle {
 	return screen.getDisplayMatching(reference).workArea;
 }
 
+/** The display the recording bar is on. */
+export function getHudDisplay(): Electron.Display {
+	const win = hudOverlayWindow;
+	if (!win || win.isDestroyed()) return screen.getPrimaryDisplay();
+	const bounds = hudBounds(win);
+	return screen.getDisplayMatching(
+		hudContentRect ? hudContentScreenRect(bounds, hudContentRect) : bounds,
+	);
+}
+
 // Re-clamps a HUD nobody is dragging: a drag owns the position frame by frame, and the
 // renderer re-measures on release. Skipped while minimized, where moving the window is
 // platform-defined; "restore" runs it instead.
@@ -285,25 +269,14 @@ function watchHudWorkAreaChanges() {
 	screen.on("display-removed", reclampHud);
 }
 
-// Linux hides the bar instead of minimizing it, because a Wayland client cannot bring a
-// minimized window back. xdg-shell has set_minimized and no request to undo it, and
-// Chromium's Wayland Show() returns early on a toplevel that still exists, so the tray's
-// restore() and show() did nothing; focus() then asked for activation without a fresh token,
-// which GNOME turns into an "is ready" notification while the bar stays minimized. hide()
-// destroys the toplevel and show() maps a new one, which every compositor displays. The cost
-// is the position: the compositor places the new toplevel itself. X11 takes the same path:
-// there `skipTaskbar` already left a minimized HUD no taskbar entry, so the tray was its only
-// way back anyway.
-const HUD_HIDES_INSTEAD_OF_MINIMIZING = process.platform === "linux";
-
+// Hidden, not minimized: the bar has no Dock or taskbar entry to come back from, and a Wayland
+// client cannot bring a minimized window back at all. The tray icon and the global shortcut show
+// it again (showRecorder in main.ts).
 ipcMain.on("hud-overlay-hide", () => {
-	if (hudOverlayWindow && !hudOverlayWindow.isDestroyed()) {
-		if (HUD_HIDES_INSTEAD_OF_MINIMIZING) {
-			hudOverlayWindow.hide();
-		} else {
-			hudOverlayWindow.minimize();
-		}
-	}
+	if (!hudOverlayWindow || hudOverlayWindow.isDestroyed()) return;
+	hudOverlayWindow.hide();
+	// macOS sends "hide" a good quarter of a second late.
+	onHudVisibility();
 });
 
 // The cursor, sampled here and pushed to the renderer, because while the HUD is
@@ -428,6 +401,12 @@ ipcMain.on("hud-overlay-drag-to", (_event, deltaX: number, deltaY: number) => {
 
 ipcMain.on("hud-overlay-drag-end", () => {
 	hudDragOrigin = null;
+	if (!hudBarHome) return;
+	try {
+		new AppSettingsStore(app.getPath("userData")).setBarPosition(hudBarHome);
+	} catch (error) {
+		console.warn("Failed to remember where the bar is:", error);
+	}
 });
 
 // Resize the HUD to fit its rendered content. The renderer also sends the bar's
@@ -510,8 +489,23 @@ function showInitialWindow(win: BrowserWindow, wayland: boolean, show: () => voi
 }
 
 /**
- * Frameless transparent HUD overlay, always-on-top, centred at the bottom of the
- * primary display. Follows the user across macOS Spaces so it isn't lost on switch.
+ * On macOS the capture frame covers the whole display, menu bar and Dock included, so it sits
+ * at the "status" level. Everything the user has to reach or read goes one above it.
+ */
+function floatAboveCaptureFrame(win: BrowserWindow) {
+	if (process.platform === "darwin") win.setAlwaysOnTop(true, "status", 1);
+	keepAlwaysOnTop(win);
+}
+
+/** Told when the bar appears or goes away: the capture frame comes and goes with it. */
+let onHudVisibility: () => void = () => undefined;
+export function watchHudVisibility(listener: () => void) {
+	onHudVisibility = listener;
+}
+
+/**
+ * Frameless transparent HUD overlay, always-on-top, where the user last left it or centred at
+ * the bottom of the primary display. Follows the user across macOS Spaces so it isn't lost on switch.
  */
 export function createHudOverlayWindow(): BrowserWindow {
 	const primaryDisplay = screen.getPrimaryDisplay();
@@ -526,15 +520,21 @@ export function createHudOverlayWindow(): BrowserWindow {
 	const windowWidth = isLinux ? 600 : 820;
 	const windowHeight = wayland ? 90 : isLinux ? 190 : 560;
 
-	const x = Math.floor(workArea.x + (workArea.width - windowWidth) / 2);
-	const y = Math.floor(workArea.y + workArea.height - windowHeight - 5);
+	// Where the bar was left. Off every display now, it is brought back by the first resize.
+	const home = new AppSettingsStore(app.getPath("userData")).getSnapshot().barPosition;
+	const x = Math.floor(
+		home ? home.x - windowWidth / 2 : workArea.x + (workArea.width - windowWidth) / 2,
+	);
+	const y = Math.floor(
+		home ? home.y + HUD_BAR_BOTTOM - windowHeight : workArea.y + workArea.height - windowHeight - 5,
+	);
 
 	const win = new BrowserWindow({
 		...overlayWindowOptions(),
 		width: windowWidth,
 		height: windowHeight,
 		// Min/max are intentionally loose: the renderer resizes to fit content via
-		// "hud-overlay-set-size" (above), needed for the vertical tray to grow taller.
+		// "hud-overlay-set-size" (above).
 		minWidth: HUD_WINDOW_MIN.width,
 		minHeight: HUD_WINDOW_MIN.height,
 		// The reserve may overhang the screen (hudWindowBounds.ts). Without this, macOS
@@ -580,11 +580,14 @@ export function createHudOverlayWindow(): BrowserWindow {
 	// Follow the user across macOS Spaces, else the HUD stays pinned to the Space
 	// it was first opened on.
 	followAcrossSpaces(win);
-	keepAlwaysOnTop(win);
+	floatAboveCaptureFrame(win);
+	neverActivate(win);
 
 	showInitialWindow(win, wayland, () => {
 		applyContentProtection(win, "HUD", { clickThrough: true });
-		if (!HEADLESS) win.show();
+		if (HEADLESS) return;
+		if (process.platform === "darwin") win.showInactive();
+		else win.show();
 	});
 
 	win.webContents.on("did-finish-load", () => {
@@ -593,9 +596,10 @@ export function createHudOverlayWindow(): BrowserWindow {
 
 	hudOverlayWindow = win;
 	hudWindowSize = { width: windowWidth, height: windowHeight };
+	hudBarHome = home;
 	watchHudWorkAreaChanges();
-	// Display changes while minimized were skipped; catch up on the way back.
-	win.on("restore", reclampHud);
+	win.on("show", () => onHudVisibility());
+	win.on("hide", () => onHudVisibility());
 
 	win.on("closed", () => {
 		if (hudOverlayWindow === win) {
@@ -605,17 +609,13 @@ export function createHudOverlayWindow(): BrowserWindow {
 			hudContentRect = null;
 			hudBarHome = null;
 			stopHudCursorPoll();
+			onHudVisibility();
 		}
 	});
 
 	const query: Record<string, string> = { windowType: "hud-overlay" };
 	if (wayland) {
 		query.hudWayland = "1";
-		win.webContents.ipc.handle("hud-overlay-language-menu", (event, activeLocale, x, y) =>
-			event.senderFrame === win.webContents.mainFrame
-				? showHudLanguageMenu(win, activeLocale, x, y)
-				: null,
-		);
 		let notifications: BrowserWindow | undefined;
 		win.webContents.on("did-create-window", (child, { frameName }) => {
 			if (frameName !== "openscreen-hud-notifications") return;
@@ -669,8 +669,8 @@ export function createHudOverlayWindow(): BrowserWindow {
 				overrideBrowserWindowOptions: {
 					parent: win,
 					width: isNotifications ? 420 : 360,
-					height: isNotifications ? 100 : 560,
-					backgroundColor: isNotifications ? "#00000000" : "#15191e",
+					height: isNotifications ? 100 : 420,
+					backgroundColor: isNotifications ? "#00000000" : "#0a0a0a",
 					// On tiling Wayland compositors, the requested size alone isn't enough:
 					// Hyprland tiled the resizable settings window across the work area.
 					resizable: false,
@@ -693,17 +693,11 @@ export function createHudOverlayWindow(): BrowserWindow {
 /**
  * Main editor window. Starts maximised with a hidden title bar on macOS; not
  * always-on-top and appears in the taskbar/dock.
- *
- * `query` overrides the renderer's routing params. The export bench passes
- * windowType=bench so it runs under THIS window's webPreferences — same
- * preload, same sandbox, same backgroundThrottling:false — because a bench that
- * configures its own window measures a different app than the one we ship.
  */
-export function createEditorWindow(query: Record<string, string> = {}): BrowserWindow {
+export function createEditorWindow(): BrowserWindow {
 	const isMac = process.platform === "darwin";
 	const wayland = usesWaylandBackend(process.platform, app.commandLine, process.env);
-	const persist = shouldTrackEditorWindow(query);
-	const loaded = persist ? loadEditorWindowState(app.getPath("userData")) : null;
+	const loaded = loadEditorWindowState(app.getPath("userData"));
 	const saved = loaded
 		? {
 				...fitEditorRect(loaded, screen.getDisplayMatching(loaded).workArea, wayland),
@@ -711,7 +705,6 @@ export function createEditorWindow(query: Record<string, string> = {}): BrowserW
 			}
 		: null;
 	const creation = resolveEditorCreation({
-		isBench: query.windowType === "bench",
 		saved,
 		wayland,
 	});
@@ -720,26 +713,18 @@ export function createEditorWindow(query: Record<string, string> = {}): BrowserW
 		...creation.bounds,
 		minWidth: 800,
 		minHeight: 600,
-		// Seamless titlebar on every platform: the app's own topbar IS the titlebar
-		// (it already carries the logo, the title and a drag region). macOS keeps its
-		// traffic lights, Windows/Linux get the native Window Controls Overlay — which
-		// preserves Snap Layouts and the system close/maximise semantics instead of
-		// re-implementing them as HTML buttons. Its colours follow the app theme via
-		// the "set-titlebar-overlay" IPC (see handlers.ts).
+		// The top bar is the title bar: macOS keeps its traffic lights, Windows and Linux get
+		// the native Window Controls Overlay, which keeps Snap Layouts and the system buttons.
 		titleBarStyle: "hidden",
 		...(isMac
-			? { trafficLightPosition: { x: 18, y: 21 } }
-			: // Windows fixes the width of its caption buttons (46px) and leaves us the height: at
-				// 46px each hover area is a square in the top-right corner, as in Chrome or Explorer,
-				// instead of a 58px-tall slab, and the top bar's bottom rule runs on under it.
-				// Native, so Snap Layouts stays on the maximise button.
-				{ titleBarOverlay: { color: "#09090b", symbolColor: "#a1a1aa", height: 46 } }),
+			? { trafficLightPosition: { x: 16, y: 15 } }
+			: { titleBarOverlay: { color: "#0a0a0a", symbolColor: "#a3a6ac", height: 43 } }),
 		transparent: false,
 		resizable: true,
 		alwaysOnTop: false,
 		skipTaskbar: false,
 		title: "Don Recorder",
-		backgroundColor: "#09090b",
+		backgroundColor: "#0a0a0a",
 		show: false, // show after the initial paint or page load
 		webPreferences: {
 			preload: path.join(__dirname, "preload.mjs"),
@@ -787,29 +772,26 @@ export function createEditorWindow(query: Record<string, string> = {}): BrowserW
 		win.maximize();
 	}
 
-	if (creation.persist) {
-		// `resized` and `moved` never fire on Linux; `resize` does, mid-drag included.
-		if (wayland) win.on("resize", trackNormalBounds);
-		const persistState = () => {
-			if (win.isDestroyed()) return;
-			if (wayland) trackNormalBounds();
-			const rect = wayland ? lastNormalBounds : win.getNormalBounds();
-			const bounds = fitEditorRect(rect, screen.getDisplayMatching(rect).workArea, wayland);
-			saveEditorWindowState(app.getPath("userData"), {
-				x: bounds.x,
-				y: bounds.y,
-				width: bounds.width,
-				height: bounds.height,
-				maximized: win.isMaximized() || maximizePending,
-			});
-		};
-		win.on("moved", persistState);
-		win.on("resized", persistState);
-		win.on("close", persistState);
-	}
+	// `resized` and `moved` never fire on Linux; `resize` does, mid-drag included.
+	if (wayland) win.on("resize", trackNormalBounds);
+	const persistState = () => {
+		if (win.isDestroyed()) return;
+		if (wayland) trackNormalBounds();
+		const rect = wayland ? lastNormalBounds : win.getNormalBounds();
+		const bounds = fitEditorRect(rect, screen.getDisplayMatching(rect).workArea, wayland);
+		saveEditorWindowState(app.getPath("userData"), {
+			x: bounds.x,
+			y: bounds.y,
+			width: bounds.width,
+			height: bounds.height,
+			maximized: win.isMaximized() || maximizePending,
+		});
+	};
+	win.on("moved", persistState);
+	win.on("resized", persistState);
+	win.on("close", persistState);
 
-	// The editor renders its own File/Edit/View menu bar in the custom titlebar,
-	// so hide the native OS menu bar on Windows/Linux (it stays reachable via Alt).
+	// The top bar takes the title bar's place, so hide the native OS menu bar on Windows/Linux (it stays reachable via Alt).
 	// macOS keeps its global menu bar.
 	if (process.platform !== "darwin") {
 		win.setAutoHideMenuBar(true);
@@ -826,7 +808,7 @@ export function createEditorWindow(query: Record<string, string> = {}): BrowserW
 		// Windows/Linux the topbar uses the `titlebar-area-*` env vars instead.
 		win.webContents
 			.insertCSS(
-				`html, body, #root { background: #09090b !important; }
+				`html, body, #root { background: #0a0a0a !important; }
 				 :root { --titlebar-inset-left: ${isMac ? "68px" : "0px"}; }`,
 			)
 			.catch(() => {
@@ -838,7 +820,7 @@ export function createEditorWindow(query: Record<string, string> = {}): BrowserW
 		win?.webContents.send("main-process-message", new Date().toLocaleString());
 	});
 
-	const routing = { windowType: "editor", ...query };
+	const routing = { windowType: "editor" };
 	if (VITE_DEV_SERVER_URL) {
 		win.loadURL(`${VITE_DEV_SERVER_URL}?${new URLSearchParams(routing).toString()}`);
 	} else {
@@ -849,21 +831,26 @@ export function createEditorWindow(query: Record<string, string> = {}): BrowserW
 }
 
 /**
- * Floating source-selector window for picking a screen or window to record.
- * Frameless, transparent, and follows the user across macOS Spaces.
+ * The window behind the capture frame: one display, click-through, never focused unless the
+ * region is being chosen (captureFrame.ts switches both).
  */
-export function createAreaWindow(bounds: Electron.Rectangle) {
+export function createCaptureFrameWindow(bounds: Electron.Rectangle): BrowserWindow {
 	const win = new BrowserWindow({
+		...overlayWindowOptions(),
 		...bounds,
 		frame: false,
 		resizable: false,
 		movable: false,
+		minimizable: false,
+		focusable: false,
+		// Without this macOS keeps the window below the menu bar.
 		enableLargerThanScreen: true,
 		alwaysOnTop: true,
 		skipTaskbar: true,
 		transparent: true,
 		backgroundColor: "#00000000",
 		hasShadow: false,
+		roundedCorners: false,
 		show: false,
 		webPreferences: {
 			preload: path.join(__dirname, "preload.mjs"),
@@ -872,33 +859,35 @@ export function createAreaWindow(bounds: Electron.Rectangle) {
 			nodeIntegration: false,
 		},
 	});
-	win.setAlwaysOnTop(true, "screen-saver");
+	win.setIgnoreMouseEvents(true);
+	win.setAlwaysOnTop(true, "status");
 	followAcrossSpaces(win);
-	win.once("ready-to-show", () => {
-		if (!win.isDestroyed()) win.show();
-	});
-	const query = { windowType: "area-picker" };
-	if (VITE_DEV_SERVER_URL) void win.loadURL(VITE_DEV_SERVER_URL + "?windowType=area-picker");
+	win.setHiddenInMissionControl(true);
+	neverActivate(win);
+	applyContentProtection(win, "Capture frame", { clickThrough: true });
+	const query = { windowType: "capture-frame" };
+	if (VITE_DEV_SERVER_URL) void win.loadURL(`${VITE_DEV_SERVER_URL}?windowType=capture-frame`);
 	else void win.loadFile(path.join(RENDERER_DIST, "index.html"), { query });
+	markSheetless(win);
 	return win;
 }
 
+/** The window chooser: frameless, transparent, and follows the user across macOS Spaces. */
 export function createSourceSelectorWindow(): BrowserWindow {
-	const { width, height } = screen.getPrimaryDisplay().workAreaSize;
+	const { workArea } = getHudDisplay();
 
 	const win = new BrowserWindow({
 		...overlayWindowOptions(),
-		width: 680,
-		height: 580,
-		minHeight: 420,
-		maxHeight: 680,
-		x: Math.round((width - 680) / 2),
-		y: Math.round((height - 580) / 2),
+		width: 720,
+		height: 520,
+		x: Math.round(workArea.x + (workArea.width - 720) / 2),
+		y: Math.round(workArea.y + (workArea.height - 520) / 2),
 		frame: false,
 		resizable: false,
 		alwaysOnTop: true,
 		transparent: true,
 		backgroundColor: "#00000000",
+		show: process.platform !== "darwin",
 		webPreferences: {
 			preload: path.join(__dirname, "preload.mjs"),
 			additionalArguments: [ASSET_BASE_URL_ARG],
@@ -910,7 +899,14 @@ export function createSourceSelectorWindow(): BrowserWindow {
 	// Follow the user across macOS Spaces so the selector appears on the active
 	// desktop regardless of where the HUD was opened.
 	followAcrossSpaces(win);
-	keepAlwaysOnTop(win);
+	floatAboveCaptureFrame(win);
+	neverActivate(win);
+	if (process.platform === "darwin") {
+		win.once("ready-to-show", () => {
+			win.showInactive();
+			takeKeyboard(win);
+		});
+	}
 	// The picker may close with another app in front, which gives the HUD no event of its own.
 	win.on("closed", () => {
 		if (hudOverlayWindow) reassertAlwaysOnTop(hudOverlayWindow);
@@ -933,7 +929,7 @@ export function createSourceSelectorWindow(): BrowserWindow {
  * recording pre-roll.
  */
 export function createCountdownOverlayWindow(): BrowserWindow {
-	const { workArea } = screen.getPrimaryDisplay();
+	const { workArea } = getHudDisplay();
 	const overlayWidth = 420;
 	const overlayHeight = 260;
 
@@ -968,7 +964,8 @@ export function createCountdownOverlayWindow(): BrowserWindow {
 	win.setIgnoreMouseEvents(true);
 
 	followAcrossSpaces(win);
-	keepAlwaysOnTop(win);
+	floatAboveCaptureFrame(win);
+	neverActivate(win);
 	if (usesWaylandBackend(process.platform, app.commandLine, process.env)) {
 		trackWaylandCountdownRenderer(win);
 	}
@@ -999,7 +996,7 @@ export function createPermissionsWindow(): BrowserWindow {
 		maximizable: false,
 		fullscreenable: false,
 		title: "Don Recorder",
-		backgroundColor: "#0b0c0f",
+		backgroundColor: "#0a0a0a",
 		show: false,
 		webPreferences: {
 			preload: path.join(__dirname, "preload.mjs"),
@@ -1068,8 +1065,9 @@ export function createCameraPreviewWindow(): BrowserWindow {
 	});
 	win.once("ready-to-show", () => win.setBounds(initialBounds()));
 	applyContentProtection(win, "Camera Preview");
-	keepAlwaysOnTop(win);
+	floatAboveCaptureFrame(win);
 	followAcrossSpaces(win);
+	neverActivate(win);
 	cameraPreviewWindow = win;
 	win.on("closed", () => {
 		if (cameraPreviewWindow === win) cameraPreviewWindow = null;
@@ -1127,7 +1125,7 @@ export function createNotesWindow(): BrowserWindow {
 		minHeight: min.height,
 		...(wayland ? {} : { maxWidth: max.width, maxHeight: max.height }),
 		title: "Don Recorder - Notes",
-		backgroundColor: "#09090b",
+		backgroundColor: "#0a0a0a",
 		resizable: true,
 		alwaysOnTop: true,
 		skipTaskbar: false,
@@ -1145,7 +1143,7 @@ export function createNotesWindow(): BrowserWindow {
 	if (process.platform !== "darwin") {
 		win.setAutoHideMenuBar(true);
 	}
-	keepAlwaysOnTop(win);
+	floatAboveCaptureFrame(win);
 
 	applyContentProtection(win, "Notes");
 	win.once("ready-to-show", () => {

@@ -21,6 +21,7 @@ import { CompositorViewService } from "../native-bridge/services/compositorViewS
 import { registerSttIpc, shutdownStt } from "../stt";
 
 import { createRunnerWindow } from "../windows";
+import { runAlignCommand } from "./alignCommand";
 import { CLI_USAGE, type CliCommand } from "./args";
 import { renderProjectFrame } from "./frameCommand";
 import { onCliActivate } from "./openGui";
@@ -327,6 +328,16 @@ export function runCli(command: CliCommand): void {
 					path.join(app.getPath("userData"), "projects"),
 					command.active,
 					command.json === true,
+					writeStdout,
+				);
+				app.exit(code);
+				return;
+			}
+
+			if (command.kind === "align") {
+				const code = await runAlignCommand(
+					command,
+					path.join(app.getPath("userData"), "recordings", "added"),
 					writeStdout,
 				);
 				app.exit(code);

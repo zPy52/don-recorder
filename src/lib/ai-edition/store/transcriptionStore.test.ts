@@ -58,6 +58,7 @@ function makeDoc(assetIds: string[], projectId = "proj_1"): AxcutDocument {
 		assets: assetIds.map((id) => asset(id)),
 		transcript: null,
 		transcripts: [],
+		videoTracks: [],
 		timeline: {
 			clips: [],
 			gaps: [],

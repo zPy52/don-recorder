@@ -34,7 +34,7 @@ use crate::audio::{
     mix_external_tracks,
     AacEncoder, PlanarPcm,
 };
-use crate::audio_jobs::{decode_and_stretch_clip_audio, ClipAudioJobs};
+use crate::audio_jobs::{ClipAudioJobs, SoundRuns};
 use crate::compositor::Compositor;
 use crate::d3d::Gpu;
 use crate::export_control::{with_validated_mp4_output, ExportControl};
@@ -1310,8 +1310,6 @@ fn run_multi_inner(
     }
     // Un PCM par clip, assemblé après la marche vidéo : c'est elle qui dit combien de
     // frames chaque clip a réellement produit, donc combien d'audio lui revient.
-    let mut audio_jobs: ClipAudioJobs<Option<PlanarPcm>> =
-        ClipAudioJobs::with_control(clips.len(), control.clone());
     let mut clip_frame_counts: Vec<u64> = vec![0; clips.len()];
 
     let opkt = unsafe { crate::ffi::av_packet_alloc() };
@@ -1324,6 +1322,12 @@ fn run_multi_inner(
     // exactement le bug de troncature en slow-motion que la doc de `walk_composited_timeline`
     // raconte avoir déjà coûté une fois.
     let scene = comp.scene_snapshot();
+    let mut sound_runs = SoundRuns::new(
+        clips.iter().map(|clip| (clip.screen.as_str(), clip.has_audio)),
+        scene.as_ref(),
+    );
+    let mut audio_jobs: ClipAudioJobs<Option<PlanarPcm>> =
+        ClipAudioJobs::with_control(sound_runs.len(), control.clone());
     let audio_settings = scene.as_ref().map(|scene| scene.audio).unwrap_or_default();
     // Imported audio tracks (issue #350), cloned out of the borrowed scene.
     let audio_tracks = scene
@@ -1345,27 +1349,13 @@ fn run_multi_inner(
             &scene,
             &mut screen_decs,
             &mut webcam_decs,
-            &mut |clip_index, source_end_sec, speed_segments| {
+            &mut |clip_index, _source_end_sec, speed_segments| {
                 control.check()?;
-                let clip = &clips[clip_index];
-                if clip.has_audio && !speed_segments.is_empty() {
-                    // Décodage et étirement audio lancés dès le début du clip pour recouvrir
-                    // tout son rendu vidéo, y compris sur un export mono-clip.
-                    let path = clip.screen.clone();
-                    let source_start_sec = clip.source_start_sec;
-                    let segments = speed_segments.to_vec();
+                // Décodage et étirement audio lancés dès le début du clip pour recouvrir tout
+                // son rendu vidéo, y compris sur un export mono-clip.
+                if let Some((index, run)) = sound_runs.clip_started(clip_index, speed_segments) {
                     let audio_control = control.clone();
-                    audio_jobs.spawn(clip_index, move || {
-                        decode_and_stretch_clip_audio(
-                            clip_index,
-                            &path,
-                            source_start_sec,
-                            source_end_sec,
-                            &segments,
-                            out_fps as f64,
-                            &audio_control,
-                        )
-                    });
+                    audio_jobs.spawn(index, move || run.decode(index, out_fps as f64, &audio_control));
                 }
                 Ok(())
             },
@@ -1407,6 +1397,10 @@ fn run_multi_inner(
         // avant d'en collecter un, donc il en reste au plus quatre à attendre ici — bornés
         // par le plus lent, pas par leur somme ; les autres se sont recouverts avec
         // l'encodage vidéo.
+        for (index, run) in sound_runs.unfinished() {
+            let audio_control = control.clone();
+            audio_jobs.spawn(index, move || run.decode(index, out_fps as f64, &audio_control));
+        }
         let clip_pcm: Vec<Option<PlanarPcm>> = {
             let _p = crate::export_probe::scope(crate::export_probe::Stage::AudioWait);
             audio_jobs
@@ -1416,8 +1410,8 @@ fn run_multi_inner(
                 .collect()
         };
 
-        let declared_audio: Vec<bool> = clips.iter().map(|clip| clip.has_audio).collect();
-        let plan = build_audio_concat_plan(&clip_frame_counts, &declared_audio, out_fps as f64);
+        let (run_frame_counts, declared_audio) = sound_runs.plan_input(&clip_frame_counts);
+        let plan = build_audio_concat_plan(&run_frame_counts, &declared_audio, out_fps as f64);
         {
             let _p = crate::export_probe::scope(crate::export_probe::Stage::AudioFinish);
             audio_encoder.encode(

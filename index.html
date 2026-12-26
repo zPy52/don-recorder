@@ -1,21 +1,12 @@
 <!doctype html>
-<html lang="en" class="dark" data-theme="dark">
+<html lang="en">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/don.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Don Recorder</title>
-    <script>
-      // Match useTheme before React mounts, including in the standalone recorder windows.
-      try {
-        if (localStorage.getItem("don-theme") === "light") {
-          document.documentElement.removeAttribute("data-theme");
-          document.documentElement.classList.remove("dark");
-        }
-      } catch { /* Keep dark mode when storage is unavailable. */ }
-    </script>
   </head>
-  <body style="background:var(--bg,#0a0a0a);margin:0">
+  <body style="background:#0a0a0a;margin:0">
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>

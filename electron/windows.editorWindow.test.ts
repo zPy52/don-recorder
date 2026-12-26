@@ -325,12 +325,6 @@ describe("editor window under Wayland (GNOME 46, Electron 41)", () => {
 		expect(win.isMaximized()).toBe(true);
 	});
 
-	it("keeps the immediate maximize for the export bench", async () => {
-		const { createEditorWindow } = await load("linux");
-		createEditorWindow({ windowType: "bench" });
-		expect(electron.state.windows.at(-1)?.maximize).toHaveBeenCalledTimes(1);
-	});
-
 	it("treats Xwayland (--ozone-platform=x11) as X11", async () => {
 		electron.state.ozonePlatform = "x11";
 		electron.state.restoredInsets = electron.NONE;

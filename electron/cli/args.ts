@@ -27,6 +27,15 @@ export interface CliFrameCommand {
 	outPath: string;
 }
 
+export interface CliAlignCommand {
+	kind: "align";
+	projectPath: string;
+	filePath: string;
+	/** Where the file goes when no recording heard the same thing. */
+	atSec: number;
+	write: boolean;
+}
+
 export interface CliInfoCommand {
 	kind: "info";
 	projectPath: string;
@@ -54,6 +63,7 @@ export interface CliMcpCommand {
 export type CliCommand = (
 	| CliRequest
 	| CliFrameCommand
+	| CliAlignCommand
 	| CliInfoCommand
 	| CliProjectsCommand
 	| CliPackCommand
@@ -88,6 +98,7 @@ export type CliCommand = (
 const SUBCOMMANDS = new Set([
 	"export",
 	"frame",
+	"align",
 	"record",
 	"sources",
 	"pack",
@@ -108,6 +119,10 @@ Usage:
   don export <edit.json> [options]          Render a project to MP4/GIF, or its audio to WAV/M4A
   don frame <edit.json> --at <seconds> -o <new.jpg> [--fps 24|30|60] [--width 1280] [--json]
                                             Render one frame at an editor ruler time
+  don align <edit.json> --file <path> [--at <seconds>] [--write] [--json]
+                                            Line a camera or sound file up with the take by
+                                            sound. Prints the tracks; --write adds them. --at is
+                                            where it goes when the sound does not match
   don record [options]                      Record the screen headlessly
   don sources [--json] [-o <file>]          List displays, windows, microphones and cameras
   don projects [--active] [--json]          List the library or print the open edit path
@@ -220,6 +235,7 @@ export function parseCliArgs(
 				json: flags.includes("--json"),
 			};
 		}
+		if (sub === "align") return parseAlign(args.slice(1), cwd);
 		if (sub === "pack") return parsePack(args.slice(1), cwd);
 		if (sub === "captions") return parseCaptions(args.slice(1), cwd);
 		if (sub === "mcp") {
@@ -538,6 +554,42 @@ function parseSources(args: string[], cwd: string): CliCommand {
 		}
 	}
 	return { kind: "sources", json, jsonOutPath };
+}
+
+function parseAlign(args: string[], cwd: string): CliCommand {
+	let projectPath = "";
+	let filePath = "";
+	let atSec = 0;
+	let write = false;
+	let json = false;
+	for (let i = 0; i < args.length; i++) {
+		const arg = args[i];
+		if (arg === "--file") {
+			const [value, next] = takeValue(args, i, arg);
+			filePath = resolvePath(value, cwd);
+			i = next;
+		} else if (arg === "--at") {
+			const [value, next] = takeValue(args, i, arg);
+			atSec = Number(value);
+			if (!value.trim() || !Number.isFinite(atSec) || atSec < 0) {
+				throw new Error(`--at must be a ruler time in seconds, got "${value}"`);
+			}
+			i = next;
+		} else if (arg === "--write") {
+			write = true;
+		} else if (arg === "--json") {
+			json = true;
+		} else if (arg.startsWith("-")) {
+			throw new Error(`Unknown align option: ${arg}`);
+		} else if (projectPath) {
+			throw new Error(`Unexpected extra argument: ${arg}`);
+		} else {
+			projectPath = resolvePath(arg, cwd);
+		}
+	}
+	if (!projectPath) throw new Error("align requires an edit.json path");
+	if (!filePath) throw new Error("align requires --file <path>");
+	return { kind: "align", projectPath, filePath, atSec, write, json };
 }
 
 export interface CliPackCommand {

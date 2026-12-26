@@ -24,13 +24,6 @@
 		"openNotes": "Otevřít poznámky: text ke čtení během nahrávání",
 		"openNotesPlaceholder": "Pište poznámky zde...",
 		"notesToolbar": {
-			"bold": "Tučně",
-			"italic": "Kurzíva",
-			"strikethrough": "Přeškrtnutí",
-			"bulletList": "Odrážkový seznam",
-			"numberedList": "Číslovaný seznam",
-			"blockquote": "Bloková citace",
-			"codeBlock": "Blok kódu",
 			"play": "Spustit automatické posouvání",
 			"pause": "Pozastavit automatické posouvání",
 			"speed": "Rychlost posouvání",
@@ -119,10 +112,6 @@
 				"name": "Obrazovka a zvuk systému",
 				"description": "K nahrávání obrazovky a zvuku z vašeho Macu."
 			},
-			"systemAudio": {
-				"name": "Zvuk systému",
-				"description": "K nahrávání zvuku z vašeho Macu. Výběr obrazovky nebo okna žádné oprávnění nepotřebuje."
-			},
 			"accessibility": {
 				"name": "Zpřístupnění",
 				"description": "Aby nahrávky zobrazovaly správný kurzor (šipka, text)."
@@ -152,9 +141,7 @@
 			"screenSettings": "V Nastavení systému zapněte Don Recorder. Pokud macOS nabídne aplikaci ukončit a znovu otevřít, přijměte: toto okno se vrátí.",
 			"screenNotListed": "Don Recorder v seznamu chybí? Klikněte na + a vyberte Don Recorder ve složce Aplikace.",
 			"screenRestart": "Povoleno. Don Recorder se musí restartovat, aby oprávnění mohl použít.",
-			"screenRecurring": "Při prvním nahrávání se vás macOS zeptá, zda smí Don Recorder přistupovat k obrazovce přímo, bez systémového výběru. Klikněte na Povolit. macOS se čas od času zeptá znovu, to je v pořádku.",
-			"systemAudioPrompt": "macOS se vás zeptá, zda smí Don Recorder nahrávat zvuk z vašeho Macu.",
-			"systemAudioRequested": "Pokud jste odmítli, zapněte Don Recorder v části „Jen záznam systémového zvuku“ v Nastavení systému."
+			"screenRecurring": "Při prvním nahrávání se vás macOS zeptá, zda smí Don Recorder přistupovat k obrazovce přímo, bez systémového výběru. Klikněte na Povolit. macOS se čas od času zeptá znovu, to je v pořádku."
 		},
 		"footer": {
 			"screenRequired": "K nahrávání je potřeba nahrávání obrazovky.",

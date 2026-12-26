@@ -93,6 +93,10 @@ type UseScreenRecorderReturn = {
 	recording: boolean;
 	paused: boolean;
 	saving: boolean;
+	/** A take was asked for and its first frame is not in yet, or it is being called off. */
+	startPhase: "starting" | "cancelling" | null;
+	/** Calls it off, whatever it is waiting for. */
+	cancelStart: () => void;
 	elapsedSeconds: number;
 	toggleRecording: () => void;
 	/** Starts recording with no countdown overlay. Used by the headless CLI runner. */
@@ -136,12 +140,10 @@ type NativeMacRecordingHandle = {
 	finalizing: boolean;
 	paused: boolean;
 	/**
-	 * Milliseconds the browser-recorded webcam clip started before the native
-	 * macOS helper confirmed its screen recording actually began (negative --
-	 * the webcam MediaRecorder starts immediately in the renderer, but the
-	 * ScreenCaptureKit helper needs to spawn a process and start capturing
-	 * before its own recording truly starts). `null` if webcam wasn't
-	 * recorded via the browser sidecar for this session.
+	 * Only for a take whose camera the helper could not open, which this window records
+	 * instead: milliseconds from the screen's first frame to the camera recorder's start
+	 * (positive, it starts second). An estimate, unlike the helper's own offset. `null`
+	 * otherwise: the helper then writes the camera and its offset into the session.
 	 */
 	webcamOffsetMs: number | null;
 };
@@ -448,6 +450,13 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	const countdownStarting = useRef<object | null>(null);
 	const cursorAccessibilityWarningShown = useRef(false);
 	const [countdownActive, setCountdownActive] = useState(false);
+	/**
+	 * From the press until the first frame is in. "cancelling" while a capture that was already
+	 * being opened is closed again: nothing else can start before that is over.
+	 */
+	const [startPhase, setStartPhase] = useState<"starting" | "cancelling" | null>(null);
+	const startRun = useRef<object | null>(null);
+	const openingCapture = useRef(false);
 	const webcamReady = useRef(false);
 	const webcamAcquireId = useRef(0);
 	const canPauseRecording =
@@ -889,16 +898,12 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			if (activeWebcamRecorder && webcamRecorder.current === activeWebcamRecorder) {
 				webcamRecorder.current = null;
 			}
-			// The webcam MediaRecorder started before the native recording did (see
-			// webcamOffsetMs on NativeMacRecordingHandle), so its real content is
-			// longer than the screen's active `duration` by that same head start.
-			// Patching the WebM's declared duration to the screen's shorter duration
-			// would make that extra leading footage unseekable in a standard <video>
-			// element (which trusts the container's declared duration/seek range) --
-			// exactly the footage the editor needs to skip into to compensate for
-			// webcamOffsetMs, so it must stay reachable.
-			const webcamHeadStartMs = Math.max(0, -(activeNativeRecording.webcamOffsetMs ?? 0));
-			const webcamDurationMs = duration + webcamHeadStartMs;
+			// Only a camera the helper could not open is recorded here. It started after the
+			// screen did (see webcamOffsetMs on NativeMacRecordingHandle).
+			const webcamDurationMs = Math.max(
+				0,
+				duration - Math.max(0, activeNativeRecording.webcamOffsetMs ?? 0),
+			);
 			const webcamFileName = `${RECORDING_FILE_PREFIX}${activeNativeRecording.recordingId}${WEBCAM_FILE_SUFFIX}${VIDEO_FILE_EXTENSION}`;
 			const webcamResultPromise: Promise<{
 				asset?: RecordedVideoAssetInput;
@@ -1197,6 +1202,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			if (cleanup) cleanup();
 			countdownRunId.current += 1;
 			void safeHideCountdownOverlay(activeRunId);
+			void window.electronAPI?.cancelNativeMacPrepare?.();
 			allowAutoFinalize.current = false;
 			restarting.current = false;
 			discardRecordingId.current = null;
@@ -1256,6 +1262,16 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		countdownRunId.current += 1;
 		setCountdownActive(false);
 		void safeHideCountdownOverlay(activeRunId);
+		if (!startRun.current) return;
+		void window.electronAPI.cancelNativeMacPrepare?.();
+		// Mid-countdown there is nothing to wait for. Before and after it, the run ends by itself
+		// at its next check, and a capture that came up meanwhile is thrown away there.
+		if (countdownStarting.current || openingCapture.current) {
+			setStartPhase("cancelling");
+		} else {
+			startRun.current = null;
+			setStartPhase(null);
+		}
 	};
 
 	const safeSetCountdownOverlayValue = async (value: number, runId: number) => {
@@ -1422,10 +1438,126 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		}
 	};
 
+	/** Null when the start was cancelled while waiting for the camera. */
+	const buildNativeMacRequest = async (
+		selectedSource: ProcessedDesktopSource,
+		recordMicrophone: boolean,
+		countdownRunToken?: number,
+	): Promise<NativeMacRecordingRequest | null> => {
+		const activeRecordingId = Date.now();
+		startingNativeMacRecordingId.current = activeRecordingId;
+		setPresenterOverlay(null);
+		const sourceType = selectedSource.id.startsWith("window:") ? "window" : "display";
+		const displayId =
+			Number(selectedSource.display_id) || parseMacDisplayIdFromSourceId(selectedSource.id);
+		const windowId = parseMacWindowIdFromSourceId(selectedSource.id);
+		let cameraAvailable = false;
+		if (webcamEnabled) {
+			if (!webcamReady.current) {
+				await new Promise<void>((resolve) => {
+					const interval = setInterval(() => {
+						if (webcamReady.current) {
+							clearInterval(interval);
+							resolve();
+						}
+					}, 50);
+					setTimeout(() => {
+						clearInterval(interval);
+						resolve();
+					}, 5000);
+				});
+			}
+			if (!isCountdownRunActive(countdownRunToken)) {
+				return null;
+			}
+			// The stream here is the preview, and it says which camera it is. The helper
+			// records that camera itself, on the clock its screen and sound already use.
+			cameraAvailable = webcamStream.current !== null;
+			if (!cameraAvailable) {
+				webcamAcquireId.current++;
+				setWebcamEnabledState(false);
+			}
+		}
+		if (!isCountdownRunActive(countdownRunToken)) {
+			return null;
+		}
+		return {
+			schemaVersion: 1,
+			recordingId: activeRecordingId,
+			source: {
+				type: sourceType,
+				sourceId: selectedSource.id,
+				...(displayId ? { displayId } : {}),
+				...(windowId ? { windowId } : {}),
+			},
+			video: {
+				fps: TARGET_FRAME_RATE,
+				width: TARGET_WIDTH,
+				height: TARGET_HEIGHT,
+				// No bitrate, as on Linux: TARGET_WIDTH/HEIGHT are the 4K ceiling,
+				// not the capture size, and the ceiling's 76.5 Mbit/s went out for a
+				// 1080p take too (#924). The helper derives it from the size it got.
+				hideSystemCursor: cursorCaptureMode === "editable-overlay",
+			},
+			audio: {
+				system: {
+					enabled: systemAudioEnabled,
+				},
+				microphone: {
+					enabled: recordMicrophone,
+					deviceId: microphoneDeviceId,
+					deviceName: microphoneDeviceName,
+					// Boosted only over system audio, like the Windows request above.
+					gain: nativeMicrophoneGain(systemAudioEnabled),
+				},
+			},
+			webcam: {
+				// The UI toggle can remain on after camera startup fails or is unavailable.
+				enabled: cameraAvailable,
+				// Same pairing rule as the Windows path; here the stream is still
+				// open, so the identity can be read at the point of use.
+				...readWebcamDeviceIdentity(),
+				width: webcamPresetFor(webcamQuality).width,
+				height: webcamPresetFor(webcamQuality).height,
+				fps: WEBCAM_TARGET_FRAME_RATE,
+			},
+			cursor: {
+				mode: cursorCaptureMode,
+			},
+			outputs: {
+				screenPath: "",
+			},
+		};
+	};
+
+	/**
+	 * Opens the screen, the microphone and the camera while the countdown runs, so that the take
+	 * begins when it ends and not seconds later. Best effort: without it the start opens them.
+	 */
+	const prepareNativeMacTake = async (
+		selectedSource: ProcessedDesktopSource,
+		countdownRunToken: number,
+	): Promise<NativeMacRecordingRequest | null> => {
+		try {
+			const request = await buildNativeMacRequest(
+				selectedSource,
+				await shouldRecordMicrophone(microphoneEnabled),
+				countdownRunToken,
+			);
+			if (!request || !isCountdownRunActive(countdownRunToken)) return null;
+			await window.electronAPI.prepareNativeMacRecording?.(request);
+			return request;
+		} catch (error) {
+			console.warn("Failed to open the capture during the countdown:", error);
+			return null;
+		}
+	};
+
 	const startNativeMacRecordingIfAvailable = async (
 		selectedSource: ProcessedDesktopSource,
 		recordMicrophone: boolean,
 		countdownRunToken?: number,
+		prepared?: NativeMacRecordingRequest | null,
 	) => {
 		// Out here so the `finally` sees it: a recorder not handed over to a take is discarded.
 		let nativeWebcamRecorder: RecorderHandle | null = null;
@@ -1435,122 +1567,27 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				return false;
 			}
 
-			const availability = await window.electronAPI.isNativeMacCaptureAvailable();
-			if (!availability.success || !availability.available) {
-				if (availability.reason === "unsupported-platform") {
-					return false;
+			let request = prepared;
+			if (!request) {
+				const availability = await window.electronAPI.isNativeMacCaptureAvailable();
+				if (!availability.success || !availability.available) {
+					if (availability.reason === "unsupported-platform") {
+						return false;
+					}
+
+					throw new Error(
+						availability.reason === "missing-helper"
+							? "Native macOS capture helper is not available."
+							: (availability.error ?? "Native macOS capture is not available."),
+					);
 				}
 
-				throw new Error(
-					availability.reason === "missing-helper"
-						? "Native macOS capture helper is not available."
-						: (availability.error ?? "Native macOS capture is not available."),
-				);
-			}
-
-			if (!isCountdownRunActive(countdownRunToken)) {
-				return true;
-			}
-
-			const activeRecordingId = Date.now();
-			startingNativeMacRecordingId.current = activeRecordingId;
-			setPresenterOverlay(null);
-			const sourceType = selectedSource.id.startsWith("window:") ? "window" : "display";
-			const displayId =
-				Number(selectedSource.display_id) || parseMacDisplayIdFromSourceId(selectedSource.id);
-			const windowId = parseMacWindowIdFromSourceId(selectedSource.id);
-			// createRecorderHandle() calls MediaRecorder.start() synchronously, so the
-			// webcam clip's first frame is captured right now -- before the native
-			// ScreenCaptureKit helper below has even been spawned. Stamp that instant
-			// so the gap to the helper's confirmed start can be trimmed from the
-			// webcam asset later instead of leaving the camera looking like it lags
-			// behind screen/audio (see webcamOffsetMs on NativeMacRecordingHandle).
-			let nativeWebcamRecorderStartedAtMs: number | null = null;
-			if (webcamEnabled) {
-				if (!webcamReady.current) {
-					await new Promise<void>((resolve) => {
-						const interval = setInterval(() => {
-							if (webcamReady.current) {
-								clearInterval(interval);
-								resolve();
-							}
-						}, 50);
-						setTimeout(() => {
-							clearInterval(interval);
-							resolve();
-						}, 5000);
-					});
-				}
 				if (!isCountdownRunActive(countdownRunToken)) {
 					return true;
 				}
-				if (webcamStream.current) {
-					nativeWebcamRecorderStartedAtMs = performance.now();
-					// Stream to disk. Buffered in memory, a long take had to be flattened
-					// into one ArrayBuffer at finalize -- past ~2GB that throws, and the
-					// camera was dropped without a word (#253). The main process reuses the
-					// recordingId we send here, so this name is the one finalize rebuilds.
-					nativeWebcamRecorder = createRecorderHandle(
-						webcamStream.current,
-						webcamRecorderOptions(webcamStream.current),
-						`${RECORDING_FILE_PREFIX}${activeRecordingId}${WEBCAM_FILE_SUFFIX}${VIDEO_FILE_EXTENSION}`,
-					);
-				} else {
-					webcamAcquireId.current++;
-					setWebcamEnabledState(false);
-				}
+				request = await buildNativeMacRequest(selectedSource, recordMicrophone, countdownRunToken);
+				if (!request) return true;
 			}
-			if (!isCountdownRunActive(countdownRunToken)) {
-				return true;
-			}
-			const request: NativeMacRecordingRequest = {
-				schemaVersion: 1,
-				recordingId: activeRecordingId,
-				source: {
-					type: sourceType,
-					sourceId: selectedSource.id,
-					...(displayId ? { displayId } : {}),
-					...(windowId ? { windowId } : {}),
-				},
-				video: {
-					fps: TARGET_FRAME_RATE,
-					width: TARGET_WIDTH,
-					height: TARGET_HEIGHT,
-					// No bitrate, as on Linux: TARGET_WIDTH/HEIGHT are the 4K ceiling,
-					// not the capture size, and the ceiling's 76.5 Mbit/s went out for a
-					// 1080p take too (#924). The helper derives it from the size it got.
-					hideSystemCursor: cursorCaptureMode === "editable-overlay",
-				},
-				audio: {
-					system: {
-						enabled: systemAudioEnabled,
-					},
-					microphone: {
-						enabled: recordMicrophone,
-						deviceId: microphoneDeviceId,
-						deviceName: microphoneDeviceName,
-						// Boosted only over system audio, like the Windows request above.
-						gain: nativeMicrophoneGain(systemAudioEnabled),
-					},
-				},
-				webcam: {
-					// Report an independent camera only when its recorder actually started.
-					// The UI toggle can remain on after camera startup fails or is unavailable.
-					enabled: Boolean(nativeWebcamRecorder),
-					// Same pairing rule as the Windows path; here the stream is still
-					// open, so the identity can be read at the point of use.
-					...readWebcamDeviceIdentity(),
-					width: webcamPresetFor(webcamQuality).width,
-					height: webcamPresetFor(webcamQuality).height,
-					fps: WEBCAM_TARGET_FRAME_RATE,
-				},
-				cursor: {
-					mode: cursorCaptureMode,
-				},
-				outputs: {
-					screenPath: "",
-				},
-			};
 			const result = await window.electronAPI.startNativeMacRecording(request);
 			if (!result.success || !result.recordingId) {
 				throw new Error(result.error ?? "Native macOS capture failed.");
@@ -1575,21 +1612,30 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				toast.error(t("rec.noMicrophoneFound"));
 			}
 
-			// The IPC call above only resolves once the helper's stdout confirms its
-			// screen capture has truly started (see waitForNativeMacCaptureStart in
-			// electron/ipc/handlers.ts), so this is a reliable proxy for the native
-			// recording's real t=0 in the same clock the webcam timestamp used above.
-			const nativeRecordingConfirmedStartedAtMs = performance.now();
+			let webcamOffsetMs: number | null = null;
+			if (result.cameraUnavailable && webcamStream.current) {
+				// Better a camera placed to within a few hundred milliseconds than none. The
+				// reason is said now, while the take can still be stopped and started again.
+				console.warn("The helper could not record the camera:", result.cameraUnavailable);
+				toast.warning(
+					`${result.cameraUnavailable} Recording it in the app instead: it may be out of sync.`,
+				);
+				webcamOffsetMs = Math.max(0, Math.round(Date.now() - (result.startedAtMs ?? Date.now())));
+				// Stream to disk. Buffered in memory, a long take had to be flattened into one
+				// ArrayBuffer at finalize -- past ~2GB that throws, and the camera was dropped
+				// without a word (#253).
+				nativeWebcamRecorder = createRecorderHandle(
+					webcamStream.current,
+					webcamRecorderOptions(webcamStream.current),
+					`${RECORDING_FILE_PREFIX}${result.recordingId}${WEBCAM_FILE_SUFFIX}${VIDEO_FILE_EXTENSION}`,
+				);
+			}
 			recordingId.current = result.recordingId;
 			nativeMacRecording.current = {
 				recordingId: result.recordingId,
 				finalizing: false,
 				paused: false,
-				webcamOffsetMs: webcamOffsetMsFrom(
-					nativeWebcamRecorder,
-					nativeWebcamRecorderStartedAtMs,
-					nativeRecordingConfirmedStartedAtMs,
-				),
+				webcamOffsetMs,
 			};
 			webcamRecorder.current = nativeWebcamRecorder;
 			nativeWebcamRecorder = null;
@@ -1772,16 +1818,24 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	};
 
 	const startRecordCountdown = async () => {
-		if (countdownActive || recording || countdownStarting.current) {
+		if (countdownActive || recording || countdownStarting.current || openingCapture.current) {
 			return;
 		}
 		const starting = {};
 		countdownStarting.current = starting;
+		startRun.current = starting;
+		setStartPhase("starting");
 		try {
 			await runRecordCountdown();
 		} finally {
 			if (countdownStarting.current === starting) {
 				countdownStarting.current = null;
+			}
+			if (startRun.current === starting) {
+				startRun.current = null;
+				setStartPhase(null);
+				// A take that started has taken it over, and then this does nothing.
+				void window.electronAPI.cancelNativeMacPrepare?.();
 			}
 		}
 	};
@@ -1817,6 +1871,26 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			return;
 		}
 
+		// The disk goes before the picker and the countdown: a take the disk has no room
+		// for is refused before anything is asked of the user, as a voice-over is.
+		try {
+			const storage = await window.electronAPI.checkRecordingStorage?.();
+			if (storage && !storage.success) {
+				if (isCountdownRunActive(runId)) toast.error(storage.error);
+				return;
+			}
+		} catch (error) {
+			console.warn("Failed to check the recordings folder before the countdown:", error);
+		}
+		if (!isCountdownRunActive(runId)) {
+			return;
+		}
+
+		const preparedMacTake =
+			selectedSource && window.electronAPI.getPlatform() === "darwin"
+				? prepareNativeMacTake(selectedSource, runId)
+				: null;
+
 		try {
 			const platform = window.electronAPI.getPlatform();
 			if (platform === "darwin" && cursorCaptureMode === "editable-overlay") {
@@ -1843,18 +1917,6 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 			}
 		} catch (error) {
 			console.warn("Failed to preflight macOS cursor accessibility before countdown:", error);
-		}
-
-		// The disk goes before the picker and the countdown: a take the disk has no room
-		// for is refused before anything is asked of the user, as a voice-over is.
-		try {
-			const storage = await window.electronAPI.checkRecordingStorage?.();
-			if (storage && !storage.success) {
-				if (isCountdownRunActive(runId)) toast.error(storage.error);
-				return;
-			}
-		} catch (error) {
-			console.warn("Failed to check the recordings folder before the countdown:", error);
 		}
 		if (!isCountdownRunActive(runId)) {
 			return;
@@ -1944,7 +2006,12 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				return;
 			}
 
-			await startRecording(runId, preparedRecordingId);
+			openingCapture.current = true;
+			try {
+				await startRecording(runId, preparedRecordingId, await preparedMacTake);
+			} finally {
+				openingCapture.current = false;
+			}
 		} finally {
 			if (!overlayHiddenBeforeStart && countdownRunId.current === runId) {
 				setCountdownActive(false);
@@ -1964,6 +2031,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 	const startRecording = async (
 		countdownRunToken?: number,
 		preparedRecordingId?: number | null,
+		preparedMacTake?: NativeMacRecordingRequest | null,
 	): Promise<RecordingStartOutcome> => {
 		const platform = window.electronAPI.getPlatform();
 		const browserCursorCaptureMode = effectiveBrowserCursorMode(platform, cursorCaptureMode);
@@ -1986,7 +2054,9 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 				}
 			}
 			// Resolved once, for whichever path records the take (#995).
-			const recordMicrophone = await shouldRecordMicrophone(microphoneEnabled);
+			const recordMicrophone =
+				preparedMacTake?.audio.microphone.enabled ??
+				(await shouldRecordMicrophone(microphoneEnabled));
 			if (microphoneEnabled && !recordMicrophone) {
 				toast.error(t("rec.noMicrophoneFound"));
 			}
@@ -2028,6 +2098,7 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 					selectedSource,
 					recordMicrophone,
 					countdownRunToken,
+					preparedMacTake,
 				)
 			) {
 				return { kind: "started" };
@@ -2695,6 +2766,8 @@ export function useScreenRecorder(): UseScreenRecorderReturn {
 		recording,
 		paused,
 		saving,
+		startPhase,
+		cancelStart: cancelCountdown,
 		elapsedSeconds,
 		toggleRecording,
 		startRecordingImmediately: () => startRecording(),

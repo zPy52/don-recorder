@@ -679,7 +679,7 @@ describe("CompositorViewService text fonts", () => {
 });
 
 describe("resolveSceneAssetPaths", () => {
-	// A packaged install: `wallpapers/` and `cursors/` exist as real files under
+	// A packaged install: `cursors/` and `mediapipe/` exist as real files under
 	// resourcesPath (extraResources), while VITE_PUBLIC points into the asar, where
 	// nothing is readable by the Rust addon — the exact layout that broke both features.
 	let resources: string;
@@ -690,8 +690,6 @@ describe("resolveSceneAssetPaths", () => {
 
 	beforeEach(() => {
 		resources = fs.mkdtempSync(path.join(os.tmpdir(), "openscreen-scene-assets-"));
-		fs.mkdirSync(path.join(resources, "wallpapers"), { recursive: true });
-		fs.writeFileSync(path.join(resources, "wallpapers", "wallpaper1.jpg"), "jpg");
 		const modelDir = path.join(resources, "mediapipe", "selfie_segmentation");
 		fs.mkdirSync(modelDir, { recursive: true });
 		fs.writeFileSync(path.join(modelDir, "selfie_segmentation_landscape.onnx"), "onnx");
@@ -743,7 +741,7 @@ describe("resolveSceneAssetPaths", () => {
 	};
 
 	// The renderer asks for an effect and knows nothing about the disk; this process answers
-	// where the model is. Same division as the wallpaper and the cursor sprites above.
+	// where the model is. Same division as the cursor sprites below.
 	it("fills in the segmentation model path when the scene asks for an effect", () => {
 		const out = resolved({ webcamEffect: { mode: "blur", blurIntensity: 0.5 } });
 		expect(out.webcamEffect.modelPath).toBe(
@@ -770,63 +768,12 @@ describe("resolveSceneAssetPaths", () => {
 		expect(out.webcamEffect.mode).toBe("transparent");
 	});
 
-	it("resolves a bundled wallpaper to the extraResources copy, not the unreadable asar path", () => {
-		const out = resolved({ background: { kind: "image", path: "/wallpapers/wallpaper1.jpg" } });
-
-		expect(out.background.path).toBe(path.join(resources, "wallpapers", "wallpaper1.jpg"));
-		expect(out.background.path).not.toContain("app.asar");
-		expect(fs.existsSync(out.background.path)).toBe(true);
-	});
-
-	// The camera's own background under the "custom" mode. It was NOT resolved, and the failure
-	// was silent and total: the compositor got "/wallpapers/wallpaper1.jpg", could not open it,
-	// and painted the bubble black — behind every one of the 18 bundled wallpapers, including
-	// the default. The screen's background had the fix; this one was simply missed.
-	it("resolves the camera's custom background, not just the screen's", () => {
-		const out = resolved({
-			webcamEffect: {
-				mode: "custom",
-				background: { kind: "image", path: "/wallpapers/wallpaper1.jpg" },
-			},
-		});
-
-		expect(out.webcamEffect.background.path).toBe(
-			path.join(resources, "wallpapers", "wallpaper1.jpg"),
-		);
-		expect(out.webcamEffect.background.path).not.toContain("app.asar");
-		expect(fs.existsSync(out.webcamEffect.background.path)).toBe(true);
-	});
-
-	// The two are independent: a scene can put a wallpaper behind the screen and a different one
-	// behind the camera, and resolving one must not depend on the other being present.
-	it("resolves both backgrounds in the same scene", () => {
-		const out = resolved({
-			background: { kind: "image", path: "/wallpapers/wallpaper1.jpg" },
-			webcamEffect: {
-				mode: "custom",
-				background: { kind: "image", path: "/wallpapers/wallpaper1.jpg" },
-			},
-		});
-
-		expect(out.background.path).toBe(path.join(resources, "wallpapers", "wallpaper1.jpg"));
-		expect(out.webcamEffect.background.path).toBe(out.background.path);
-	});
-
-	// A colour or a gradient carries no path, and the compositor renders both itself. Rewriting
-	// them would be a bug, not a no-op.
-	it("leaves a colour or gradient camera background untouched", () => {
-		const colour = resolved({
-			webcamEffect: { mode: "custom", background: { kind: "color", color: "#ff0080" } },
-		});
-		expect(colour.webcamEffect.background).toEqual({ kind: "color", color: "#ff0080" });
-
-		const gradient = resolved({
-			webcamEffect: {
-				mode: "custom",
-				background: { kind: "gradient", angleDeg: 90, stops: ["#000", "#fff"] },
-			},
-		});
-		expect(gradient.webcamEffect.background.stops).toEqual(["#000", "#fff"]);
+	it("leaves the backgrounds alone: they are colours, data or paths on disk", () => {
+		const scene = {
+			background: { kind: "image", path: "/Users/ana/desk.jpg" },
+			webcamEffect: { mode: "none", background: { kind: "color", color: "#ff0080" } },
+		};
+		expect(resolved(scene)).toEqual(scene);
 	});
 
 	it("resolves a cursor theme's arrow sprite to a path that exists on disk", () => {
@@ -923,11 +870,5 @@ describe("resolveSceneAssetPaths", () => {
 
 		expect(sprites.arrow.path).toBe(path.join(resources, "cursors", "default", "arrow.png"));
 		expect(fs.existsSync(sprites.arrow.path)).toBe(true);
-	});
-
-	it("leaves the scene alone when no base dir holds the asset", () => {
-		const out = resolved({ background: { kind: "image", path: "/wallpapers/absent.jpg" } });
-
-		expect(out.background.path).toBe("/wallpapers/absent.jpg");
 	});
 });

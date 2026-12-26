@@ -87,7 +87,7 @@ describe("McpSettingsStore", () => {
 		});
 	});
 
-	it("keeps MCP edits off unless they were turned on explicitly", async () => {
+	it("keeps edits off unless they were turned on explicitly", async () => {
 		expect(new McpSettingsStore(dir, fakeCrypto).getSettings().allowEdits).toBe(false);
 		await new McpSettingsStore(dir, fakeCrypto).setSettings({ enabled: true });
 		expect(new McpSettingsStore(dir, fakeCrypto).getSettings().allowEdits).toBe(false);

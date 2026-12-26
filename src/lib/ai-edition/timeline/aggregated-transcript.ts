@@ -9,10 +9,9 @@
 // retime math, not by the right pane).
 //
 // ponytail: no "filler" concept here. axcut does not classify words as
-// filler in the right-pane renderer — the LLM (via the deep-agent's
-// fillerLexicon + fillerOrHesitation reason) is the only place that
+// filler in the right-pane renderer — the agent is the only place that
 // names a word a filler. The transcript view shows plain text for every
-// kept word; the user or the LLM decides what to mark as skipped.
+// kept word; the agent decides what to mark as skipped.
 
 import { collapseTracksToPills } from "../document/audioTracks";
 import type { AxcutAsset, AxcutAudioTrack, AxcutClip, AxcutTranscript, AxcutWord } from "../schema";
@@ -327,22 +326,25 @@ export function voiceoverPlacements(
 	 *  yields one piece per take, which is what this always produced. */
 	removed: readonly RemovedRawSpan[] = [],
 ): TranscriptPlacement[] {
-	return collapseTracksToPills(audioTracks)
-		.filter((pill) => pill.kind === "voiceover" && !pill.loop)
-		.sort((a, b) => a.startMs - b.startMs || a.id.localeCompare(b.id))
-		.flatMap((pill) =>
-			takeProgramme(pill, removed)
-				.filter((piece) => piece.kind === "play")
-				.map((piece, i) => ({
-					// Namespaced by piece so two stretches of one take never collide on a word id.
-					id: i === 0 ? pill.id : `${pill.id}#${i}`,
-					assetId: pill.assetId,
-					sourceStartSec: piece.sourceStartSec,
-					sourceEndSec: piece.sourceEndSec,
-					timelineStartSec: piece.rawStartSec,
-					takeId: pill.id,
-				})),
-		);
+	return (
+		collapseTracksToPills(audioTracks)
+			// Nor does a muted one: nobody hears it, so it is not what the captions should say.
+			.filter((pill) => pill.kind === "voiceover" && !pill.loop && !pill.muted)
+			.sort((a, b) => a.startMs - b.startMs || a.id.localeCompare(b.id))
+			.flatMap((pill) =>
+				takeProgramme(pill, removed)
+					.filter((piece) => piece.kind === "play")
+					.map((piece, i) => ({
+						// Namespaced by piece so two stretches of one take never collide on a word id.
+						id: i === 0 ? pill.id : `${pill.id}#${i}`,
+						assetId: pill.assetId,
+						sourceStartSec: piece.sourceStartSec,
+						sourceEndSec: piece.sourceEndSec,
+						timelineStartSec: piece.rawStartSec,
+						takeId: pill.id,
+					})),
+			)
+	);
 }
 
 /** The placements a lane contributes, in timeline order. */

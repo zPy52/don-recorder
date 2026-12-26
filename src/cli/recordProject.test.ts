@@ -38,7 +38,12 @@ describe("CLI recording document", () => {
 			},
 		]);
 		expect(buildSceneDescription(doc).zoomRegions).toEqual([]);
-		expect(doc.legacyEditor).toMatchObject({ padding: 0, frame: "none", autoZoomEnabled: false });
+		expect(doc.legacyEditor).toMatchObject({
+			padding: 0,
+			frame: "none",
+			autoZoomEnabled: false,
+			cursorSize: 0.85,
+		});
 	});
 	it("uses browser metadata without a native duration, and keeps a camera link if probing failed", async () => {
 		const doc = await makeTakeDocument(

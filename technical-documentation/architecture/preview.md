@@ -3,9 +3,7 @@
 The preview is the editor's frame-at-the-playhead surface. It is composited by the same
 Rust + Direct3D 11 native crate that drives MP4 export — `crates/compositor/` reached via the
 `compositor_view.node` napi-rs addon — and pulled into the renderer as an RGBA8
-bitmap that paints onto an HTML `<canvas>`. The DOM around the canvas hosts the
-interactive-only layers (zoom gimbal, annotation selection, PiP webcam drag) that
-need real hitboxes. Everything visible in the preview comes out of the same
+bitmap that paints onto an HTML `<canvas>`. Everything visible in the preview comes out of the same
 compositor that writes the export; parity is the property of one renderer, not a
 discipline across two.
 
@@ -31,10 +29,9 @@ offscreen `compositor_view` view sized to the canvas's device-pixel rect
 ([`useNativeCompositorView.ts:73`](../../src/native/hooks/useNativeCompositorView.ts:73)),
 and pushes a `SceneDescription` JSON every time the document or the editor
 settings change. Wallpaper, screen video, webcam, cursor, zoom regions, annotations
-— every visible pixel comes from this view. The DOM neighbours it (the `.screenStage`
-wrapper, the screen `<video>`, the `WebcamOverlay` `<video>`, the `AnnotationLayer`, the
-`ZoomFocusOverlay`, the webcam drag hitbox) are *interactive overlays*: their pixels are
-hidden in CSS, only their pointer-event geometry counts.
+— every visible pixel comes from this view. Its DOM neighbours (the
+`.screenStage` wrapper, the screen `<video>`, the `WebcamOverlay` `<video>`) are hidden in
+CSS: one keeps the time, the other gives the camera's size.
 
 The two `<video>` elements decode no picture either. The screen `<video>` is the playback
 clock, and an `<audio>` on the same file plays its sound; both deselect their video track
@@ -95,11 +92,10 @@ current editor settings to a `SceneDescription` JSON string. It resolves:
 
 - **Visible clips.** [`resolveVisibleClips`](../../src/native/sceneDescription.ts:411)
   is the single shared clip list: `resolvePlaybackSegments(document.timeline.clips, document.timeline.trimRanges)`
-  (trim-narrowed, so word-level cuts from the transcript editor actually reach the
-  compositor instead of only affecting the transcript panel's own strikethrough)
+  (trim-narrowed, so word-level cuts reach the compositor)
   sorted by `timelineStartSec` and filtered to clips whose asset has a resolvable
   `originalPath`. The same call backs `buildSceneDescription`, the native-export
-  clip list in `ExportDialog`, and the active-clip lookup in
+  clip list in `useExport`, and the active-clip lookup in
   `NativeCompositorOverlay` — three previously-divergent sites that are now the
   same expression.
 - **Scene regions.** Zoom, Full Camera, speed, annotations, and captions are stored
@@ -116,7 +112,7 @@ current editor settings to a `SceneDescription` JSON string. It resolves:
   [`computeCompositeLayout`](../../src/lib/compositeLayout.ts) call the legacy
   `frameRenderer` runs and shipped to the addon as `layout.webcamRect` /
   `layout.screenRect` in fractions of the output frame. The native side consumes
-  those verbatim and applies the padding-slider and reactive-zoom adjustments on
+  those verbatim and applies the padding and reactive-zoom adjustments on
   top, so preview/export never disagree on placement. Per-clip screen resolutions
   and crops mean a multi-clip document that mixes recording shapes (e.g. a 16:9
   screen crop clipped to 9:16 beside another native 9:16 clip) lays out exactly
@@ -129,8 +125,8 @@ current editor settings to a `SceneDescription` JSON string. It resolves:
   screen rect, `padding` 0..1. There are no render-target pixels in the payload:
   the native compositor rasterises the preview into a small contain-fitted frame
   and the export at full output size, so a pixel meant two different things on
-  the two sides of the boundary; a fraction has no unit to get wrong. The slider
-  itself stays in pixels for the user — the division happens once, here.
+  the two sides of the boundary; a fraction has no unit to get wrong. The setting
+  itself stays in pixels — the division happens once, here.
 
 The descriptor mirrors the Rust struct in
 [`crates/compositor/src/scene.rs`](../../crates/compositor/src/scene.rs); field rename is `camelCase`
@@ -154,7 +150,7 @@ contract between the two:
 readFrame(id: number, sinceGen: number): { gen, width, height, data } | null
 ```
 
-(`addons.d.ts` declares it as `CompositorViewAddon.readFrame`,
+(`addon.d.ts` declares it as `CompositorViewAddon.readFrame`,
 [`electron/native/compositor-view/addon.d.ts:93`](../../electron/native/compositor-view/addon.d.ts:93);
 the renderer-facing type is `CompositorFramePacket`,
 [`contracts.ts:120`](../../src/native/contracts.ts:120).)
@@ -257,11 +253,20 @@ a new clip). The mapping sits in
   ([`nativeSync.ts`](../../src/native/nativeSync.ts)). The gap is counted in seconds of
   playback, so a speed region divides it by its speed, and the last frame is aged by the
   time since it arrived, at most 250 ms, past which the view counts as stalled. A gap over
-  150 ms that holds for 100 ms re-anchors the view with `setActiveClip`, at most every
+  400 ms that holds for 100 ms re-anchors the view with `setActiveClip`, at most every
   500 ms. That covers a stall of the render thread and a jump by the user while playing.
   It replaced a guess from the wall clock at 1× speed, which inside a 2× speed region
   re-seeked the view ten times a second; `useNativePlaybackSync` still makes that guess
   for an addon that reports no position.
+- **The picture follows the sound.** At a cut the media elements stop to seek for 80 to 250 ms
+  and the view does not, and the sound then needs up to two seconds to catch up with the video
+  clock (`steerAudio`). So each reading is also taken against the sound that is playing
+  (`readPlaybackClock`), once per fresh frame. When three of them say more than 45 ms, or the
+  median of seven more than 15 ms, `trimClock` moves the view's clock by that much
+  (`clockTrimSec`). There is no seek: a view that is ahead holds its
+  frame, one that is behind decodes the frames it missed and composes only the last. The view
+  also crosses a cut when its clock gets there; it used to wait for the next screen frame, up to
+  a second later over a still picture.
 - **Free-run decodes every source frame.** Inside a speed region the render thread adopts
   `speed ×` the source's frame rate, so the decoder sets the ceiling: 4K at 2× needs 60
   decoded frames a second, at 4× 120. A clip without a camera used to decode its screen
@@ -314,12 +319,8 @@ depends on the transport:
 The hidden `<video>` is a clock and an audio source, not the picture — the
 pixels come from the native canvas. So its failing is not the preview failing,
 and the invariant since [#395](https://github.com/getopenscreen/openscreen/issues/395)
-is: **a media error can never render `EditorEmptyState`**. That component now
-answers exactly one question — is there anything in this project to show? — and
-`Preview.tsx`'s render condition (`hasProject && hasAsset && previewSources.length > 0`)
-takes no failure input at all.
-
-What replaced it, in two layers:
+is: **a media error never makes the project look empty**. `Preview.tsx` decides whether
+there is anything to show without looking at failures. They are handled in two layers:
 
 - **Classify, then reload**
   ([`mediaError.ts`](../../src/components/ai-edition/mediaError.ts), applied in
@@ -376,9 +377,6 @@ was thrown away.
   caps a tick at `max_steps` frames and counts at most 0.1 s of clock per tick, so the view
   loses time and the drift watch re-anchors it every 500 ms; skipping ahead to a keyframe
   instead is not implemented.
-- **Drift under 150 ms is left alone.** The view and the app's clock run independently
-  inside the drift watch's tolerance, and a correction is a seek, not a change of pace: a
-  view drifting slowly is re-anchored with a visible step rather than eased back.
 - **Shared textures are Windows-only.** macOS (an `IOSurface`-backed Metal texture) and
   Linux (a dmabuf exported from Vulkan) still read back: `sharedTexture` imports both, the
   native halves are not written.

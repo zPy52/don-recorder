@@ -24,13 +24,6 @@
 		"openNotes": "Notları aç: kayıt sırasında okuyacağınız metin",
 		"openNotesPlaceholder": "Notlarınızı buraya yazın...",
 		"notesToolbar": {
-			"bold": "Kalın",
-			"italic": "İtalik",
-			"strikethrough": "Üstü çizili",
-			"bulletList": "Madde işaretli liste",
-			"numberedList": "Numaralı liste",
-			"blockquote": "Alıntı",
-			"codeBlock": "Kod bloğu",
 			"play": "Otomatik kaydırmayı başlat",
 			"pause": "Otomatik kaydırmayı duraklat",
 			"speed": "Kaydırma hızı",
@@ -119,10 +112,6 @@
 				"name": "Ekran ve sistem sesi",
 				"description": "Ekranınızı ve Mac'inizin sesini kaydetmek için."
 			},
-			"systemAudio": {
-				"name": "Sistem sesi",
-				"description": "Mac'inizin sesini kaydetmek için. Ekran veya pencere seçmek için izin gerekmez."
-			},
 			"accessibility": {
 				"name": "Erişilebilirlik",
 				"description": "Kayıtlarınızda doğru imleci (ok, metin) göstermek için."
@@ -152,9 +141,7 @@
 			"screenSettings": "Sistem Ayarları'nda Don Recorder'i açın. macOS uygulamayı kapatıp yeniden açmayı önerirse kabul edin: bu pencere geri gelecek.",
 			"screenNotListed": "Don Recorder listede yok mu? + düğmesine tıklayın ve Uygulamalar'dan Don Recorder'i seçin.",
 			"screenRestart": "İzin verildi. Don Recorder'in bunu kullanabilmesi için yeniden başlatılması gerekiyor.",
-			"screenRecurring": "İlk kaydınızda macOS, Don Recorder'in sistem seçicisi olmadan ekranınıza doğrudan erişip erişemeyeceğini soracak. İzin Ver'e tıklayın. macOS bunu zaman zaman yeniden sorar; bu normaldir.",
-			"systemAudioPrompt": "macOS, Don Recorder'in Mac'inizin sesini kaydetmesine izin vermenizi isteyecek.",
-			"systemAudioRequested": "Reddettiyseniz, Sistem Ayarları'nda “Yalnızca Sistem Sesi Kaydı” altında Don Recorder'i açın."
+			"screenRecurring": "İlk kaydınızda macOS, Don Recorder'in sistem seçicisi olmadan ekranınıza doğrudan erişip erişemeyeceğini soracak. İzin Ver'e tıklayın. macOS bunu zaman zaman yeniden sorar; bu normaldir."
 		},
 		"footer": {
 			"screenRequired": "Kayıt için ekran kaydı gereklidir.",

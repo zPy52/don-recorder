@@ -4,13 +4,9 @@ This checklist covers the real desktop capture-to-export path: the parts that un
 
 **"Manual" is about the input, not the operator.** These checks need real OS mouse and keyboard events, not a human hand — so an agent with the computer-use MCP runs them, on demand, and a request for one section after a targeted change is as much a run as the whole file before a promote. Availability check and the rule on partial runs: [AGENTS.md](../../AGENTS.md#desktop-e2e-testing-with-computer-use).
 
-Sections marked **v1.8.0** cover what that release changed: chat-driven editing through the agent tool set, clip-anchored modifiers, local transcription, the macOS Metal compositor, and the new effect controls.
+A version beside a heading or a check names the release that first needed it. Run the whole file for a release candidate.
 
-Sections marked **post-1.10.0** cover what has landed on `main` since the v1.10.0 tag: the AI camera background, the caption anchor model, pixel-resolution crop, editor window bounds, update settings, the Windows recording encoder and AAC changes, **imported audio and voice-over recording**, and **transcript word editing with word insertion**. Run the whole file for a release candidate; the marked sections are the ones with no prior release to fall back on.
-
-Sections and checks marked **v2.0.0** cover what v2 changed: the editor's Record mode and automatic zooms after a take, Apple's source picker and the permissions window on macOS, the export dialog's settings panel, and the webcam's capture resolution and frame rate. The v2 editor also reshaped controls older sections name (the top bar, the transport, the inspector); those checks were rewritten in place rather than marked.
-
-Sections and checks marked **post-2.0.0** cover what has landed on `main` since the v2.0.0 tag: the **MCP server** (in-app and stdio, recording and export included), the recordings folder and the low-disk refusal, microphone and Restart fixes, the zoom transition trails, the Glass Lens cursor and the click sound, names and terms for transcription, chat sessions kept per project, new agent tools, the Edit clip scrub, faster GIF export, Windows on ARM, the Windows clock and webcam-mode fixes, and Linux AppImage changes. On macOS, read [Running the pass unattended on macOS](#running-the-pass-unattended-on-macos) before the first take.
+The editor shows an edit and has no editing controls. Make the edits these checks need with an MCP client, the CLI or a text editor.
 
 ## How to run this
 
@@ -35,8 +31,6 @@ Sections and checks marked **post-2.0.0** cover what has landed on `main` since 
 
    **On Windows, an ungranted window does not just stay masked: it gets minimized.** computer-use minimizes every window it was not granted whenever it brings an app forward, and leaves it so. Anything the pass checks on screen must therefore be granted, even a window the agent never clicks, such as the Hide desktop icons cover (see that check).
 
-   **Apple's source picker (macOS 15.2+) cannot be granted.** It is drawn by Control Centre, which computer-use refuses, so an agent sees the picker and cannot click it: every take started through it waits for a human (rc.8, rc.12 and rc.13 runs). Do not try to grant it. Run the pass on the app's own picker instead, and keep Apple's picker for a short human slice: [Running the pass unattended on macOS](#running-the-pass-unattended-on-macos).
-
    **Name them the way the Start menu does, in the system's own language.** The resolver matches installed-app display names, not executables: on a French Windows the shell is `Explorateur de fichiers` and `explorer.exe` fails outright — `notInstalled`, with a nonsense suggestion attached — which then voids every other name in the same call. On an English install it is `File Explorer`. When unsure, ask rather than guess; the tool lists the installed names it knows.
 
    There is no way to pre-approve any of this in config: the request has to be answered live. That is upstream ([claude-code#46907](https://github.com/anthropics/claude-code/issues/46907), closed stale), and `bypassPermissions` does not cover it either ([#43172](https://github.com/anthropics/claude-code/issues/43172)). Batching is the whole mitigation.
@@ -44,7 +38,7 @@ Sections and checks marked **post-2.0.0** cover what has landed on `main` since 
 6. The recording HUD is protected from capture by default and is invisible in screenshots. For this session only, launch with `OPENSCREEN_DISABLE_CONTENT_PROTECTION=1`; this is the environment variable checked before `setContentProtection(true)`. A packaged build gets it only when its executable is started from the shell where it is set. macOS 26 and later and Windows before 11 22H2 need no flag, and Linux has no protection to lift. Unset it before making any recording whose HUD must not appear in the video.
 7. A preview screenshot is downscaled. Settle every pixel-level question by exporting a frame and measuring the exported frame, not by judging fine edges, corners, shadows, or alignment from the preview screenshot.
 8. Keep the first real recording or imported project available for the editor sections. Log crashes, hangs, data loss, security issues, and reproducible visual failures as soon as they occur.
-9. Several v1.8.0 sections need a configured AI provider (chat editing, caption translation) or a built native compositor addon (preview, export). A dev build from a worktree needs the compositor addon installed for its platform, not only the capture binaries. When a prerequisite is missing, record the section as skipped with the reason; do not mark it passed.
+9. Preview and export need a built native compositor addon. A dev build from a worktree needs the compositor addon installed for its platform, not only the capture binaries. When a prerequisite is missing, record the section as skipped with the reason; do not mark it passed.
 
    The **AI camera background** needs two more things that nothing else does: the ONNX Runtime shared library staged beside the addon (`npm run fetch:onnxruntime`, which a plain `npm run dev` does not run) and a recording that actually has a webcam track. Without the library the control is *correctly* absent — so an absent control is only a defect once you have confirmed the library is there. Check both directions before writing a verdict.
 10. Prefer a project with at least two clips from the same asset for the modifier sections. A single-clip project cannot exercise anchoring, reorder, or cross-boundary splitting at all, which is where the v1.8.0 timeline model changed.
@@ -89,7 +83,7 @@ gh run download <run-id> -R getopenscreen/openscreen -n openscreen-windows-x64
 - The DMG is signed with the Developer ID, notarized and stapled only when the run has all six Apple secrets (`MAC_CERTIFICATE_P12`, `MAC_CERTIFICATE_PASSWORD`, `MAC_CSC_NAME`, `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_SPECIFIC_PASSWORD`). Without them the `.app` is ad-hoc signed and the DMG is neither signed nor notarized; the job's *Notarize DMG* step then shows as skipped. On the Mac, `spctl -a -vv -t install <dmg>` answers `accepted` and `source=Notarized Developer ID` for a notarized DMG.
 - Gatekeeper refuses an unnotarized DMG that a browser downloaded. Clearing its quarantine attribute is a security override the Mac's owner decides on, not the agent. macOS ties permission grants to the code signature, and an ad-hoc signature changes with every build, so grants made to one candidate may not carry to the next.
 - Open the DMG and drag Openscreen into Applications.
-- On macOS 26 and later no flag is needed: launch it as a user would. On macOS 13 to 15 the flag takes a launch from Terminal, `OPENSCREEN_DISABLE_CONTENT_PROTECTION=1 /Applications/Openscreen.app/Contents/MacOS/Openscreen`. Started that way, macOS files the permission prompts under **Terminal**, not OpenScreen (2026-10-14, macOS 26.5): with OpenScreen allowed under *Screen & System Audio Recording* and Terminal not, the legacy launch still raised the Screen Recording prompt. Launch with `open -a /Applications/Openscreen.app --env OPENSCREEN_DISABLE_CONTENT_PROTECTION=1 --env OPENSCREEN_DIAGNOSTIC=1 --stdout <log> --stderr <log>` instead (add `--env OPENSCREEN_MAC_SOURCE_PICKER=legacy` for the unattended run): OpenScreen stays its own responsible process, the env reaches only it, and the main log lands in the file. While an `Openscreen mcp` stdio server runs, `open` says the app is already running and starts nothing; add `-n`.
+- On macOS 26 and later no flag is needed: launch it as a user would. On macOS 13 to 15 the flag takes a launch from Terminal, `OPENSCREEN_DISABLE_CONTENT_PROTECTION=1 /Applications/Openscreen.app/Contents/MacOS/Openscreen`. Started that way, macOS files the permission prompts under **Terminal**, not OpenScreen (2026-10-14, macOS 26.5): with OpenScreen allowed under *Screen & System Audio Recording* and Terminal not, the launch still raised the Screen Recording prompt. Launch with `open -a /Applications/Openscreen.app --env OPENSCREEN_DISABLE_CONTENT_PROTECTION=1 --env OPENSCREEN_DIAGNOSTIC=1 --stdout <log> --stderr <log>` instead: OpenScreen stays its own responsible process, the env reaches only it, and the main log lands in the file. While an `Openscreen mcp` stdio server runs, `open` says the app is already running and starts nothing; add `-n`.
 - Grant `Openscreen`, plus the picker and prompt processes from step 4.
 
 **Linux.**
@@ -109,63 +103,23 @@ Where `main.log` is written (a diagnostic bundle's `logFile` names the exact pat
 
 An instance started on another userData folder (`--user-data-dir`) writes to `<userData>/logs` instead, on every platform.
 
-## Launch and HUD
+## Recorder
 
-- [ ] Start the app and confirm one launch window, the HUD, appears without a startup crash (on macOS the permissions window may open beside it: see the macOS section).
-- [ ] Confirm the launch window remains usable after the first device enumeration completes.
-- [ ] Confirm the HUD is visible when content protection is disabled for the test session.
-- [ ] Activate `[data-testid="launch-tray-layout-button"]` and confirm the bar switches between horizontal and vertical.
-- [ ] Confirm the chosen bar layout remains coherent when the HUD grows to show recording controls.
-- [ ] Activate `[data-testid="hud-drag-handle"]`, drag the HUD across most of the primary display, and confirm it follows the pointer without drift.
-- [ ] Release the drag and confirm the HUD stays at the dropped position instead of jumping.
-- [ ] Activate the language button by its visible language code and confirm a menu of locale choices opens.
-- [ ] Press `Esc` with the language menu open and confirm it closes without changing the locale.
-- [ ] Activate the camera toggle `[data-testid="launch-webcam-button"]` and the microphone toggle `[data-testid="launch-microphone-button"]` (absent on macOS 13 and 14) and confirm each turns on with one click. On a Mac with no camera attached, confirm the webcam toggle stays off and reports that camera access is blocked or the camera is unavailable; recording remains available with the webcam off.
-- [ ] Open the gear `[data-testid="launch-device-settings-button"]` (*Device settings*) and confirm it lists the input devices with a level meter that moves when you speak, and the cameras with a live preview; pick another device, close with *Close* (the X), and confirm the toggle now records from it.
-- [ ] **v2.0.0** — With a camera attached and no saved choice, open the gear and confirm a *Camera quality* row sits under the camera list and above the preview, with three radio choices, `camera-quality-1080p`, `camera-quality-1440p` and `camera-quality-2160p`, labelled 1080p, 1440p and 4K, and that 4K is the one checked.
-- [ ] **v2.0.0** — Pick 1080p, quit and relaunch the app, reopen the gear, and confirm 1080p is still checked. `recording-settings.json` in `userData` carries `"camQuality": "1080p"`.
-- [ ] **v2.0.0** — Quit, hand-edit `camQuality` in that file to `"720p"`, relaunch, and confirm the gear shows 4K checked rather than a row with nothing checked.
-- [ ] **v2.0.0** — With no camera attached, or the camera disabled in the OS, confirm the gear reports "No camera found" and shows no *Camera quality* row.
-- [ ] Hover each HUD control with real mouse moves, on the horizontal bar and again on the vertical one, while idle and while recording. Confirm each shows exactly one tooltip that is readable and not clipped by the window (above a horizontal bar, beside a vertical one, the Record button included), that the system audio, microphone, camera, cursor and gear buttons still show theirs while recording, and that the cursor button is absent when capture falls back to the browser (macOS or Linux without their native helper). The HUD is click-through, so Playwright cannot do this: see [tooltips.md](../engineering/tooltips.md).
-- [ ] Activate *Hide recording bar* and confirm the HUD hides without quitting the app.
-- [ ] Refocus the app from its system-tray icon and confirm the HUD returns to the foreground.
-- [ ] Activate *Quit OpenScreen* while idle and confirm the app exits cleanly, tray icon included.
-- [ ] Relaunch the app after closing it and confirm the single-instance behavior does not leave a duplicate HUD.
+The recorder is the floating bar. Its icons and menu differ per platform; the source picker of Windows, Linux and macOS is covered in the platform sections.
 
-## Source selection and recording
-
-The in-app source selector below is the Windows one, and the macOS one before 15.2. macOS 15.2+ picks in Apple's picker (see the macOS section), and Linux in the portal's, after record is pressed (see the Linux section).
-
-- [ ] Activate `[data-testid="launch-source-selector-button"]` and confirm the source selector opens on its *Screens* and *Windows* tabs.
-- [ ] Select a screen or application card with `data-testid="source-selector-card"`, activate `[data-testid="source-selector-share-button"]` (*Select*), and confirm the selector closes with the source name on the HUD.
-- [ ] With no source picked, confirm `[data-testid="launch-record-button"]` is enabled with the tooltip "Choose a screen or window to record", that activating it opens the source selector, and that picking a source starts the recording without a second click.
-- [ ] Confirm recording starts with a red stop state and an increasing elapsed timer, beside the pause, restart and cancel controls.
-- [ ] Confirm the configured system-audio, microphone, webcam, and cursor states remain visible, and locked, while recording.
-- [ ] Activate the recording control's pause action and confirm the timer stops advancing, then resume and confirm it advances again.
-- [ ] Activate the restart action while recording and confirm the current recording is discarded and a fresh recording begins.
-- [ ] Activate the cancel action while recording and confirm recording ends without opening an editor for the canceled take.
-- [ ] Confirm stopping opens the editor with the recorded screen asset loaded.
-- [ ] On Windows, stop once with system audio, microphone, webcam, and cursor all disabled and confirm the editor opens within a few seconds.
-- [ ] Record once with microphone only and confirm the resulting playback contains audible microphone audio.
-- [ ] Record once with system audio only and confirm the resulting playback contains audible system audio.
-- [ ] Record with microphone and system audio enabled and confirm both sources are audible and reasonably balanced.
-
-### Record mode and automatic zooms — v2.0.0
-
-Record mode is the editor's pre-flight panel for the HUD: it edits the same settings, and *Start recording* hands them over. The HUD is closed while the editor is open, so every check here that ends in a take goes through that hand-over.
-
-- [ ] On a first run, with no saved project (otherwise the editor reopens the most recent one), open the editor and confirm the empty state leads with *Record your screen*, followed by *Import a video* and an *Open project* link; activate *Record your screen* and confirm it opens the **Record** tab.
-- [ ] Confirm Record mode lists Source, System audio, Microphone (absent on macOS 13 and 14), Camera, Editable cursor, Auto-zoom after recording (only while Editable cursor is On), and Hide desktop icons (macOS and Windows only). Editable cursor and Auto-zoom are both absent when capture falls back to the browser (macOS or Linux without their native helper), as the HUD's cursor button is.
-- [ ] Turn Camera on and confirm a live preview; turn Microphone on and confirm its level meter moves when you speak; switch each device from its menu and confirm the preview or the meter follows.
-- [ ] Pick a source from the Source row and confirm its name shows on the row and on the preview's badge. On Linux the row is plain text, "Your system will ask what to share", with nothing to pick.
-- [ ] Activate *Cancel* and confirm the editor returns to Edit mode.
-- [ ] Activate *Start recording* and confirm the editor window closes, the HUD comes back with the same source, audio, camera and cursor settings, and the take starts without another click (through the source picker first when no source was picked).
-- [ ] With Editable cursor and Auto-zoom after recording On, click a few places during a take, stop, and confirm the editor opens with zoom regions already on the timeline at those clicks.
-- [ ] Turn Auto-zoom after recording Off, record again, and confirm the new take opens with no zoom region; restart the app and confirm the row is still Off.
-- [ ] Turn Editable cursor Off and confirm the Auto-zoom after recording row disappears; confirm a take recorded that way opens without automatic zooms.
-- [ ] On Windows, turn Hide desktop icons On, record a screen, and confirm the recording shows the wallpaper where the icons were, and that the icons are back when the take stops. On macOS, confirm the icons are absent from the recording while they stay on the desktop.
-
-  **On Windows, grant `wgc-capture.exe` once the take is running, before the first click.** The cover over the icons is a window of that helper, and computer-use minimizes every window it was not granted as soon as it brings an app forward. Ungranted, the icons come back at the agent's first click and stay for the rest of the take: that reads as a product defect and is not one (measured 2026-10-15 on v2.1.0-rc.1, Windows 11 26200). A user's own clicks never move the cover. The helper only exists while recording, so the step-4 batch cannot resolve it unless a take is already running.
+- [ ] Start the app and confirm the bar appears alone, at the place it had last time, with the last source, microphone and camera choices.
+- [ ] Drag the bar with a real mouse and confirm it follows the pointer and stays where it is dropped.
+- [ ] Choose *Area* on macOS, draw a region, and confirm it stays outlined with the rest of the screen slightly darker. Drag it and its handles, then click its size and type another one.
+- [ ] Quit and relaunch, and confirm the same region is outlined.
+- [ ] Choose *Window*, then *Entire screen*, and confirm the bar names what will be recorded.
+- [ ] Turn the microphone and the camera on and off. With no input or no camera attached, confirm the bar says so and the switch stays off.
+- [ ] Press *Record* and confirm the bar shows the time, pause, stop and discard, and the outline gets softer.
+- [ ] Pause and resume, and confirm the time and the finished file skip the pause.
+- [ ] Discard a take and confirm no project appears for it.
+- [ ] Stop and confirm the take opens in the editor as a new project, without automatic zooms.
+- [ ] Confirm the outline, the darkening, the bar and the camera preview are absent from the recording. Include the editor window in a take and confirm it is recorded.
+- [ ] Record once with the microphone only, once with system sound only and once with both, and confirm what is heard.
+- [ ] Hide the bar and bring it back from the tray icon. Relaunch while it runs and confirm no second bar appears.
 
 ### Webcam capture quality — v2.0.0
 
@@ -218,9 +172,7 @@ The lines that matter are `INFO: Native webcam format <W>x<H>@<F> (uncompressed|
 
 **During a take**
 
-- [ ] While a take runs, activate the gear and confirm the panel does not open. After the take, open it and confirm the choice is the one from before the take.
-- [ ] Open the gear, then start the take by a route that does not dismiss the panel first. The panel closes on any pointer press outside it, on `Esc` and when the HUD loses focus, so the record button closes it. If every route you try does, log `skipped: panel cannot be held open by real input`; `LaunchWindow.test.tsx` covers the guard. With the panel open in the take, activate another *Camera quality* choice. The checkmark does not move, the take goes on, and the camera does not stop: the last frame of the webcam file is live. The webcam file keeps the resolution chosen before the take, and `camQuality` in `recording-settings.json` is unchanged.
-- [ ] Choose 1080p in the gear, open the editor's Record mode, which has no quality choice of its own, turn Camera on, activate *Start recording*, and confirm the take's webcam file is 1080p.
+- [ ] While a take runs, confirm the camera quality cannot be changed. After the take, open the bar's menu and confirm the choice is the one from before the take.
 
 **No visible frame, on Windows with Media Foundation**
 
@@ -239,361 +191,47 @@ The helper waits up to 3 s for the camera's first visible frame before starting 
 
 - [ ] Take two recordings of one scene, holding a page of small printed text at arm's length: one at 640x480, from a camera that only offers 640x480 or from a release older than #875, and one at 1080p or 4K. Add a Full Camera segment over the same moment in each project, export MP4 at 1080p, extract a frame with `ffmpeg -ss <t> -i <export> -frames:v 1 frame.png`, and view both at 100%. The 1080p take resolves the text and the 640x480 take, upscaled about threefold, does not. With neither reference at hand, log `skipped: no 640x480 reference`.
 
-### Recordings folder, disk space, microphone — post-2.0.0
+### Recordings folder and disk space — post-2.0.0
 
-- [ ] In Record mode, confirm the last row is *Recordings folder*, showing the folder's name and its full path on hover; activate it and confirm the native picker "Choose a recordings folder" opens.
-- [ ] Pick another folder, record a take, and confirm the file lands there. Restart the app and confirm the row still shows that folder.
-- [ ] After the change, open a project recorded before it and confirm its take still loads (d029d6952).
-- [ ] Confirm *Reset to default* appears only while a custom folder is set, and that it brings takes back under `userData/recordings`.
-- [ ] Delete the custom folder and confirm the next take recreates it. Point it at a removable drive, unplug it, start a take, and confirm the toast "Can't reach the recordings folder …" with no take started.
-- [ ] Confirm the row refuses a change while a take is running.
-- [ ] Point the recordings folder at a volume with less than 500 MB free (a small VHD or disk image) and confirm a start from the HUD, from Record mode and from a voice-over each refuses with "Not enough disk space to start recording (only … MB free)".
-- [ ] With no audio input listed by the OS, turn the microphone on from the HUD and from Record mode and confirm each refuses with "No microphone found" and stays off (#995).
-- [ ] Save the microphone as on, unplug the input, start a take, and confirm it records without the microphone, shows "No microphone found" and shows the toggle off. On macOS, Restart that take and confirm the next one starts.
-- [ ] Double-click the microphone toggle quickly and confirm the second click takes the first back: the microphone stays off.
-- [ ] Make a Restart's next take fail to start (the reliable way: fill the recordings volume below 500 MB during the take, so the disk check refuses it) and confirm "The new recording could not start. The previous one was deleted.", with no 0-byte `recording-<id>.mp4` left in the recordings folder. Run it on each platform: the fix covers macOS, Windows, Linux and the browser recorder.
+The app has no control for the folder; it uses the one saved in the profile.
 
-## Editor opens and loads the project
+- [ ] With a saved folder on a removable drive, unplug it, start a take, and confirm "Can't reach the recordings folder …" with no take started.
+- [ ] With a saved folder on a volume with less than 500 MB free, confirm the start is refused with "Not enough disk space to start recording …".
 
-- [ ] Confirm the editor opens after a successful stop, in Edit mode, with the expected project title and asset and a "Recording added to a new project" toast.
-- [ ] Confirm `[data-testid="preview"]` is present and its current-time value starts at the beginning of the project.
-- [ ] Confirm the loaded video is visible in the preview rather than an empty state or broken-video state.
-- [ ] Confirm the timeline contains a clip for the recorded or imported asset.
-- [ ] Activate the project name ("Rename project"), enter a new non-empty title, and confirm the title changes.
-- [ ] Confirm the dot after the project name reports "Saved" on hover after the rename: edits are saved as they land, with no save step.
-- [ ] Switch among the Media, Edit, and Record tabs and confirm each selected tab visibly changes state.
-- [ ] Return to Edit after visiting Media and Record and confirm the preview, timeline, and inspector are back and usable. Media shows the media library over a short arrange-only timeline; Record shows its settings panel and no timeline.
-- [ ] In Edit mode, activate the *Chat panel* button in the top bar and confirm the chat panel opens or closes without changing the project.
-- [ ] Hover the timeline toolbar, the top bar (chat panel, undo, redo), the inspector rail and the Record mode rows with real mouse moves. Confirm each icon-only control names itself in one tooltip and shows no native one beside it, that the Add buttons, Play or Pause, Undo, Redo and Send show your own key as a chip, and that no tooltip covers the next control you would reach for (the rail opens its tooltips to the left).
-- [ ] Resize the chat panel by its visible divider and confirm the preview area resizes without moving the timeline content.
-- [ ] Resize the timeline by its visible top divider and confirm the timeline height changes without a layout crash.
+## Editor
 
-## Transport and preview
+`npm run test:workspace` and `npm run test:tracks` cover most of this on synthetic media. The checks here need a real take or a real mouse.
 
-The transport sits in the timeline header: Play (which becomes Pause) and the time readout, nothing else. The ruler seeks, and Left / Right step 1/60 s.
+- [ ] Open a real take with a camera and confirm the picture, the camera and the sound are there and stay together to the end.
+- [ ] Play, pause, step with the arrows, press Home and End, and click the ruler. Confirm the picture and the playhead agree.
+- [ ] Play across several clips and across a cut, and confirm there is no black frame or repeated sound.
+- [ ] Pinch and hold Cmd and scroll over the timeline, and confirm it zooms around the pointer.
+- [ ] Point at a cut, a zoom, a layout and a component, and confirm each says what it is. Press *Show cuts* and confirm the removed parts open.
+- [ ] Double-click the take and confirm it splits into screen, camera and sound.
+- [ ] Add a second camera or microphone recorded with the take through *+ Track* and by dropping the file, and confirm it lines up.
+- [ ] Add a component, double-click it, change its text, and confirm the picture changes. Undo and redo it from the keyboard and from the menu.
+- [ ] Let an agent write `edit.json` while the window is open and confirm it follows. Write invalid JSON and confirm the top bar names the problem and the last good picture stays.
+- [ ] Switch projects from the project name and confirm each keeps its playhead.
+- [ ] Use each entry of the File menu: Open, Open example, Export, Save a portable copy, Show edit.json in Finder, and automatic transcription.
 
-- [ ] Activate *Play* (also `Space`, or the key you set in the shortcuts dialog) and confirm `[data-testid="preview"]` changes `data-is-playing` from `false` to `true`.
-- [ ] Activate *Pause* and confirm playback stops and the preview reports `data-is-playing="false"`.
-- [ ] Confirm the transport time readout advances while playback is running.
-- [ ] Confirm the playhead advances with the video instead of remaining at its starting position.
-- [ ] Seek while paused and confirm the preview frame changes to the selected time.
-- [ ] Seek while playing and confirm playback continues from the new time without a visible stuck frame.
-- [ ] While paused, press Left and Right and confirm the playhead and the preview step back and forward by 1/60 s.
-- [ ] **post-2.0.0** — Play past the last clip and confirm the preview holds the last clip's own last frame instead of wrapping to the first clip, and that a later seek shows the right clip (#997).
-- [ ] Play through the end of the last clip and confirm playback stops at the total time and `data-is-playing` returns to `false`.
-- [ ] With a webcam recording, confirm the webcam picture-in-picture appears aligned with the screen content.
-- [ ] Add a full-camera segment, scrub into it, and confirm the webcam grows to fullscreen then returns at the segment end.
-- [ ] Confirm the preview's webcam, cursor, background, and region effects remain synchronized while scrubbing.
+## Captions
 
-## Timeline navigation (pan, zoom, scrub)
+An agent or `don captions` turns captions on; the window has no control for them.
 
-- [ ] Confirm the timeline ruler displays time labels from the project start through its duration.
-- [ ] Click a position on the ruler and confirm the playhead and preview seek to that time.
-- [ ] Drag across the ruler or timeline track and confirm the playhead follows the pointer.
-- [ ] Hold `Ctrl` while scrolling over the timeline and confirm the timeline zooms around the pointer position.
-- [ ] Hold `Shift` while scrolling over the timeline and confirm the visible time range pans without changing the project.
-- [ ] Confirm the playhead remains aligned with the ruler and clip positions after zooming and panning.
-- [ ] Drag the navigator window and confirm the main timeline follows its visible range.
-- [ ] Drag a navigator handle and confirm the visible range narrows or widens without changing clip data.
-- [ ] Confirm an empty-area click clears any selected region and closes its selection inspector.
-- [ ] Confirm the reworked ruler keeps readable labels at the narrowest and widest zoom levels rather than colliding or disappearing.
-- [ ] Confirm the playhead stays exactly on the time it reports after zooming, panning, and resizing the timeline.
-- [ ] Rename the project, save it with `Ctrl/Cmd+S`, and toggle the export button's availability, and confirm the top bar keeps its layout instead of reflowing on each state change.
-
-## Clip operations
-
-- [ ] Switch to the Media tab and confirm the project asset appears as a card with its file name, duration, and size.
-- [ ] Drag a listed media asset onto the timeline strip below and confirm a new clip appears.
-- [ ] Click an asset card, activate *Add to timeline* in its detail pane, and confirm a clip is appended with an "Added <name> to the timeline" toast.
-- [ ] Click a clip and confirm it receives a selected visual state.
-- [ ] Drag a selected clip before another clip and confirm the clip order changes.
-- [ ] Double-click a clip and confirm the *Edit clip* dialog opens; confirm its "Edit start and end" pencil on the clip card opens the same dialog.
-- [ ] Drag the "Adjust clip start" grip in *Edit clip* and confirm "Trim range" and "Final duration" change.
-- [ ] Drag the "Adjust clip end" grip and confirm "Trim range" and "Final duration" change.
-- [ ] Pick a ratio preset in *Edit clip* and confirm the crop frame snaps to it and keeps that shape while a corner is dragged; *Free* unlocks it.
-- [ ] Change the crop or the grips, press *Apply*, and confirm the preview and the clip reflect it; confirm *Cancel* leaves the clip unchanged.
-- [ ] Select a clip and activate "Delete clip"; confirm only that clip is removed.
-- [ ] Select a clip, use the configured copy and paste shortcuts, and confirm a duplicate clip appears.
-- [ ] **post-2.0.0** — Duplicate a clip carrying a zoom, a speed region, an annotation and a Full Camera region, and confirm the copy carries all four; imported audio is not copied, by design (#1011).
-- [ ] **post-2.0.0** — In *Edit clip*, confirm the trim bar has a playhead at the clip's in-point and the crop preview shows that frame on opening, not black. Click and drag along the bar and confirm the preview follows, the playhead stays inside the kept range, a trim grip dragged across it pushes it along, and scrubbing alone leaves *Apply* disabled.
-- [ ] With two or more clips on the timeline, activate the inspector rail's *Edit clip* button and confirm a "Choose a clip to edit" menu lists the clips with their time ranges and opens *Edit clip* for the one picked. Only one clip can be selected at a time.
-
-## Regions (trim/skip, zoom, speed, annotation)
-
-The timeline toolbar adds each kind at the current time: *Add a zoom* (`Z`), *Add a trim* (`T`), *Add a speed change* (`S`), *Add text, an arrow, an image or a blur* (an annotation, `A`), *Add Full Camera* (`C`, offered only in a project with a camera). The key shown in each tooltip is your own binding. Selecting a pill opens its settings in the inspector.
-
-- [ ] Drag a trim region's left edge and confirm its start time changes.
-- [ ] Drag a trim region's right edge and confirm its end time changes.
-- [ ] Scrub across a trim region and confirm the preview skips the marked interval during playback.
-- [ ] Select a trim, activate *Bring this part back* in its inspector, and confirm the interval is restored.
-- [ ] Activate *Add a zoom at the current time* and confirm a zoom region appears.
-- [ ] Select the zoom region and pick each level in the *Zoom level* row, then type one in the field beside it; confirm the preview scale follows. Levels deeper than the recording can take without blurring are not offered, and a typed value out of range answers "Zoom goes from 1× to …×".
-- [ ] Drag the zoom focus point in the preview and confirm the zoom follows the new focus.
-- [ ] Change the zoom's *3D camera* among Off, 3D Orbit, Screen turned left and Screen turned right, and confirm the preview orientation changes; with 3D Orbit under Auto focus, move the cursor or click from one side of the recording to the other and confirm the screen turns to that side; under Manual focus, drag the focus point to one side and confirm the camera settles on that side and stays there while the cursor moves.
-- [ ] With the cursor hidden (Cursor facet, *Show cursor* off) and the zoom under Auto focus, confirm 3D Orbit is not offered; switch the zoom to Manual focus and confirm it is.
-- [ ] Set a zoom region's *Focus mode* to Auto and confirm its focus follows cursor telemetry across the whole region.
-- [ ] Use *Auto-enhance* → *Automatic zooms* and confirm it adds suggested zoom regions when cursor telemetry supports suggestions, or says why not ("No room for automatic zooms" on a take whose zooms were already placed after recording).
-- [ ] Select a zoom region and activate *Delete zoom* in the inspector; confirm it disappears from the lane.
-- [ ] With a zoom, a speed, a trim, an annotation and a Full Camera region on the timeline, plus an imported audio track and captions, activate *Clear timeline* (the eraser button at the end of the toolbar, after *Add Full Camera* and a divider, or after the last add button when there is no camera; both are absent while no region exists) and confirm every region disappears in one step while the clips, the audio track and the captions stay, and one `Ctrl+Z` brings all the regions back.
-- [ ] Activate *Add a speed change at the current time* and confirm a speed region appears.
-- [ ] Pick each speed in the *Playback speed* row (0.5×, 1×, 1.5×, 2×, 4×) and confirm the lane label and preview timing change.
-- [ ] Enter a custom speed in the *Custom speed* field, commit it, and confirm the value is kept, with no preset pressed.
-- [ ] Play across a speed region and confirm the preview reflects the region's speed.
-- [ ] Select a speed region and activate *Delete speed region*; confirm normal speed returns.
-- [ ] Activate *Add text, an arrow, an image or a blur at the current time* and confirm an annotation region appears.
-- [ ] Select a text annotation, replace its text, and confirm the new text appears in the preview, its box fitted to the text.
-- [ ] Change the text's size (24, 32, 48, 72 or typed), its colour, and its *Background* plate (None, Dark, Light); confirm each change is visible in the preview and that the text stays readable on every plate.
-- [ ] Pick each *Text animation* (the row labelled "Select animation") and confirm the animation runs when the playhead enters the region.
-- [ ] Switch the annotation's type to Image, upload a supported image (JPG, PNG, GIF or WebP), and confirm the image appears in the preview.
-- [ ] Switch the type to Arrow, change its direction, colour and thickness, and confirm the arrow changes.
-- [ ] Switch the type to Blur, change its blur type (Smooth, Mosaic) and shape (Rectangle, Oval), and confirm the selected area is obscured.
-- [ ] Drag a text, image or arrow annotation in the preview, over the padding too, and confirm its position persists when the playhead leaves and returns; confirm a blur annotation cannot leave the footage it hides.
-- [ ] Select an annotation and activate *Delete annotation*; confirm it disappears from the preview and lane.
-- [ ] Use undo and redo after adding, editing, and deleting at least one region and confirm each operation restores the prior state.
-
-### Modifiers under a trim — post-1.10.0
-
-A trim is skipped during playback but the playhead can still be parked on it. Both halves of this are preview-only — the render still cuts.
-
-- [ ] Park the playhead inside a trim and confirm the preview shows **the frame that is actually at that time**, not the first frame of the next kept segment.
-- [ ] Draw a zoom that lies **entirely** inside a trim, park the playhead on it, and confirm the zoom fires in the preview.
-- [ ] Repeat with an annotation and with a Full Camera segment entirely under a trim.
-- [ ] Confirm a region that merely **overlaps** a trim without being contained by it behaves as an ordinary region — this is not the same case, and testing it instead is the easy way to record a false failure. Check the saved spans rather than the pills, which look identical at normal zoom.
-- [ ] Confirm a zoom under a trim plays dry: full strength on its own span, with no ease-in reaching the kept frames beside the cut.
-- [ ] Confirm speed regions under a trim are **not** emitted — a still frame has no rate to show.
-- [ ] Export the range and confirm the trimmed span is absent from the output: the modifiers showing in the preview must not resurrect the cut frames.
-- [ ] **post-2.0.0** — Put a trim inside a Full Camera segment and confirm the webcam stays full across the cut, in the preview and in an export, instead of shrinking back to its corner around it.
-
-### Zoom transitions and region editing — post-2.0.0
-
-The zoom pill now shows only the hold; its move-in and move-out are drawn beside it as faint trails, on the speed-aware clock (#1028).
-
-- [ ] Add a zoom and confirm a trail before and after its pill, with the tooltips "Zoom-in: the view moves in until the zoom starts" and "Zoom-out: the view moves back out after the zoom ends".
-- [ ] Drag the zoom, then a trim and a speed pill near it, and confirm the trails follow live.
-- [ ] Put a trim across a trail and confirm that part is hatched, with "A trim removes … s of the zoom-in. The export jumps at the cut."; do the same with a clip junction and confirm "A clip junction removes …". Confirm the end of the timeline does not count as a junction.
-- [ ] Place two zooms at most 1.5 s apart and confirm one pan trail joins them ("Pan: the view moves straight to the next zoom") and the preview pans in about a second; put a trim between them and confirm the chain breaks into an out and an in.
-- [ ] Make two look-alike regions touch on one clip so they show as one pill, click one half, change it, and confirm only that region changes and the pill splits (#1017).
-- [ ] Drag a zoom and a speed pill into a neighbour and confirm each stops flush and keeps its length; resize one into a neighbour and confirm it stops there (#1008). Annotations may overlap and move to another layer without changing the neighbour. Camera passages now form a layout partition: exercise their shared boundaries rather than expecting an independently draggable Full Camera body.
-
-## Modifiers are anchored to clips — v1.8.0
-
-Zoom, speed, annotation, and full-camera regions are stored against a clip in that clip's own source time, not at an absolute ruler position. See [timeline-model.md](../architecture/timeline-model.md). These checks exist because the failure mode is silent: the pill stays where it was drawn while the effect fires somewhere else.
-
-- [ ] Draw a zoom wholly inside one clip, reorder that clip to another position, and confirm the zoom travels with the clip and keeps its length.
-- [ ] Confirm the moved zoom still fires over the same picture content, not at the ruler position it originally occupied.
-- [ ] Draw a region across a boundary between two clips, move one of those clips away, and confirm the region splits into one pill per clip instead of remaining one pill at the old position.
-- [ ] Put the two clips back side by side and confirm the fragments render as a single pill again.
-- [ ] Confirm two regions of the same kind with identical properties that touch display as one pill.
-- [ ] Change one of the two merged regions and confirm the pill separates into two.
-- [ ] Drag a zoom pill into a neighbouring zoom with a different level and confirm it clamps at the neighbour's edge and the neighbour does not move.
-- [ ] Confirm the same repel behaviour for two speed regions with different speeds.
-- [ ] Add a trim inside a clip that a zoom already covers and confirm the covered part is hidden without shifting any later region on the ruler.
-- [ ] Confirm the ruler still shows the trimmed span occupying its place while playback skips it.
-- [ ] Delete a clip and confirm modifiers anchored only to that clip disappear while modifiers on other clips are untouched.
-- [ ] Duplicate a clip and confirm its modifiers are duplicated with the copy.
-- [ ] Change a clip's in and out points in the Edit Clip dialog and confirm anchored modifiers clamp to the new range rather than drifting past it.
-- [ ] Select a zoom, copy it with the configured copy shortcut, move the playhead, and paste; confirm the "Region copied" and "Region pasted" toasts and a new zoom at the playhead with the copied length, level, 3D camera and focus, anchored to the clip it lands on.
-- [ ] Repeat the copy and paste for a speed region, a text annotation, and a trim (a trim pastes as a new trim of the copied length).
-- [ ] Copy with nothing selected, and paste before anything was copied, and confirm neither changes the project.
-- [ ] Save, reopen the project, and confirm every modifier is still on the same clip content after the reorder performed above.
-- [ ] Zoom and pan the timeline and confirm each pill's span still matches the time at which its effect fires in the preview.
-- [ ] Export a short range that covers a reordered clip and a trim, and confirm the exported frames agree with the preview about where each modifier fires.
-
-## Imported audio and voice-over — post-1.10.0
-
-Audio is a **clip-anchored** region on its own lanes, not a free-floating pill: a track travels
-with the clip it was placed over through reorder, trim and delete. One user-visible track can be
-stored as several fragments (one per clip it covers) that share a `trackId`; the lane draws them
-as one pill, and each fragment's `offsetMs` is advanced so a bed spanning a cut does not restart
-at the boundary. Most defects in this area are that seam, so prefer a project with **at least two
-clips** and place a track across the junction.
-
-Two things here cannot be judged from the preview alone and need an exported file: the mix and
-the fades. Export and probe.
-
-- [ ] Import an audio file and confirm it appears as a pill on an audio lane with a waveform, and that a clip lane above is unchanged.
-- [ ] Confirm the pill's label names the imported file rather than the project or the primary asset.
-- [ ] Play the project and confirm the imported audio is heard **over** the recording rather than replacing it.
-- [ ] Open the track's inspector and confirm output level (gain), fade-in, fade-out, loop and mute controls are present.
-- [ ] **v2.0.0** — Confirm a newly imported music track starts at -18 dB with 1 s fades, and that its inspector's *Reset audio* returns to those values. Play it under speech and confirm the music dips while the voice speaks, in the preview and in the export (about 10 dB in the file).
-- [ ] Change the gain and confirm the change is audible in the preview; export and confirm the same level in the file.
-- [ ] Mute the track, confirm silence in the preview, and confirm the exported file has that track absent rather than merely quiet.
-- [ ] Set a fade-in and a fade-out, then **export and inspect the waveform of the result** — the ramps must be at the track's own edges. A fade timed to the end of the programme instead of the end of the track is the specific defect here.
-- [ ] Import a music track whose requested span runs **past the end of the programme**, then move it so it overhangs and repeat after shortening the final video clip. Export: playback must stop at the last frame without pulling the music's fade-out forward. Automatic clipping must retain the requested tail through save/reopen; a music right-edge trim explicitly chooses a new fade edge. Compare with that explicit trim to confirm the fade itself still works.
-- [ ] Enable loop on a track shorter than its span and confirm it repeats to fill the span, in the preview and in the export.
-- [ ] Drag a track across a clip boundary and confirm it plays continuously across the junction, with no restart or click at the seam.
-- [ ] Reorder the clips underneath a track and confirm the track follows the clip it was placed over rather than staying at its ruler position.
-- [ ] Trim away a stretch under a non-looping voiceover and confirm the corresponding speech is cut with the picture — the words after the cut must stay aligned. Repeat with imported music: the bed continues in programme time, without jumping ahead by the removed source duration or restarting at the cut.
-- [ ] Put a speed region under a track and confirm the track is **not** time-stretched with the picture, and that it still starts where it did.
-- [ ] Delete the clip a track is anchored to and confirm the track goes with it rather than being left pointing at nothing.
-- [ ] Drag a pill's edge and confirm the **ghost** of the rest of the file is drawn around it, and that the edge stops at the file's bounds instead of running past them.
-- [ ] While dragging an edge, confirm the readout shows `in → out / length` and that the numbers move with the drag.
-- [ ] Hold `Alt` and drag a pill's body: confirm the media slides **inside** a span that does not move, and that the rate follows the file rather than the timeline — a four-minute bed must be traversable without dragging four minutes of ruler.
-- [ ] Focus an audio pill and press `Space`: confirm it selects the pill **without** also toggling playback.
-- [ ] Record a voice-over against the timeline and confirm the timeline's own audio is silenced for the take, then audible again afterwards.
-- [ ] Confirm the recorded take lands on the voiceover lane at the playhead and plays back.
-- [ ] **Restart the app, reopen the project, and confirm the imported audio still loads.** Approval to read a file outside the recordings directory is granted by the picker for the session and by the project on load; if that second grant regressed, the waveform is empty and the track is silent only after a restart, which is why this check has to follow one.
-- [ ] Ask the assistant to add a music bed and confirm it places one on the correct lane; ask it to remove it and confirm the pill and its asset both go.
-
-## Transcript and captions
-
-The transcript is the inspector's Transcript facet. Captions have no facet of their own: the facet's *Captions* button opens their settings in place of the transcript.
-
-- [ ] With no transcript, confirm the Transcript facet offers *Transcribe now* instead of showing an empty editor.
-- [ ] Start transcription for the loaded asset and confirm a visible in-progress state appears.
-- [ ] Confirm a completed transcription displays words in timeline clip order.
-- [ ] Click a transcript word and confirm the playhead seeks to that word's start.
-- [ ] Play the project and confirm the current word receives the cue highlight as playback advances.
-- [ ] Place the caret in the transcript and press `Backspace` or `Delete`; confirm the affected word becomes marked as skipped rather than disappearing from the transcript.
-- [ ] Hover a skipped word and activate its restore control (`Restore "<word>"`); confirm the word is kept again.
-- [ ] Activate *Captions* in the Transcript facet and confirm the caption settings open in place of the transcript.
-- [ ] Toggle *Show captions* and confirm captions appear or disappear in the preview; with no transcript, confirm the toggle is unavailable.
-- [ ] Pick each *Style* (Classic, Bold, Minimal, Light), then under *Customize* change the font, Bold, size, text colour, background plate and its opacity; confirm each committed change is visible.
-- [ ] Pick a language beside *Translate*, run it with a configured provider, and confirm translated captions appear, with a *Display* row to switch languages.
-- [ ] Switch *Display* back to "Original (transcript)" and confirm the source transcript returns.
-
-### Local transcription and captions — v1.8.0
-
-- [ ] Confirm the transcript pane states that transcription runs locally and that no upload occurs when it is started.
-- [ ] With the Whisper helper binary absent, activate the transcribe action and confirm the UI reports why nothing happened, and that the main-process log carries exactly one matching `[stt]` line. The failure now reaches a toast (`transcriptionStore.ts`) and the log (`whisperServer.ts`), but the sentence shown is one the app writes for itself — `whisper-stt-server binary not found; build it via scripts/build-whisper-stt.sh`, produced before any helper process starts — so it points a packaged-build user at a script they do not have. Helper stderr is a separate source, and only ever for a helper that did start. Verify against a build whose helper was deliberately not packaged, not only against a working one.
-- [ ] Run transcription in the packaged build and confirm the model is fetched or reused without an error about a missing cache directory.
-- [ ] Confirm a second transcription reuses the cached model instead of downloading it again.
-- [ ] Confirm the completed transcript reports the detected language on the asset's card in the Media tab.
-- [ ] Choose an explicit language under *Regenerate as* on that card, regenerate, and confirm the new transcript replaces the old one with its own word timings.
-- [ ] Confirm word timings are monotonic: click several words in order and confirm each seek lands later than the previous one.
-- [ ] Confirm silent stretches appear as a silence span with its duration rather than as missing text.
-- [ ] Activate a silence span's trim control and confirm a trim appears on the timeline covering that interval.
-- [ ] Restore that silence from the transcript and confirm the trim is removed.
-- [ ] Confirm transcription is unavailable with a clear message rather than a crash when the app runs outside Electron.
-- [ ] Translate captions, then delete the translation, and confirm the original transcript text and timings are unchanged.
-- [ ] Confirm a project carrying caption annotations from the old feature reports them and offers to remove them.
-- [ ] Play across a zoom region with captions on and confirm the captions stay in the frame instead of scaling and drifting with the zoom.
-- [ ] Export that range and confirm the exported frames show the same caption placement as the preview.
-
-### Caption placement — post-1.10.0
-
-Captions are placed by an **anchor and a margin**, not by an invisible band: `anchorV` (top/bottom) with `insetY`, and `anchorH` (left/center/right) with `insetX`. The margin is reserved on the anchored side and applies to the plate, not the text, so it is measurable in an exported frame. Projects from before this change migrate their `insetX`.
-
-- [ ] Open the caption settings (Transcript facet → *Captions*), enable captions, and seek to a moment with speech; confirm a caption renders with its plate.
-- [ ] Confirm *Position* is a grid of six anchors, the camera position's minus its middle row: Top left, Top, Top right, Bottom left, Bottom, Bottom right.
-- [ ] Choose a top anchor and confirm the caption moves to the top of the frame and the slider relabels to "Distance from top".
-- [ ] Choose a left anchor and confirm the caption band moves to the left edge with its margin, and that a second slider reads "Distance from left"; choose a centre anchor and confirm that slider is absent.
-- [ ] Drag the distance slider to each extreme and confirm the caption reaches the true frame edge rather than stopping short at an invisible band boundary.
-- [ ] Pick a *Style*, change the size under *Customize*, and confirm no style shows as selected any more; pick the style again and confirm its look returns.
-- [ ] **Export a frame and measure the plate's edge against the inset**: with `insetX: 10` on a 1920-wide output, the plate's left edge is at x=192. Measure the exported frame, not the preview screenshot.
-- [ ] Confirm the plate's margin is reserved on the *anchored* side — a right-anchored caption keeps its margin on the right as the text grows.
-- [ ] Open a project saved before this change and confirm its captions land where they did, with `insetX` migrated rather than reset.
-- [ ] Play across a zoom with captions on and confirm the captions do not scale or drift with the zoom, in the preview and in the export.
-
-### Transcript word editing and insertion — post-1.10.0
-
-Three gestures on the word stream: **double-click** corrects a word, **Backspace** cuts it from
-the film, and **typing between two words** adds one. The third is DEV-ONLY and must be absent
-from a packaged build — see the gate check at the end of this section, and run it against a
-packaged build, not a dev one.
-
-An added word is **a clip**, not a pause: the clip it lands in is cut in two and a generated clip
-goes between the halves, on its own asset with its own file. Until there is TTS that file is a
-**test pattern over noise** — deliberately unmistakable, because a held frame is indistinguishable
-from a decoder stuck at the end of a clip. So "the picture froze" is not a pass here: the mire
-must be visible, and at the insertion point rather than at the end of the clip.
-
-- [ ] Double-click a transcribed word, type a correction, commit it, and confirm the word changes in the pane and in the captions.
-- [ ] Confirm the correction survives re-transcribing the same asset, with the same timings.
-- [ ] Place the caret between two words, type, and confirm an **amber clip** appears on the timeline at that moment — not at the end of the clip.
-- [ ] Play across it and confirm the mire is on screen for the inserted stretch and the noise is audible, then the recording resumes exactly where it stopped.
-- [ ] Confirm the words **after** the insertion still line up with the picture: scrub to a later word and confirm the playhead lands on it, and that its caption appears at that moment and not earlier.
-- [ ] Confirm the inserted text gets a caption line **of its own**, over its own media, rather than being glued to the line before it.
-- [ ] Double-click the inserted word and make the text **longer**: confirm the amber clip grows and the film grows with it.
-- [ ] Make the text **shorter** and confirm the clip shrinks back — both directions, not only the one that is easy to see.
-- [ ] Delete the inserted word from the transcript and confirm the clip is one clip again, at its original length, with the recording continuous across the join.
-- [ ] Insert again, then **drag the amber clip elsewhere on the timeline** and confirm the two halves rejoin behind it, exactly as deleting it does.
-- [ ] Zoom out until the amber clip is a few pixels wide, select it, and confirm its edit and delete controls appear beside the clip rather than being clipped away inside it.
-- [ ] Confirm the amber clip behaves as an ordinary clip: it can be selected, moved, cropped and deleted from the timeline, and deleting it there removes the word from the transcript too.
-- [ ] Export a project containing an insertion and confirm the mire and its noise are in the exported file at the right moment and for the right duration.
-- [ ] On the **voice-over** lane, insert a word into a take: confirm the take splits, the generated audio plays between the halves, and the take's later content moves later by that much.
-- [ ] Confirm that insertion did **not** lengthen the film — the clips decide the length, and a take pushed past the last frame is clamped at export.
-- [ ] Insert a word into the **film** while a take is laid over it, and confirm the take's own span is unchanged: it keeps talking against a picture that has slid.
-- [ ] Ask the assistant to correct a misheard name and confirm it does; ask it to rewrite an **inserted** word and confirm it refuses with a reason rather than resizing generated media.
-- [ ] **Against a packaged build**: confirm typing between two words does nothing, that double-clicking an amber word does not open an editor, and that the transcript hint does not advertise adding words. Correcting an ordinary word must still work — that one ships.
-
-### Names and terms, transcript undo — post-2.0.0
-
-- [ ] In the Media tab, select a source and confirm its transcript card has a *Names and terms* field above *Regenerate as*, empty by default.
-- [ ] Type a rare name the take says, click *Regenerate* (↻) straight away without leaving the field, and confirm the new transcript spells it right, keeps its opening words and is not in Title Case.
-- [ ] Undo once and confirm the field gets its previous text back; switch projects and confirm the field is per project.
-- [ ] With focus in the transcript, cut a word with `Backspace`, press `Ctrl/Cmd+Z`, and confirm the cut is undone (#1012); inside a word being edited, confirm `Ctrl/Cmd+Z` still undoes typing.
-
-## AI chat and providers — requires a configured provider
-
-- [ ] In Edit mode, open the chat panel with the top bar's *Chat panel* button and confirm the chat surface appears.
-- [ ] Confirm the chat header shows controls for AI settings, history, and a new conversation.
-- [ ] Send a short request and confirm the user message appears in the conversation.
-- [ ] Confirm the provider returns an assistant response without an unhandled error.
-- [ ] Open the model picker and confirm the active model is visibly selected.
-- [ ] Change the reasoning effort when the configured provider supports it and confirm the chosen value remains selected.
-- [ ] Run an edit request that creates a supported timeline change and confirm the applied operation is visible in the conversation.
-- [ ] Use the conversation rewind control by its `aria-label` and confirm the rewind confirmation surface appears.
-- [ ] Confirm a rejected or canceled rewind leaves the timeline unchanged.
-- [ ] Open AI settings and confirm the provider list, connection status, and configuration form load.
-- [ ] For an API-key provider, enter a key and confirm the provider becomes connected without displaying the raw key afterward.
-- [ ] For a device-flow provider, confirm the challenge panel shows a user code and an Open login page action.
-- [ ] Open conversation history and confirm the current conversation is listed.
-- [ ] Start a new conversation, switch back to the prior one, and confirm each conversation retains its own messages.
-- [ ] Rename a conversation with its visible rename control and confirm the new title appears.
-- [ ] Delete a conversation with its visible delete control and confirmation prompt, then confirm it no longer appears.
-- [ ] **post-2.0.0** — Hold two conversations in a project, quit the app right after a reply lands, relaunch, and confirm both conversations and that last reply are still in *Conversation history*.
-- [ ] **post-2.0.0** — Switch to another project and confirm the history lists only its conversations; delete a project and confirm its `<projectId>.chat.json` beside the project file goes with it.
-
-## Chat-driven editing — v1.8.0, requires a configured provider
-
-The agent may only call the fixed tool set in [ai-agent.md](../architecture/ai-agent.md); it never writes the document freehand. These checks are about the edit actually landing on the timeline, the turn being one undo unit, and a failed turn leaving the project intact.
-
-- [ ] With no provider connected, open the chat and confirm the "bring your own AI" welcome view appears with the composer disabled instead of an error.
-- [ ] Connect a provider and confirm the same panel becomes a usable conversation without restarting the app.
-- [ ] Ask the agent to cut the silences and confirm the result appears as trim regions on the timeline rather than as rewritten clips.
-- [ ] Confirm the seekable duration after that edit still reaches the full recording, so the trims are reversible.
-- [ ] Ask for a zoom on a described moment and confirm a zoom pill appears at approximately the requested time and the preview scales there.
-- [ ] Ask for a speed change over a described range and confirm a speed region appears with the requested factor.
-- [ ] Ask for a text annotation and confirm it appears in the preview with the requested text.
-- [ ] Ask for a full-camera segment and confirm the region appears and the camera fills the frame while it plays.
-- [ ] Confirm each applied operation is summarized in the conversation and that the number of summarized operations matches what the timeline gained.
-- [ ] Ask the agent to remove one of the modifiers it created and confirm that modifier alone disappears.
-- [ ] Ask the agent to restore the full timeline and confirm the trims it added are gone.
-- [ ] Confirm modifiers created by the agent are anchored like hand-drawn ones: reorder a clip and confirm they travel with it.
-- [ ] After a turn that applied several operations, undo once and confirm the whole turn reverts as a single unit rather than one tool call at a time.
-- [ ] Redo and confirm the whole turn returns.
-- [ ] Ask for something outside the tool set and confirm the agent explains rather than silently doing nothing or leaving an invalid document.
-- [ ] Send a request while the project has no asset and confirm a clear response instead of an unhandled error.
-- [ ] Use the rewind control on an earlier user message, confirm in the dialog, and confirm the timeline, the conversation tail, and the later checkpoints all roll back together.
-- [ ] Cancel a rewind at the confirmation dialog and confirm both the timeline and the conversation are untouched.
-- [ ] Confirm the context badge shows a percentage and that its tooltip reports used and budget tokens.
-- [ ] Activate the compact button (*Summarize earlier messages to use less context*) on a conversation with enough history and confirm the success message appears and the context percentage drops. Original messages and tool cards remain visible; the summary is stored separately for subsequent requests rather than replacing the conversation with an earlier-context bubble.
-- [ ] Activate the compact button on a short conversation and confirm the "not enough history" message rather than a failure.
-- [ ] Confirm a compaction failure reports an error and leaves the conversation history unchanged, then restore the connection and retry.
-- [ ] Use the copy control on an assistant message and confirm the message text reaches the clipboard.
-- [ ] Open the timeline toolbar's *Auto-enhance* menu, choose *Smart cuts* (it needs a transcript), and confirm the chat panel opens with the prompt prefilled and sent through the normal send path.
-- [ ] Confirm the edit produced by that auto-enhance request can be rewound like any other turn.
-- [ ] Choose *Smart cuts* with no provider connected and confirm the setup view appears instead of a failed send.
-- [ ] Choose *Automatic zooms* and confirm it adds zooms without involving the provider.
-- [ ] **post-2.0.0** — Ask the agent to remove the filler words, then to cut a quoted phrase, and confirm the words are struck in the transcript and that consecutive words became one trim, with no sliver kept between them.
-- [ ] **post-2.0.0** — Ask for a zoom "with the screen turned left", then a 3D orbit, and confirm the zoom's *3D camera* row shows *Screen turned left*, then *3D Orbit*.
-- [ ] **post-2.0.0** — Ask for a vertical 9:16 format and confirm the aspect ratio changes with text annotations kept in place; ask for a title and confirm its box is fitted to the text, styled as the inspector would.
-- [ ] **post-2.0.0** — Ask to stretch a region into its neighbour and confirm the agent reports the refusal, naming the neighbour, instead of landing a shorter region.
-- [ ] Restart the app, reopen the project, and confirm its conversations come back with their titles and messages while the provider configuration persists; rewind controls on messages sent before the restart are hidden, which is a known gap, not a defect to file.
-- [ ] Delete a project from the open-project dialog and confirm its `<projectId>.chat.json` is gone from `userData/projects`.
-- [ ] Confirm the provider API key is never displayed in the settings form after it is saved.
+- [ ] Record speech and confirm a transcript arrives on its own (`getTranscript`). Turn captions on with `setCaptionSettings` and confirm the preview and the export show the same words at the same place.
+- [ ] Change the size, the anchor and the inset, and confirm the pinned edge stays put when a caption wraps.
+- [ ] Store a translation with `putCaptionTranslation`, show it, and confirm the recording's own words come back with `language: null`.
 
 ## MCP server — post-2.0.0
 
-Two servers. The **in-app** one is HTTP, in *AI settings* → *MCP server*, off by default. The **stdio** one is the installed executable started by the agent itself: `claude mcp add openscreen -- "<exe>" mcp`, with `<exe>` `%LOCALAPPDATA%\Programs\Openscreen\Openscreen.exe` on Windows or `/Applications/Openscreen.app/Contents/MacOS/Openscreen` on macOS. Both serve the same tools, recording, export and frames included (#1174). Drive these checks from a real MCP client against the installed build, never with a hand-written JSON request.
+Two servers. The **in-app** one is HTTP, in the app menu under *MCP server*, off by default. The **stdio** one is the installed executable started by the agent itself: `claude mcp add don-recorder -- <executable> mcp`.
 
-- [ ] In *AI settings*, confirm *Enable MCP server* and *Allow MCP clients to edit your projects, record and export* are off by default; enable the server and confirm the status reads *Running* with a *Port*, an *Access token* (Show, Copy, Regenerate) and the Claude Code and Codex snippets. Change the port, *Apply*, and confirm a client reconnects on it.
-- [ ] With edits not allowed, confirm an edit tool, `startRecording` and `exportVideo` are refused, naming *MCP edits*; allow them and confirm the edit lands in the open editor and undoes with `Ctrl/Cmd+Z`.
+- [ ] Confirm *On* and *Allow edits* are off by default. Turn the server on, copy the command for Claude Code, and confirm a client connects. Reset the access token and confirm the old command is refused.
+- [ ] With *Allow edits* off, confirm an edit tool, `startRecording` and `exportVideo` are refused, naming *Allow edits*; turn it on and confirm the edit lands in the open editor and undoes with one step.
 - [ ] On the **in-app HTTP MCP server**, start a take from the HUD, call `waitForRecording`, then stop it from the HUD. Verify that the returned `projectId` is the saved project in the editor and `videoPath` is its completed media. Repeat with `timeoutSec: 1` while recording: the wait returns a tool error and the HUD keeps recording; a second wait can receive that same take after the user stops it. While idle the tool must immediately return a tool error. Cancel/Restart must fail waits on the discarded take; test an MCP request cancellation independently. This tool does not observe the HUD through the stdio server.
 - [ ] From a client of the **in-app** server, `startRecording` on a window: the editor closes and the recording bar records, its countdown first, with no second recorder process. Click in the window, `stopRecording`: the editor opens on the take, laid out and zoomed as after a take started by hand, and the returned `projectId` is that project. An edit to it lands live and undoes with `Ctrl/Cmd+Z`; `exportVideo` to an absolute path and `getFrames` on it work. Confirm the recording bar's microphone, camera, system audio and cursor mode are back to what they were before the take, and that `startRecording` is refused while the editor has unsaved changes.
 - [ ] Confirm `"<exe>" help` lists `mcp`, register the stdio server in an MCP client, and confirm `listSources` lists displays, windows, microphones and cameras.
-- [ ] Run `startRecording` on a window, click inside it a few times, `stopRecording`, and confirm the returned project is in the editor's project list with one clip and the zooms its `autoZooms` count announces. Clicks close in time (3 s or less) and on screen share one zoom, and a click in the first seconds or the stopping click gets none, so there can be fewer zooms than clicks. On macOS 15.2+, confirm Apple's picker never appears; on Linux, confirm the portal asks.
+- [ ] Run `startRecording` on a window, click inside it a few times, `stopRecording`, and confirm the returned project is in the editor's project list with one clip and the zooms its `autoZooms` count announces. Clicks close in time (3 s or less) and on screen share one zoom, and a click in the first seconds or the stopping click gets none, so there can be fewer zooms than clicks. On Linux, confirm the portal asks.
 - [ ] Edit that project while it is closed, `restoreCheckpoint` with the returned checkpoint, and confirm the project is back to the raw take. Confirm an edit to a closed project with no checkpoint is refused.
 - [ ] Open the project in the editor, with the in-app MCP server turned off, then send an edit to it through the **stdio** server, a process apart from the app (#1174): `listProjects` reports the project `open: true`, the edit shows in the editor at once, Ctrl+Z takes it back in one step, and a later change in the editor (its autosave) keeps it. Create a checkpoint while the GUI owns the project, make another edit, and confirm `restoreCheckpoint` lands in the editor as one undo step. Checkpoints are held in the process that created them: a checkpoint returned by stdio `stopRecording` while the GUI was closed is unknown to the GUI. Confirm that refusal leaves the editor unchanged, then create a GUI-owned checkpoint to continue. Quit OpenScreen mid-session: the next stdio edit to that project, now closed, asks for a checkpoint, and after `createCheckpoint` lands in its file. Relaunch OpenScreen and open the project: the next stdio edit goes through the editor again, with no restart of the MCP client.
 - [ ] `exportVideo`, then `getFrames` at a few ruler seconds after a trim, and confirm the frames show the moments asked for; edit the project again and confirm `getFrames` warns that the export is stale.
@@ -609,43 +247,30 @@ Two servers. The **in-app** one is HTTP, in *AI settings* → *MCP server*, off 
 - [ ] Scrub back and forth across a clip boundary several times and confirm the preview keeps up without a stall on each crossing.
 - [ ] Seek to the very end of the project and confirm the last frame is shown instead of a blank or stuck frame.
 - [ ] Confirm no loading overlay remains on top of an already valid preview frame.
-- [ ] On a machine with no compatible GPU, confirm `[data-testid="native-compositor-cpu-notice"]` appears, the export dialog shows its CPU warning, and the export still completes.
+- [ ] On a machine with no compatible GPU, confirm `[data-testid="native-compositor-cpu-notice"]` appears and the export still completes.
 - [ ] Export the same project on macOS and on Windows and compare frames at identical timestamps for background, blur, shadow, roundness, padding, cursor, and text.
 - [ ] On macOS, export an MP4 from a project with audio and confirm the output has audio.
 - [ ] On macOS, export a frame containing a text annotation and confirm the text is upright, centred in its box, and that its background plate fits the text.
 - [ ] On macOS, export a frame containing a blur annotation and confirm the area is actually obscured.
 - [ ] On macOS, export a range with the cursor visible and confirm the cursor and its trail are rendered.
 - [ ] On macOS, export frames with each 3D camera preset and confirm the tilt matches the Windows render.
-- [ ] On macOS, export a frame with *Blur background* above 0% and confirm it matches the Windows render.
+- [ ] On macOS, export a frame with a blurred background (`backgroundBlur` above 0) and confirm it matches the Windows render.
 - [ ] Export a range containing a zoom with an annotation and captions on screen, and confirm neither follows the zoom in the exported frames.
 - [ ] Confirm the packaged macOS app refuses to start or reports clearly when the compositor addon is missing, rather than failing at first render.
 
 ## Export
 
-The dialog is one settings panel: *Format* (MP4 / GIF), *Quality* (720p, 1080p or Source), *Frame rate* (24, 30 or 60), and for a GIF its size and loop controls. Every MP4 is H.264.
+The window exports MP4 in a size and at 24, 30 or 60 frames per second. GIF is reached with `exportVideo` or the CLI.
 
-- [ ] Confirm the top bar's *Export* button is disabled when the project has no asset.
-- [ ] **v2.0.0** — With a loaded project, activate *Export* and confirm the dialog opens on one settings panel: *Format* (MP4 / GIF), *Quality*, *Frame rate*, and no idle hint plate where the progress block will appear.
-- [ ] Confirm the MP4 quality choices are 720p, 1080p, and Source, and that each one updates the displayed output dimensions.
-- [ ] Select 24, 30, and 60 FPS and confirm the selected frame rate remains visible.
-- [ ] Confirm there is no codec choice anywhere in the dialog: every MP4 export is H.264.
-- [ ] Select GIF and confirm GIF frame-rate (15, 20, 25, 30 FPS), size (Small, Medium, Large, Original), and *Loop GIF* controls appear.
-- [ ] Change GIF frame rate and size, toggle looping, and confirm the summary reflects the choices.
-- [ ] Start an MP4 export with *Export MP4* and confirm the native rendering progress reports advancing frames or percentage.
-- [ ] During MP4 rendering, press Cancel and confirm it waits for native cleanup, returns to the same export options, leaves no partial MP4 (no `.openscreen-mp4-*.partial.mp4` beside the destination), and preserves an existing destination; retry and confirm a complete MP4 is saved.
-- [ ] Confirm the export dialog reports *Saved to* with the output path after MP4 completes, and that *Show in folder* opens it.
-- [ ] **v2.0.0** — Confirm the one-time star prompt under *Saved to*, when it appears, goes away on either answer and does not come back on the next export.
-- [ ] **v2.0.0** — Export a take with speech at the Audio facet's default output level and measure it (`ffmpeg -i <file> -af ebur128=peak=true -f null -`, which prints both): integrated loudness about -16 LUFS (a very quiet voice gets at most +12 dB), true peak at most -1 dBTP. The limiter holds the true peak at -2 dBTP before the AAC encoder (256 kb/s), which puts a limited voice back up by up to about 0.7 dB, so a file reading -1.3 dBTP is in spec. A voice clipped at the source is the one exception on loudness: its crests come every pitch period, so the ceiling holds it near -17 LUFS whatever the gain (#1157), and only its true peak is checked.
+- [ ] Press Cmd+E, choose a size and a frame rate, and confirm the file has both.
+- [ ] Open another project while an export runs, and confirm the file still holds the first one.
+- [ ] Cancel an export and confirm no partial file (`.openscreen-mp4-*.partial.mp4`) is left and an existing file is untouched.
+- [ ] **v2.0.0** — Export a take with speech at the default output level and measure it (`ffmpeg -i <file> -af ebur128=peak=true -f null -`, which prints both): integrated loudness about -16 LUFS (a very quiet voice gets at most +12 dB), true peak at most -1 dBTP. The limiter holds the true peak at -2 dBTP before the AAC encoder (256 kb/s), which puts a limited voice back up by up to about 0.7 dB, so a file reading -1.3 dBTP is in spec. A voice clipped at the source is the one exception on loudness: its crests come every pitch period, so the ceiling holds it near -17 LUFS whatever the gain (#1157), and only its true peak is checked.
 - [ ] Open the exported MP4 outside the app and confirm it plays through the expected duration with audio when the source has audio.
-- [ ] Start a GIF export and confirm frame rendering and file writing complete without an unhandled error.
-- [ ] During GIF rendering, press Cancel and confirm it waits for native cleanup, returns to the same export options, leaves no partial GIF, and preserves an existing destination; retry and confirm a complete GIF is saved.
-- [ ] Open the exported GIF outside the app and confirm it contains the expected motion and loop behavior.
-- [ ] **post-2.0.0** — Time a GIF export of a short clip against v2.0.0 on the same machine and confirm it is several times faster on a multi-core CPU (about 9× on 8 cores, #952), and that Cancel still stops it mid-render.
-- [ ] Export a GIF from colour-rich footage long enough to exhaust the encoder's first code widths, and confirm no frame degrades into corrupted stripes or shifted colours partway through.
-- [ ] Open that GIF in a second viewer and confirm both decoders agree, since a code-width defect can decode differently per viewer.
 - [ ] Export a project containing audio, a trim, a speed region, a zoom, an annotation, captions, and webcam layout changes when available.
 - [ ] Compare that exported result with the preview for timing, skipped intervals, audio, webcam, captions, and effects.
 - [ ] For every pixel-level comparison, export a frame and measure it with an image tool rather than relying on a preview screenshot.
+- [ ] Export a GIF of colour-rich footage and confirm two viewers show it without stripes or shifted colours.
 
 ### Export progress and speed-region audio — post-1.10.0
 
@@ -663,63 +288,13 @@ The percentage is computed in the renderer against a predicted frame total, and 
   - **The video stream's `duration` is one frame short** by the muxer's convention (it is the last frame's timestamp); the audio track lasts exactly frames ÷ fps. A 2451-frame 30 fps export reads 81.667 s video against 81.700 s audio, and that is in sync.
 - [ ] Cancel an export mid-render and confirm no audio decode threads outlive the attempt.
 
-## Settings, shortcuts, themes, i18n
+## App menu, About and updates
 
-The inspector's rail holds five facets: Composition (background, format, frame, motion), Camera layout, Audio, Cursor (only while a recording on the timeline has cursor data), and Transcript, whose *Captions* button opens the caption settings.
-
-- [ ] Open OpenScreen menu → *Keyboard Shortcuts*, change one shortcut, save it, use the new key in the editor, and confirm it triggers the configured action.
-- [ ] Confirm `Ctrl/Cmd+S` saves the current project with a "Project saved" toast.
-- [ ] Confirm `Ctrl/Cmd+O` opens the project dialog.
-- [ ] Open the Composition facet and switch its Background among the Image, Gradient, and Color tabs.
-- [ ] Select a built-in wallpaper and confirm the preview background changes.
-- [ ] Choose a color swatch, or a hex value in the Color tab's *Custom* row, and confirm the background changes.
-- [ ] Choose a gradient preset, then a one-colour gradient from the Gradient tab's *Custom* row, and confirm the preview background changes.
-- [ ] With an image or gradient wallpaper, pick each *Animation* (None, Drift, Aurora, Waves) and confirm the background moves in the preview; confirm the row is absent under a solid colour.
-- [ ] Drag *Blur background*, *Padding*, *Roundness* and *Motion blur*, and pick each *Shadow* (None, Light, Medium, Strong); confirm each changes the preview. Roundness is hidden at 0% padding unless a frame is on.
-- [ ] Pick each frame *Style* (Window, Laptop, Phone, Screen) and each *Theme* (Light, Dark), and confirm the preview draws it around the recording; export and confirm the frame is in the file.
-- [ ] With a zoom on a 3D camera in the project, confirm *Depth of field* appears under Motion (and is absent without one); turn it on and confirm the tilted zoom changes in the preview and in an export.
-- [ ] Open the Camera layout facet and choose each *Preset* (Picture in picture, Dual frame, Vertical stack, No webcam); confirm the preview arrangement changes.
-- [ ] Change *Mirror webcam*, *Shrink on zoom*, *Camera shape* (Square, Original) and its roundness, *Webcam size*, and each *Position*; confirm each change is visible.
-- [ ] In *Webcam crop*, drag the frame to move the camera's framing and a corner to zoom it; confirm the preview follows.
-- [ ] Open the Audio facet, change *Output level*, and confirm the preview and an export follow it; *Reset audio* brings it back.
-- [ ] Open the Cursor facet and toggle *Show cursor* and *Auto-hide when inactive*; confirm the preview changes.
-- [ ] Change *Size*, *Smoothing* and *Motion blur*, pick each *Click bounce* (None, Light, Strong), and toggle *Click impact*; confirm each committed value remains visible.
-- [ ] Pick each *Cursor style* and toggle *3D cursor*; confirm the preview cursor changes. Under *Cursor types*, switch a type off and confirm that type is drawn as the arrow.
-- [ ] Record a take with *Editable cursor* Off (the system cursor), open it in the editor, and confirm the rail has no Cursor facet; confirm a take recorded with it On shows the facet, and an imported video does not.
-- [ ] Open OpenScreen menu → *Switch to light theme* (or dark) and confirm the editor switches between dark and light themes.
-- [ ] Open OpenScreen menu → *Change language*, choose a non-English locale, and confirm visible UI strings change.
-- [ ] Switch back to English and confirm the top bar, transport, inspector, and export labels return to English.
-- [ ] In the Composition facet, pick another *Format* (16:9, 9:16, 1:1, 4:3, 4:5, 16:10, 10:16, or a timeline shape under *Original*) and confirm the preview frame changes shape.
-- [ ] With a Format whose shape differs from the recording's, confirm the *Recording* row offers *Whole* and *Follow cursor*; confirm Follow cursor fills the frame with a window on the recording that follows the cursor, and Whole shows all of it.
-- [ ] Pick **Auto** in the Format row, drag padding from 0 to 100, and confirm the frame reshapes live with one border thickness on all four sides; switch the camera layout to Dual frame, then Vertical stack, and confirm the frame widens, then turns portrait, with a square camera. Export and confirm the file has the preview frame's shape and the same even border. Then add a clip of another shape, a differently cropped clip, or a clip without a camera, and confirm the frame does not move and Auto stays listed, disabled with the reason shown ("Clips differ"); pick 16:9 and confirm Auto is no longer offered.
-- [ ] Press `Esc` or click outside an open menu, popover, or dialog and confirm it closes.
-
-### App menu, About, and updates
-
-- [ ] On macOS, open the application menu and confirm it lists About OpenScreen, Permissions…, Save Diagnostics, Star on GitHub and Check for Updates.
-- [ ] On Windows and Linux, right-click the tray icon and confirm it lists About OpenScreen, and Check for Updates on a self-updating install. The HUD is frameless and the editor has no menu bar there, its top bar being the title bar, so the only Help menu is the Notes window's, which auto-hides its menu bar until Alt is pressed.
-- [ ] On Windows and Linux, open the Notes window from the HUD, press Alt, and confirm its Help menu lists About OpenScreen and Save Diagnostics, and Check for Updates on a self-updating install. Alt does nothing in the editor.
-- [ ] In the editor, click the OpenScreen wordmark in the top bar and confirm it opens a menu listing New project, Open project and Save project; Keyboard Shortcuts, AI settings, the theme switch and Change language; then About OpenScreen and Star on GitHub, with Check for Updates before them on a self-updating install. This is the discoverable path on Windows and Linux, where the two above are not.
-- [ ] Confirm the About row in that menu shows the running version, and that it matches what the About box then reports.
-- [ ] Open the wordmark menu and pick Keyboard Shortcuts; confirm the shortcuts configuration dialog opens and that only one dialog appears.
-- [ ] Open the wordmark menu and pick AI settings; confirm it opens the same provider dialog the AI panel's gear does, and that only one dialog appears.
-- [ ] Repeat that in Media mode, in Record mode, and in Edit mode with the chat panel collapsed — the three states in which the dialog had no owner before, and the reason the row must not be Edit-only.
-- [ ] Connect or disconnect a provider from the menu's dialog while the chat panel is open behind it, close the dialog, and confirm the composer and the model pill follow without reopening the panel.
-- [ ] Open the wordmark menu, then press Escape, click elsewhere in the top bar, and click the wordmark again — confirm each closes it and that the window does not start dragging instead of registering the click.
-- [ ] **post-1.10.0** — Confirm a background check that finds nothing shows no dialog at all — the background path never reports "you are current".
-- [ ] **post-1.10.0** — Confirm a failed or unavailable download stops short of the restart prompt rather than offering to restart into an installer that was never fetched.
-- [ ] **post-1.10.0** — Reach **Save Diagnostics** from every place that offers it: the tray context menu while idle, the Notes window's Help menu (Alt) on Windows and Linux, the app menu on macOS, and the editor if it has an entry of its own. Confirm each writes a bundle.
-- [ ] With the wordmark menu open, walk it with the Down and Up arrows and confirm focus wraps at both ends.
-- [ ] Switch the app language and confirm the wordmark menu's labels follow — Keyboard Shortcuts and AI settings matching the dialogs they open, Check for Updates and About OpenScreen the wording the macOS app menu and the tray use.
-- [ ] Open About and confirm it names the running version, the Electron/Chromium/Node versions, and the install channel.
-- [ ] Confirm the About box opens in front of the HUD rather than behind it.
-- [ ] On Windows and Linux, press Copy in the About box and confirm the clipboard holds that same block.
-- [ ] Open the HUD's device-settings panel and confirm its About row reports the same version.
-- [ ] Run Check for Updates from the menu, from the tray, and from the HUD panel, and confirm each reaches the same result dialog.
-- [ ] Start a second check while one is still running and confirm the HUD button stays disabled and reads "Checking…" until the first check's dialogs are done, rather than re-enabling into a click that does nothing.
-- [ ] Start a recording, then confirm Check for Updates is gone from the app menu, the Help menu and the tray for as long as the take runs, and returns when it stops.
-- [ ] Open the HUD's device-settings panel, start a recording with it still open, and confirm the update button disappears while the version stays. Then stop the take, reopen the panel, and confirm the button is back — a HUD that mounts mid-take must not lose it permanently.
-- [ ] On a Microsoft Store, Flathub, Snap, or Nix install, confirm no update affordance appears in the menu, the tray, or the HUD panel, while the version still shows.
+- [ ] On macOS, open the application menu and confirm it lists About, Permissions…, Save Diagnostics, MCP server and Check for Updates. On Windows and Linux, the tray icon has About, Save Diagnostics and Check for Updates.
+- [ ] Open About and confirm it names the running version and the install channel, and opens in front of the bar.
+- [ ] Confirm a background update check that finds nothing shows no dialog.
+- [ ] Start a recording and confirm Check for Updates is gone from the menus until it stops.
+- [ ] On a Microsoft Store, Flathub, Snap or Nix install, confirm no update entry appears anywhere.
 
 ### Updating in place — post-2.1.2
 
@@ -767,108 +342,26 @@ The inspector's rail holds five facets: Composition (background, format, frame, 
 - [ ] **post-2.1.2** — Stop the local server, or point `url` at a port nothing serves, and relaunch. Confirm the button still appears and opens the release page in the browser: when the self-updater fails, the release lookup on GitHub is the way out. This needs a GitHub release newer than the installed version, so run it on an RC whose stable successor is not out yet, or on any build older than the latest release.
 - [ ] **post-2.1.2** — The agent-only user. On the installed build, write `{"latestVersion":"9.9.9","checkedAt":<now in ms>}` to `mcp-update-check.json` in `userData`, then start `Openscreen mcp` and send it an `initialize` request. Confirm the `instructions` in the answer open with "OpenScreen 9.9.9 is available" and tell the agent never to update OpenScreen itself. Delete the file, and confirm a Store install, or a dev build, says nothing even with it present. No computer-use is needed: a client that prints the `initialize` answer is enough, such as a short Node script that spawns the process, writes one JSON-RPC line and reads the first non-blank line back. On Windows the first line Electron writes is blank.
 
-### New effects and controls — v1.8.0
-
-- [ ] Type a zoom level outside the preset row (1.25, say) in the *Custom zoom* field, commit it, and confirm the preview scale and the retained value both follow, with no preset pressed.
-- [ ] Activate the timeline toolbar's *Auto-Focus all zooms* and confirm every zoom switches to automatic focus.
-- [ ] With the global toggle on, open a zoom's *Focus mode* row and confirm it shows Auto, disabled, with the note that the timeline's Auto-Focus button sets it, instead of silently ignoring a per-zoom change.
-- [ ] Turn the global toggle off and confirm per-zoom focus mode becomes settable again.
-- [ ] Set a speed of 16×, the maximum, and confirm the preview plays it; export that range and confirm the exported timing is correct.
-- [ ] Enter a speed above 16× and confirm the "Speed can't go higher than 16×" message rather than a silently clamped value.
-- [ ] Enable the webcam's *Shrink on zoom* and confirm the camera shrinks while a zoom plays and returns afterwards.
-- [ ] Choose each webcam layout preset, Vertical stack and Dual frame included, and confirm the preview arrangement changes.
-- [ ] Choose each webcam shape and confirm the mask changes in the preview.
-- [ ] Apply each text animation in turn and confirm the animation runs when the playhead enters the region.
-- [ ] Switch a text's *Background* plate from Dark to None and back, and confirm the dark plate returns rather than another colour.
-- [ ] Switch a blur annotation between Smooth and Mosaic and confirm the obscured area changes accordingly in the preview.
-- [ ] Set a blur shape to Oval and confirm the obscured area is elliptical in the preview.
-- [ ] Confirm a new blur offers only Rectangle and Oval: Freehand is listed only for a blur that already uses it, in a project from an earlier release, with the note that the export fills the rectangle around it.
-- [ ] Export a frame containing such a freehand blur and confirm the export covers its bounding box, which over-covers rather than under-covers, as that note states.
-- [ ] In *Edit clip*, change the crop *Ratio* between a preset and *Free*, apply, and confirm the preview reframes.
-- [ ] Confirm a cropped project exports with the cropped framing rather than the original.
-
 ### AI camera background — post-1.10.0
 
-The mask comes from the native compositor (ONNX Runtime + the vendored selfie-segmentation model), not from the renderer. Three things have to line up — the addon, the ONNX Runtime shared library beside it in `electron/native/bin/<tag>/`, and the model under `public/mediapipe/` — and `probeSegmentation` answers with `ready` only when all three do. Check both directions: a control that silently does nothing is the defect this replaced.
-
-- [ ] With a webcam recording loaded, open the Camera layout facet and confirm a **Camera background** row offers Original, Cutout, Blur and Custom.
-- [ ] Choose Cutout and confirm the camera's background disappears in the preview, leaving the subject over the project background.
-- [ ] Choose Blur and confirm the background blurs while the subject stays sharp, and that a blur-intensity slider appears.
-- [ ] Choose Custom and confirm an image/color/gradient chooser appears and the selected wallpaper replaces the camera's background.
-- [ ] Confirm the first frames after switching modes may render unsegmented — the worker starts lazily. Scrub or let the preview advance before judging; a still, paused preview is not evidence the effect is inert.
-- [ ] Export a range with a camera background set and confirm the exported frames carry the same mask as the preview, not the untouched camera.
-- [ ] **Remove the ONNX Runtime library from `electron/native/bin/<tag>/` (in a packaged build, under its `resources` folder), restart, and confirm the whole Camera background row is absent** rather than present and inert. The persisted mode stays in the document and the camera renders unsegmented; that is correct.
-- [ ] Put the library back, restart, and confirm the row returns without any other change.
-- [ ] On an Intel Mac, confirm the row is absent: upstream publishes no ONNX Runtime for osx-x64, so the probe can never answer `ready` there.
+- [ ] Set `webcamBackgroundMode` to `transparent`, `blur` and `custom` with `setEditorSettings` on a supported machine, and confirm the preview and the export cut out the person alike.
 
 ### Glass Lens cursor and click sound — post-2.0.0
 
-- [ ] In the Cursor facet's *Cursor style*, pick *Glass Lens* and confirm the preview draws a glass lens that refracts the picture under it, for the arrow and the hand; turn *3D cursor* on and confirm the 3D glass model with its shadow. Export and confirm both are in the file, on each platform: the shader is per backend.
-- [ ] On a take with clicks and *Show cursor* on, confirm *Mouse clicks* is off by default; turn it on and confirm each click sounds in the preview and a *Click volume* slider appears (-24 to 0 dB).
-- [ ] Export and confirm the clicks are in the audio, none from a trimmed-out span, at the timing a speed region gives them.
-- [ ] Turn *Show cursor* off and confirm the row disappears and the export has no clicks.
-- [ ] Pause during playback and confirm no pending click sounds after the pause.
-- [ ] Run the click checks on an installed build, not only a dev one: the click samples were missing from installers before b9ed58779.
-
-## Editor shell and dialogs — post-1.10.0
-
-- [ ] Double-click a clip and confirm the Edit Clip preview box carries the **source's own aspect ratio**, not a fixed 16:9 box — a portrait source must fill it rather than letterbox.
-- [ ] Focus the crop frame in *Edit clip* and press an arrow key; confirm the frame moves by 1% of the source, and that with Shift held it resizes from its right or bottom edge, keeping a picked ratio. The arrows must not seek the timeline behind the dialog.
-- [ ] Change the *Ratio* between a preset and *Free*, apply, and confirm the preview reframes and the clip's stale crop metadata does not survive.
-- [ ] Hold Ctrl and scroll **over the ruler, over the hint labels, and over the navigator bar** — not only over the lanes — and confirm the timeline zooms in each case.
-- [ ] Hold Shift and scroll over those same three places and confirm the visible range pans.
-- [ ] Open the clip picker, click outside it, and confirm it closes.
-- [ ] Select a clip and confirm its delete button is the same round raised button as the edit pencil, rather than sitting bare on the waveform; on a clip too narrow to hold them, confirm both sit beside it.
-- [ ] Switch to the light theme and confirm the gradient picker and the dialogs follow it instead of staying dark.
-- [ ] Confirm the top bar carries no second settings button beside the wordmark menu.
-- [ ] Start a transcription and confirm the status reads **Downloading speech model** (first run) or **Starting speech model** before **Transcribing**, then a percentage, on every surface that shows it.
-- [ ] Regenerate a transcript and confirm the busy label stays visible for the duration and is scoped to the timeline rather than leaking to unrelated surfaces.
-- [ ] Open the media asset card's **Regenerate as** picker and confirm it lists every whisper language (101 entries including Auto), sorted by localized name — not a hand-picked handful.
-- [ ] Choose a language, regenerate, and confirm the new transcript replaces the old one.
-- [ ] Hover the inspector's switches and choice rows, in *Composition*, *Camera layout* and *Cursor*, with real mouse moves and again with the keyboard. Confirm no tooltip only repeats a visible label, that the icon-only options (camera preset, camera position, frame) each show their name, and that *Depth of field*, *Auto-hide when inactive*, *3D cursor*, *Click impact* and *Shrink on zoom* each show one line saying what they do, on the switch itself. See [tooltips.md](../engineering/tooltips.md).
-
-### Deleting a project's recordings — post-2.0.0
-
-- [ ] Record a take, open **Load Project**, click the trash icon on its row, and confirm the row offers *Also move its recordings to the Trash* (*Recycle Bin* on Windows) with a size, switched **off**. Delete with it off and confirm the files are still in the recordings folder.
-- [ ] Record again, delete with the switch **on**, and confirm the screen recording (`.mp4`, or `.webm` from the browser recorder), its `.cursor.json`, its `.session.json` and any `-webcam` file are in the system Trash and can be restored from there.
-- [ ] Add one recording to two projects, delete one of them with the switch on, and confirm the row says the recording is kept for the other project by name, and that the other project still opens with its media.
-- [ ] Import a video from outside the recordings folder into a project, delete it, and confirm the dialog offers no switch and the file is untouched.
-- [ ] Delete the project that is open in the editor, and confirm its row offers no switch and says the recordings are kept: the preview holds the take open, which Windows will not move.
-
-### Managing recordings — post-2.0.0
-
-- [ ] Open **OpenScreen menu → Manage recordings** with at least three takes, one of them used by two projects. Confirm every take is listed newest first, with its size, and the used one reads *Used by* both project names.
-- [ ] Click **Select unused**, then **Delete**, and confirm the prompt shows the selected size and no warning. Move them to the Trash and confirm each take's `.mp4`, `.cursor.json`, `.session.json` and any `-webcam` file are in the system Trash, and the list and the total update.
-- [ ] Open a project that uses none of these takes, or close the open one. Tick the used take, click **Delete**, and confirm the prompt names both projects. Cancel, and confirm nothing was removed.
-- [ ] Click **Show in folder** on a row and confirm the file manager opens with that take's video selected.
-- [ ] Corrupt a copy of a project file in the projects folder (for example truncate its JSON) and reopen the dialog: confirm the banner says a recording marked unused may still be in use. Restore the file afterwards.
-- [ ] With a project open in the editor, open the dialog: confirm its takes read *Used by the open project, so it can't be deleted*, cannot be ticked, and **Select all** skips them. Then add another take to the project without saving, reopen the dialog, and confirm that take is locked too.
+- [ ] Set the Glass Lens cursor and the click sound with `setEditorSettings`, and confirm the export shows and plays both.
 
 ### Editor window bounds — post-1.10.0
 
-- [ ] Move and resize the editor window, close it, reopen it, and confirm it returns at the same position and size.
-- [ ] Maximize the editor, close and reopen, and confirm it returns maximized.
-- [ ] Un-maximize, close, and confirm `editor-window.json` in `userData` records `maximized: false` with the restored bounds.
-- [ ] **Hand-edit that file to a zero width and height and a non-boolean `maximized`, then relaunch**; confirm the editor opens at its default size rather than restoring an unusable window.
+- [ ] Move and resize the editor, close it and reopen it, and confirm it comes back there. Disconnect the display it was on and confirm it opens on another one.
 
 ## Persistence (save, reopen, reload)
 
-Edits are saved as they land. The dot after the project name reads "Unsaved" (hover title) only in the middle of a drag, or when a save failed.
-
-- [ ] Make a project change and confirm the dot after the project name reads "Saved" once it lands, with no save step.
-- [ ] Save with OpenScreen menu → *Save project* (or `Ctrl/Cmd+S`) and confirm the "Project saved" toast.
-- [ ] Close and reopen the project from the Open project dialog and confirm the asset and project title match before closing.
-- [ ] Confirm clip order and each clip's in/out and crop settings survive reopen.
-- [ ] Confirm trim, zoom, speed, annotation, and full-camera regions survive reopen with their positions and values.
-- [ ] Confirm background, effects, layout, webcam, cursor, aspect-ratio, and caption settings survive reopen.
-- [ ] Confirm the transcript and skipped-word ranges survive reopen.
-- [ ] Confirm the seekable duration after reopen reaches the recording duration, not merely the end of the last region.
-- [ ] Make a change, open another project, and confirm it opens with no unsaved-changes prompt, since the change was already saved; reopen the first project and confirm the change is there.
-- [ ] When the unsaved-changes prompt does appear (a change that has not reached the disk, such as after a failed save), confirm Cancel keeps the current project loaded, *Save & continue* opens the next project after saving, and *Discard* opens it without the change.
+- [ ] Add a component, close the window at once, reopen the project and confirm the component is there.
+- [ ] Reopen a project with cuts, zooms, layouts, captions and tracks, and confirm all of them and its length are unchanged.
 - [ ] Open a project saved by a previous release and confirm it loads without a schema error.
 - [ ] Confirm every modifier in that migrated project sits on the clip content it covered before, not at a shifted ruler position.
 - [ ] Confirm a migrated project that had a region straddling two clips still renders it as one pill while the clips remain adjacent.
-- [ ] Save the migrated project, reopen it, and confirm nothing shifted on the second round-trip.
+- [ ] Add a component to the migrated project, reopen it, and confirm nothing shifted on the second round-trip.
 
 ## Platform-specific
 
@@ -920,44 +413,35 @@ Edits are saved as they land. The dot after the project name reads "Unsaved" (ho
 
 #### Permissions window — v2.0.0
 
-On macOS 15.2+ it opens at launch, until it has been closed once, while one of its rows was never asked. Before 15.2 it opens at launch while Screen Recording is missing or waits on a relaunch. Tray → *Permissions…* and the app menu open it any time. A Record-mode start with Editable cursor enabled may request Accessibility from macOS; a pending grant does not reopen this window or block recording. To see a first run on a Mac that has run OpenScreen before, its grants have to be reset first, which is the Mac owner's decision.
+It opens at launch while Screen Recording is missing or waits on a relaunch. Tray → *Permissions…* and the app menu open it any time. A Record-mode start with Editable cursor enabled may request Accessibility from macOS; a pending grant does not reopen this window or block recording. To see a first run on a Mac that has run OpenScreen before, its grants have to be reset first, which is the Mac owner's decision.
 
-- [ ] On a first launch, confirm the window "OpenScreen needs a few permissions" lists, on macOS 15.2+, System audio (Optional), Accessibility (Recommended), Microphone (Optional) and Camera (Optional); before 15.2, or with `OPENSCREEN_MAC_SOURCE_PICKER=legacy`, Screen & system audio (Required) comes first instead of System audio.
+- [ ] On a first launch, confirm the window "Don Recorder needs a few permissions" lists Screen & system audio (Required), Accessibility (Recommended), Microphone (Optional) and Camera (Optional).
 - [ ] For each row whose permission has not been requested, activate its button (*Allow*, or *Continue* for the screen row) and confirm macOS raises its prompt; allow it and confirm the row turns to *Allowed* while the window stays open.
 - [ ] For a permission already requested but still denied, confirm the row offers *Open Settings* on the window's first appearance, and that it opens that permission's System Settings pane instead of raising a new prompt.
-- [ ] With Screen Recording ready, Accessibility ungranted, and Editable cursor enabled in Record mode, press *Start recording*. Confirm the macOS prompt may appear, the countdown still reaches an active take, and a warning says cursor effects may be limited while Accessibility is pending. Stop the take while leaving Accessibility pending, then start another take; confirm the OpenScreen permissions window does not reopen and recording still starts. Grant Accessibility in System Settings and confirm a later take has full cursor effects.
+- [ ] With Screen Recording ready, Accessibility ungranted, and the editable cursor enabled, press *Record*. Confirm the macOS prompt may appear, the countdown still reaches an active take, and a warning says cursor effects may be limited while Accessibility is pending. Stop the take while leaving Accessibility pending, then start another take; confirm the OpenScreen permissions window does not reopen and recording still starts. Grant Accessibility in System Settings and confirm a later take has full cursor effects.
 - [ ] Refuse a permission, reopen the window from the tray, and confirm its row still offers *Open Settings* and opens the matching System Settings pane.
-- [ ] Before 15.2: confirm *Get started* stays disabled until Screen Recording is allowed; that the window offers *Restart OpenScreen* when macOS needs a relaunch to apply it; and that after System Settings' Quit & Reopen the window comes back.
+- [ ] Confirm *Get started* stays disabled until Screen Recording is allowed; that the window offers *Restart OpenScreen* when macOS needs a relaunch to apply it; and that after System Settings' Quit & Reopen the window comes back.
 - [ ] Close the window with *Get started* and confirm it does not open again at the next launch.
 
 #### Running the pass unattended on macOS
 
-Apple's picker is owned by Control Centre, and computer-use cannot be granted Control Centre: no click and no key reaches the picker. Left as is, a human clicks *Share Entire Screen* for every take. Instead:
+The recorder's own window chooser opens on the bar, so computer-use can drive every take. Two things need the Mac's owner:
 
-1. **Run the human slice first, in one sitting, before any Screen Recording grant:** the [Apple's source picker](#apples-source-picker--macos-152-v200) checks below, and the permissions window's 15.2+ rows, on a launch *without* the variable. One of them confirms the picker records with no Screen Recording grant, which only means something while the grant is absent: on a Mac that already holds it, that part needs the grant reset (`tccutil reset ScreenCapture com.etiennelescot.openscreen`), the Mac owner's decision, or it is skipped with that reason. A few minutes of clicks, after which the operator can leave.
-2. **Then, once per Mac and app identity**, the Mac owner allows OpenScreen under System Settings → Privacy & Security → *Screen & System Audio Recording*, and the app is relaunched: it reads that grant at launch. TCC keys the grant on the signature: a Developer ID build keeps it from one RC to the next, while an ad hoc signed local package asks again after each build.
-3. **Relaunch with `OPENSCREEN_MAC_SOURCE_PICKER=legacy`** from the shell, like the content-protection flag. The HUD's source button and Record mode's Source row then open the app's own *Screens* / *Windows* selector, which computer-use drives exactly as on Windows. Every other section runs from there without a human.
-4. **macOS may ask, about once a month, whether OpenScreen may keep bypassing the private window picker.** That alert is a system one too: the operator answers it. It is the only prompt left, and one more reason the grant has to be in place before the legacy run, not discovered during it.
-5. **Say it in the results row.** A pass run under `legacy` did not exercise Apple's picker, so the row names which takes used which picker. For a release candidate, the human slice is part of "the whole file": skipping it makes the row `Partial`.
+1. **Once per Mac and app identity**, allow the app under System Settings → Privacy & Security → *Screen & System Audio Recording* and relaunch it: it reads that grant at launch. TCC keys the grant on the signature: a Developer ID build keeps it from one build to the next, while an ad hoc signed local package asks again after each build.
+2. **macOS may ask, about once a month, whether the app may keep bypassing the private window picker.** That alert is a system one: the owner answers it.
 
-Recording through the stdio MCP server or the CLI also bypasses the picker: `startRecording` and `record` pick a display or window by name, headless. They need the classic Screen Recording grant too, given to whatever launched them (the agent's terminal or IDE for the stdio server). That makes a take, not a HUD check — use it to get footage for the editor sections, never to tick a recording check.
+Recording through the stdio MCP server or the CLI needs the same grant, given to whatever launched them (the agent's terminal or IDE for the stdio server). That makes a take, not a check of the bar: use it to get footage for the editor sections, never to tick a recording check.
 
-#### Apple's source picker — macOS 15.2+, v2.0.0
+#### Starting a take on macOS
 
-These checks are the human slice: an agent cannot click Apple's picker (see above).
-
-- [ ] Activate the HUD's source button and confirm Apple's picker opens and the HUD hides until it closes.
-- [ ] Pick a display, then on another take a window, and confirm the HUD comes back with the pick's name on the source button and records what was picked, with no Screen Recording grant and no "bypass the system private window picker" alert.
-- [ ] Dismiss the picker without a choice and confirm the HUD comes back idle; press record with no source and confirm it opens the picker, then starts once a source is picked.
-- [ ] From Record mode, activate the Source row and confirm it opens the same picker rather than the app's own list.
-- [ ] After picking a display, change *Hide desktop icons* in Record mode and confirm the pick is dropped, so the next take asks for a source again.
-- [ ] With system audio never asked for (not from the permissions window either), turn system audio on and confirm macOS asks for it at once, not at the countdown; allow it and confirm the next take carries system audio. Refused, confirm the permissions window's System audio row offers *Open Settings*, and that turning OpenScreen on under "System Audio Recording Only" there brings system audio back.
-- [ ] Launch with `OPENSCREEN_MAC_SOURCE_PICKER=legacy` and confirm the app's own selector opens instead, with Screen Recording required.
-- [ ] With nothing playing on the Mac (no music, video or call app, so the output device is idle), pick a source, turn on the microphone and system audio, record while talking and play a sound halfway (`afplay /System/Library/Sounds/Ping.aiff`). Confirm the microphone is heard from the first second, not only from the sound on, and that the sound is in the take. Repeat with the microphone off: the sound is still in the take (#1173).
+- [ ] Press *Record* and confirm the bar says *Starting* at once, that a second press does nothing, and that the bar shows the running time as soon as the countdown ends.
+- [ ] Press *Cancel* during the countdown and confirm the camera light goes off, no `openscreen-screencapturekit-helper` process stays, and nothing is left in the recordings folder.
+- [ ] Confirm the countdown is not in the first frames of the take.
+- [ ] With nothing playing on the Mac (no music, video or call app, so the output device is idle), turn on the microphone and system audio, record while talking and play a sound halfway. Confirm the microphone is heard from the first second, not only from the sound on, and that the sound is in the take. Repeat with the microphone off: the sound is still in the take (#1173).
 
 #### Microphone on macOS 13 and 14 — v2.0.0
 
-- [ ] On macOS 13 or 14, confirm the HUD, its *Device settings* and Record mode offer no microphone, and that a take records without trying to.
+- [ ] On macOS 13 or 14, confirm the bar offers no microphone, and that a take records without trying to.
 
 ### Linux
 
@@ -969,7 +453,6 @@ These checks are the human slice: an agent cannot click Apple's picker (see abov
 - [ ] Confirm the HUD shows no in-app source button on Linux, and that the record button starts a recording directly instead of opening a picker.
 - [ ] Open Notes from the HUD on X11 and on Wayland: the window opens, keeps its text after a relaunch, and the teleprompter scrolls. On X11 it stays on top. On native Wayland it can go behind the window you click. The standard xdg-shell protocol has no keep-above request for normal toplevel windows like Notes. Compositors can offer their own controls, such as KDE's Keep Above Others (#1666). Nothing keeps it out of a Linux capture, so it appears in a full-screen take.
 - [ ] Confirm the portal picker appears BEFORE the 3-2-1 countdown, not during or after it.
-- [ ] Start the same flow from the editor's Record mode (*Start recording*) and confirm it behaves identically to the HUD — no source to pick, picker first, then countdown.
 - [ ] **post-2.0.0** — On a distro without `libfuse2` (Ubuntu 24.04 as installed), confirm the AppImage launches directly.
 - [ ] **post-2.0.0** — For a stable release, confirm the assets carry `*.AppImage.zsync` and `latest-linux.yml`, and that AppImageUpdate finds the update from the previous AppImage. A release candidate ships the `.zsync` but embeds no update information.
 - [ ] **post-2.0.0** — Where DMA-BUF buffers fail (some NVIDIA or VM setups), confirm a take starts anyway, after the `capture-retry-shared-memory` warning.
@@ -977,12 +460,11 @@ These checks are the human slice: an agent cannot click Apple's picker (see abov
 - [ ] Cancel the countdown after answering the picker and confirm the compositor's "screen is being shared" indicator goes away rather than lingering.
 - [ ] Confirm the system tray or supported desktop indicator can refocus the HUD when it is hidden.
 - [ ] Confirm microphone capture works with a physical device and the chosen device is audible in playback.
-- [ ] Confirm the HUD's *Device settings* lists the physical camera, or reports "No camera found" when there is none.
+- [ ] Confirm the bar's camera menu lists the physical camera, or reports "No camera found" when there is none.
 - [ ] **v2.0.0** — With a physical camera, run [Webcam capture quality](#webcam-capture-quality--v200) on Linux. The webcam is recorded by the browser recorder here, so the `.webm` checks apply and the Windows helper checks do not.
 - [ ] Confirm the native compositor preview loads without a blank surface or renderer crash.
 - [ ] Export MP4 and GIF and confirm the files open in a system media player.
 - [ ] Close and relaunch the app and confirm a saved project can be reopened without data loss.
-- [ ] **post-2.0.0** — Run [Deleting a project's recordings](#deleting-a-projects-recordings--post-200) on GNOME and on KDE, and in the Flatpak build if it ships, and confirm the files land in the desktop's own Trash. Where the Trash refuses (a recordings folder on a drive with no Trash), confirm the row turns to *Delete them permanently?* and nothing is deleted until that is confirmed.
 
 ## Results log
 

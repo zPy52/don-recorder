@@ -13,12 +13,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AxcutClip, AxcutDocument } from "@/lib/ai-edition/schema";
 import { axcutSchemaVersion } from "@/lib/ai-edition/schema";
 import { useProjectStore } from "@/lib/ai-edition/store/projectStore";
-import { publishNativePosition } from "@/native/nativeSync";
+import { publishNativePosition, setPlaybackClock } from "@/native/nativeSync";
 
 const native = vi.hoisted(() => ({
 	setActiveClip: vi.fn(async () => ({ ok: true })),
 	setNativePlaying: vi.fn(),
 	setNativeScene: vi.fn(),
+	trimNativeClock: vi.fn<(sourceSec: number) => void>(),
 }));
 
 vi.mock("@/native", () => ({
@@ -27,6 +28,7 @@ vi.mock("@/native", () => ({
 	setCurrentNativeViewId: vi.fn(),
 	setNativePlaying: native.setNativePlaying,
 	setNativeScene: native.setNativeScene,
+	trimNativeClock: native.trimNativeClock,
 	subscribeNativeCompositor: () => () => undefined,
 	useIsCpuCompositor: () => false,
 	useNativeCompositorView: () => ({ viewId: 7, error: null }),
@@ -91,6 +93,7 @@ function makeDocument(): AxcutDocument {
 		annotations: [],
 		zoomRanges: [],
 		audioTracks: [],
+		videoTracks: [],
 		legacyEditor: null,
 	};
 }
@@ -184,17 +187,35 @@ describe("NativeCompositorOverlay while playing", () => {
 
 	it("re-anchors a view that stays behind, once the gap holds", async () => {
 		await mountAtFirstClip();
-		// The view stalled 0.4 s behind the playhead, inside the first clip.
-		publishNativePosition({ clipIndex: 0, sourceTimeSec: 2 }, now);
+		// The view stalled 0.6 s behind the playhead, inside the first clip.
+		publishNativePosition({ clipIndex: 0, sourceTimeSec: 1.8 }, now);
 		setPlayhead(2.4, true);
 		expect(native.setActiveClip).not.toHaveBeenCalled();
 
 		now += 120;
-		publishNativePosition({ clipIndex: 0, sourceTimeSec: 2.12 }, now);
+		publishNativePosition({ clipIndex: 0, sourceTimeSec: 1.92 }, now);
 		setPlayhead(2.52, true);
 
 		expect(native.setActiveClip).toHaveBeenCalledTimes(1);
 		expect(native.setActiveClip).toHaveBeenCalledWith(7, "/take.mp4", "", 0, 0, 2.52);
+	});
+
+	it("trims the view's clock to the sound, inside a tolerance that seeks nothing", async () => {
+		await mountAtFirstClip();
+		// The playhead agrees with the view. The sound, still catching up after a cut, does not.
+		setPlaybackClock(() => 2.4 + (now - from) / 1000 - 0.1);
+		const from = now;
+		for (let frame = 0; frame < 9; frame++) {
+			now += 16;
+			const at = 2.4 + (now - from) / 1000;
+			publishNativePosition({ clipIndex: 0, sourceTimeSec: at }, now);
+			setPlayhead(at, true);
+		}
+		setPlaybackClock(null);
+
+		expect(native.trimNativeClock).toHaveBeenCalledTimes(1);
+		expect(native.trimNativeClock.mock.calls[0][0]).toBeCloseTo(-0.09, 5);
+		expect(native.setActiveClip).not.toHaveBeenCalled();
 	});
 
 	// At 16× a frame that takes 30 ms to arrive shows the playhead 0.48 s of programme ago.

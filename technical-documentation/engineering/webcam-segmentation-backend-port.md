@@ -22,10 +22,8 @@ The shader half landed on all three at once on purpose: it is the part that must
 between back-ends, it is mechanical, and the Metal and WGSL versions are checked by CI (see
 Verification). Everything below is the per-back-end half, and it is what each port added.
 
-`RightPanes.tsx`'s `supportsWebcamSegmentation()` is **gone**: it existed so users were not
-offered a setting that did nothing, and once the last back-end captured a frame it admitted every
-platform and had become a lie. A fourth back-end would need it back — and would need to land the
-gate and the port in the same PR, as the first three did.
+`probeSegmentation` tells an agent whether this machine can do it. A fourth back-end lands with the
+port complete, as the first three did.
 
 ## What you are adding
 

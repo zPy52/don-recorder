@@ -12,7 +12,6 @@
 		"checkForUpdates": "بررسی به‌روزرسانی",
 		"update": "به‌روزرسانی",
 		"updateTo": "به‌روزرسانی به نسخهٔ {{version}}",
-		"usagePing": "ارسال آمار ناشناس استفاده",
 		"viewRelease": "مشاهدهٔ جزئیات نسخه",
 		"downloadUpdate": "دریافت به‌روزرسانی",
 		"restartNow": "اکنون راه‌اندازی مجدد شود",
@@ -59,9 +58,6 @@
 		"blockedLocation": "پیش از به‌روزرسانی، Don Recorder را به پوشهٔ Applications منتقل کنید.",
 		"failed": "بررسی به‌روزرسانی ممکن نشد.",
 		"downloadFailed": "دریافت به‌روزرسانی ممکن نشد."
-	},
-	"usagePing": {
-		"notSaved": "Don Recorder نتوانست این انتخاب را ذخیره کند، بنابراین تغییری نکرد."
 	},
 	"units": {
 		"pixelsPerSecond": "{{value}} پیکسل بر ثانیه",

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
 	DEFAULT_CROP_REGION,
-	DEFAULT_CURSOR_SIZE,
 	DEFAULT_WEBCAM_LAYOUT_PRESET,
 	DEFAULT_WEBCAM_MASK_SHAPE,
 } from "@/components/video-editor/types";
@@ -33,14 +32,15 @@ const baseDoc: AxcutDocument = {
 	annotations: [],
 	zoomRanges: [],
 	audioTracks: [],
+	videoTracks: [],
 	transcripts: [],
 	transcript: null,
 	legacyEditor: null,
 };
 
 describe("getEditorSettings", () => {
-	it("preserves the historical camera shadow by default and round-trips an independent strength", () => {
-		expect(getEditorSettings(baseDoc).webcamShadowIntensity).toBe(0.6);
+	it("draws no camera shadow by default and round-trips an independent strength", () => {
+		expect(getEditorSettings(baseDoc).webcamShadowIntensity).toBe(0);
 		for (const strength of [0, 0.3, 0.6, 0.9]) {
 			const saved = patchEditorSettings(baseDoc, {
 				webcamShadowIntensity: strength,
@@ -54,8 +54,8 @@ describe("getEditorSettings", () => {
 	it.each([
 		[-1, 0],
 		[5, 1],
-		["invalid", 0.6],
-		[null, 0.6],
+		["invalid", 0],
+		[null, 0],
 	])("bounds camera shadow %s as %s", (value, expected) => {
 		expect(
 			getEditorSettings({ ...baseDoc, legacyEditor: { webcamShadowIntensity: value } })
@@ -71,7 +71,8 @@ describe("getEditorSettings", () => {
 		expect(snap.backgroundBlur).toBe(0);
 		expect(snap.webcamLayoutPreset).toBe(DEFAULT_WEBCAM_LAYOUT_PRESET);
 		expect(snap.webcamMaskShape).toBe(DEFAULT_WEBCAM_MASK_SHAPE);
-		expect(snap.cursor.size).toBe(DEFAULT_CURSOR_SIZE);
+		// A project made before new ones stated their pointer size keeps the arrow it had.
+		expect(snap.cursor.size).toBe(3.6);
 	});
 
 	it("reads every appearance number into its bound, whatever wrote it", () => {
@@ -116,7 +117,7 @@ describe("getEditorSettings", () => {
 			},
 		};
 		const snap = getEditorSettings(doc);
-		expect(snap.wallpaper).toBe("linear-gradient(red, blue)");
+		expect(snap.wallpaper).toBe("#000000");
 		expect(snap.aspectRatio).toBe("9:16");
 		expect(snap.shadowIntensity).toBe(0.5);
 		expect(snap.backgroundBlur).toBe(0.5);
@@ -290,10 +291,10 @@ describe("patchEditorSettings", () => {
 		expect(read({ webcamMaskShape: "square" })).toEqual(["square", 0.3]);
 		// A stored roundness wins over the one the shape implied, and stays in 0..1.
 		expect(read({ webcamMaskShape: "circle", webcamRoundness: 0.2 })).toEqual(["square", 0.2]);
-		expect(read({ webcamRoundness: 4 })).toEqual(["square", 1]);
-		// A stored rectangle keeps the rounding it drew; nothing stored is the factory square.
+		expect(read({ webcamRoundness: 4 })).toEqual(["rectangle", 1]);
+		// A stored rectangle keeps the rounding it drew; nothing stored is the plain default.
 		expect(read({ webcamMaskShape: "rectangle" })).toEqual(["rectangle", 0.3]);
-		expect(read({})).toEqual(["square", 0.7]);
+		expect(read({})).toEqual(["rectangle", 0]);
 	});
 
 	it("reads a camera size outside the slider's 15–60% into it", () => {
@@ -421,14 +422,6 @@ describe("patchEditorSettings", () => {
 			legacyEditor: { webcamBackgroundMode: "hologram" },
 		} as typeof baseDoc;
 		expect(getEditorSettings(doc).webcamBackgroundMode).toBe("none");
-	});
-
-	it("round-trips the wallpaper motion and rejects an unknown one", () => {
-		expect(getEditorSettings(baseDoc).wallpaperMotion).toBe("none");
-		const patched = patchEditorSettings(baseDoc, { wallpaperMotion: "aurora" });
-		expect(getEditorSettings(patched).wallpaperMotion).toBe("aurora");
-		const doc = { ...baseDoc, legacyEditor: { wallpaperMotion: "plasma" } } as typeof baseDoc;
-		expect(getEditorSettings(doc).wallpaperMotion).toBe("none");
 	});
 
 	it("round-trips the recording frame and reads an unknown one as no frame", () => {

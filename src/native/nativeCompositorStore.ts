@@ -6,6 +6,7 @@
  */
 
 import { toast } from "sonner";
+import { create } from "zustand";
 import type { EditorSettingsSnapshot } from "@/lib/ai-edition/store/editorSettings";
 import {
 	setCompositorParam,
@@ -75,6 +76,18 @@ export function setNativeTime(seconds: number): void {
 	});
 }
 
+/** Moves the active view's playback clock by `sourceSec`, once. Not a setting: never replayed. */
+export function trimNativeClock(sourceSec: number): void {
+	if (currentViewId === null) return;
+	setCompositorParam(currentViewId, "clockTrimSec", sourceSec).catch((error: unknown) => {
+		console.warn("[compositor-view] trimNativeClock failed:", error);
+	});
+}
+
+/** Whether the components of the current scene are still being drawn. */
+export const useRenderingComponents = create(() => false);
+let sceneRun = 0;
+
 /** Pousse la scène de l'app (JSON `SceneDescription`) à la vue native active — layout preset
  *  etc. pilotent le rendu au lieu de la fixture. No-op si aucune vue. */
 export function setNativeScene(sceneJson: string): void {
@@ -82,19 +95,20 @@ export function setNativeScene(sceneJson: string): void {
 		return;
 	}
 	const rendering = sceneJson.includes('"htmlEffects"');
-	let pending: string | number | undefined;
+	const run = ++sceneRun;
+	// The components of a scene are drawn by a browser first, which can take seconds.
 	const timer = rendering
 		? setTimeout(() => {
-				pending = toast.loading("Rendering HTML effects…");
+				if (run === sceneRun) useRenderingComponents.setState(true, true);
 			}, 300)
 		: undefined;
 	setCompositorScene(currentViewId, sceneJson)
 		.finally(() => {
 			clearTimeout(timer);
-			if (pending !== undefined) toast.dismiss(pending);
+			if (run === sceneRun) useRenderingComponents.setState(false, true);
 		})
 		.catch((error: unknown) => {
-			if (rendering) toast.error("Could not render effects", { description: String(error) });
+			if (rendering) toast.error("Could not render the components", { description: String(error) });
 			console.warn("[compositor-view] setNativeScene failed:", error);
 		});
 }
@@ -146,7 +160,7 @@ export function pushAllNativeParams(settings: EditorSettingsSnapshot): void {
 	setNativeParam("shadow", settings.shadowIntensity);
 	setNativeParam("roundness", settings.borderRadius / NATIVE_SCREEN_BASE_RADIUS_PX);
 	setNativeParam("padding", settings.padding / 100);
-	// Only a literal colour is a param; a gradient or an image wallpaper travels
+	// Only a literal colour is a param; an image travels
 	// in the scene instead, and pushing its name here would be meaningless.
 	if (settings.wallpaper.startsWith("#")) {
 		setNativeParam("backgroundColor", settings.wallpaper);

@@ -8,7 +8,6 @@ import {
 	loadEditorWindowState,
 	resolveEditorCreation,
 	saveEditorWindowState,
-	shouldTrackEditorWindow,
 } from "./editorWindowState";
 
 const temps: string[] = [];
@@ -40,26 +39,11 @@ describe("editor window state", () => {
 		expect(clamped.height).toBe(800);
 	});
 
-	it("still maximizes when nothing is saved, and never loads or saves the bench", () => {
-		const missing = resolveEditorCreation({ isBench: false, saved: null });
+	it("still maximizes when nothing is saved", () => {
+		const missing = resolveEditorCreation({ saved: null });
 		expect(missing.maximize).toBe(true);
 		expect(missing.deferMaximize).toBe(false);
-		expect(missing.persist).toBe(true);
 		expect(missing.bounds).toEqual({ width: 1200, height: 800 });
-
-		expect(shouldTrackEditorWindow({ windowType: "bench" })).toBe(false);
-		const bench = resolveEditorCreation({ isBench: true, saved: null });
-		expect(bench.persist).toBe(false);
-		expect(bench.maximize).toBe(true);
-		// Not even under Wayland: a maximize landing mid-run would resize what it measures.
-		expect(resolveEditorCreation({ isBench: true, saved: null, wayland: true }).deferMaximize).toBe(
-			false,
-		);
-
-		const dir = tmp();
-		saveEditorWindowState(dir, { x: 10, y: 20, width: 1280, height: 720, maximized: false });
-		expect(shouldTrackEditorWindow({ windowType: "bench" })).toBe(false);
-		expect(shouldTrackEditorWindow({})).toBe(true);
 	});
 
 	it("round-trips a save through load", () => {
@@ -154,19 +138,19 @@ describe("editor window state under Wayland", () => {
 
 	it("leaves placement to the compositor and maximizes only once mapped", () => {
 		const saved = { ...fitEditorRect(DRIFTED, OUTPUT, true), maximized: true };
-		const creation = resolveEditorCreation({ isBench: false, saved, wayland: true });
+		const creation = resolveEditorCreation({ saved, wayland: true });
 		expect(creation.bounds).toEqual({ width: 1440, height: 972 });
 		expect(creation.maximize).toBe(true);
 		expect(creation.deferMaximize).toBe(true);
 
-		const fresh = resolveEditorCreation({ isBench: false, saved: null, wayland: true });
+		const fresh = resolveEditorCreation({ saved: null, wayland: true });
 		expect(fresh.maximize).toBe(true);
 		expect(fresh.deferMaximize).toBe(true);
 	});
 
 	it("keeps the saved position and the immediate maximize elsewhere", () => {
 		const saved = { x: 10, y: 20, width: 1280, height: 720, maximized: true };
-		const creation = resolveEditorCreation({ isBench: false, saved, wayland: false });
+		const creation = resolveEditorCreation({ saved, wayland: false });
 		expect(creation.bounds).toEqual({ x: 10, y: 20, width: 1280, height: 720 });
 		expect(creation.deferMaximize).toBe(false);
 	});
@@ -179,7 +163,7 @@ describe("editor window state under Wayland", () => {
 		);
 		const saved = loadEditorWindowState(dir);
 		expect(saved).toBeNull();
-		const creation = resolveEditorCreation({ isBench: false, saved, wayland: true });
+		const creation = resolveEditorCreation({ saved, wayland: true });
 		expect(creation.bounds).toEqual({ width: 1200, height: 800 });
 		expect(creation.maximize).toBe(true);
 	});

@@ -24,13 +24,6 @@
 		"openNotes": "Notizen öffnen: Text zum Ablesen während der Aufnahme",
 		"openNotesPlaceholder": "Hier Notizen schreiben…",
 		"notesToolbar": {
-			"bold": "Fett",
-			"italic": "Kursiv",
-			"strikethrough": "Durchgestrichen",
-			"bulletList": "Aufzählung",
-			"numberedList": "Nummerierte Liste",
-			"blockquote": "Zitat",
-			"codeBlock": "Codeblock",
 			"play": "Auto-Scroll starten",
 			"pause": "Auto-Scroll pausieren",
 			"speed": "Scroll-Tempo",
@@ -119,10 +112,6 @@
 				"name": "Bildschirm & Systemaudio",
 				"description": "Um deinen Bildschirm und den Ton deines Mac aufzunehmen."
 			},
-			"systemAudio": {
-				"name": "Systemaudio",
-				"description": "Um den Ton deines Mac aufzunehmen. Für die Auswahl eines Bildschirms oder Fensters ist keine Berechtigung nötig."
-			},
 			"accessibility": {
 				"name": "Bedienungshilfen",
 				"description": "Um in Aufnahmen den richtigen Zeiger (Pfeil, Text) anzuzeigen."
@@ -152,9 +141,7 @@
 			"screenSettings": "Aktiviere Don Recorder in den Systemeinstellungen. Wenn macOS anbietet, die App zu beenden und neu zu öffnen, stimme zu: Dieses Fenster erscheint wieder.",
 			"screenNotListed": "Don Recorder fehlt in der Liste? Klicke auf + und wähle Don Recorder unter „Programme“.",
 			"screenRestart": "Erlaubt. Don Recorder muss neu starten, um die Berechtigung zu nutzen.",
-			"screenRecurring": "Bei deiner ersten Aufnahme fragt macOS, ob Don Recorder ohne die Systemauswahl direkt auf deinen Bildschirm zugreifen darf. Klicke auf „Erlauben“. macOS fragt von Zeit zu Zeit erneut – das ist normal.",
-			"systemAudioPrompt": "macOS fragt dich, ob Don Recorder den Ton deines Mac aufnehmen darf.",
-			"systemAudioRequested": "Falls du abgelehnt hast, aktiviere Don Recorder unter „Nur Aufnahme von Systemaudio“ in den Systemeinstellungen."
+			"screenRecurring": "Bei deiner ersten Aufnahme fragt macOS, ob Don Recorder ohne die Systemauswahl direkt auf deinen Bildschirm zugreifen darf. Klicke auf „Erlauben“. macOS fragt von Zeit zu Zeit erneut – das ist normal."
 		},
 		"footer": {
 			"screenRequired": "Zum Aufnehmen ist die Bildschirmaufnahme erforderlich.",

@@ -19,15 +19,7 @@ export const SUPPORTED_LOCALES = [
 	"zh-CN",
 	"zh-TW",
 ] as const;
-export const I18N_NAMESPACES = [
-	"common",
-	"dialogs",
-	"editor",
-	"launch",
-	"settings",
-	"shortcuts",
-	"timeline",
-] as const;
+export const I18N_NAMESPACES = ["common", "dialogs", "editor", "launch"] as const;
 
 export type Locale = string;
 export type I18nNamespace = (typeof I18N_NAMESPACES)[number];

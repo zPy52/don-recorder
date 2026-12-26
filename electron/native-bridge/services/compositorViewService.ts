@@ -50,7 +50,7 @@ const localRequire: NodeRequire = createRequire(import.meta.url) as unknown as N
 /**
  * `existsSync` that answers for the REAL filesystem, not Electron's asar-transparent view of it.
  *
- * Electron patches `fs` so JS can read `.../app.asar/dist/wallpapers/x.jpg` as if it were a plain
+ * Electron patches `fs` so JS can read `.../app.asar/dist/cursors/x.png` as if it were a plain
  * file — that's the entire point of asar. But `existsSync` inherits the same patch: called on an
  * asar-internal path it returns `true`, even though nothing outside Electron's own patched `fs`
  * can ever open that path — the Rust addon calls the raw OS `fopen`/`CreateFile`, which has no
@@ -73,19 +73,15 @@ function realExistsSync(candidate: string): boolean {
 }
 
 /**
- * Bases holding the `wallpapers/` and `cursors/` trees, most specific first.
+ * Bases holding the `cursors/` and `mediapipe/` trees, most specific first.
  *
  * `VITE_PUBLIC` is right in dev (`<root>/public`) and WRONG when packaged, where it points at
  * `<resources>/app.asar/dist`: vite copies `public/` into `dist`, so the files are there — but
  * inside the asar archive. Only Electron's patched `fs` can read through an asar, and the
  * compositor is a Rust addon calling `image::open` on a raw OS path, so every themed cursor
- * sprite and every bundled wallpaper silently failed to load in an installed build. The cursor
- * fell back to its default art (a theme pick looked like it did nothing) and the background fell
- * back to a flat colour. A CUSTOM uploaded image kept working throughout, because it travels as a
- * `data:` URL the addon decodes in memory rather than a path — which is exactly the asymmetry that
- * pinned this down.
+ * sprite silently failed to load in an installed build and fell back to its default art.
  *
- * `extraResources` copies both trees to `<resources>/{wallpapers,cursors}` as real files (see
+ * `extraResources` copies both trees to `<resources>` as real files (see
  * electron-builder.json5, whose own "Asset layout contract" comment names this), so
  * `process.resourcesPath` is the packaged answer. Probing for existence rather than branching on
  * `app.isPackaged` keeps `--dir` staging builds and tests working too, and mirrors the
@@ -155,7 +151,6 @@ const SEGMENTATION_MODEL_ASSET = "mediapipe/selfie_segmentation/selfie_segmentat
 export function resolveSceneAssetPaths(sceneJson: string): string {
 	try {
 		const scene = JSON.parse(sceneJson) as {
-			background?: { kind?: string; path?: string };
 			cursor?: {
 				theme?: string;
 				asArrow?: unknown;
@@ -165,32 +160,9 @@ export function resolveSceneAssetPaths(sceneJson: string): string {
 			webcamEffect?: {
 				mode?: string;
 				modelPath?: string;
-				background?: { kind?: string; path?: string };
 			};
 		};
 		let changed = false;
-		// Both backgrounds go through this: the screen's, and the camera's under the "custom"
-		// mode. The camera one was missed, and the failure is silent — the compositor gets
-		// "/wallpapers/wallpaper1.jpg", `image::open` cannot find it, and the PiP falls back to
-		// a flat colour with only a line on stderr to say so.
-		const resolveBackgroundImage = (target?: { kind?: string; path?: string }): boolean => {
-			if (
-				target?.kind !== "image" ||
-				typeof target.path !== "string" ||
-				!target.path.startsWith("/")
-			) {
-				return false;
-			}
-			// strip the leading slash so path.join keeps it under the base dir
-			const resolved = resolveSceneAssetPath(target.path.replace(/^\/+/, ""));
-			if (!resolved) {
-				return false;
-			}
-			target.path = resolved;
-			return true;
-		};
-		changed = resolveBackgroundImage(scene.background) || changed;
-		changed = resolveBackgroundImage(scene.webcamEffect?.background) || changed;
 		if (scene.cursor && typeof scene.cursor.theme === "string") {
 			scene.cursor.cursorSprites = resolveCursorSpritePaths(
 				scene.cursor.theme,

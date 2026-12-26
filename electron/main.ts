@@ -6,6 +6,7 @@ import {
 	app,
 	BrowserWindow,
 	clipboard,
+	dialog,
 	ipcMain,
 	Menu,
 	nativeImage,
@@ -14,7 +15,8 @@ import {
 	shell,
 	Tray,
 } from "electron";
-import { ShortcutBinding } from "../src/lib/shortcuts";
+import type { EditorMenuAction } from "../src/lib/editorMenu";
+import type { AiEditionMcpStatus } from "../src/native/contracts";
 import {
 	type AboutFacts,
 	COPYRIGHT,
@@ -22,8 +24,6 @@ import {
 	PRODUCT_NAME,
 	usesNativeAboutPanel,
 } from "./about";
-import { flushChatPersistence } from "./ai-edition/chat-service";
-import { AppSettingsStore } from "./app-settings";
 import {
 	blockedFromInstalling,
 	checkForSelfUpdate,
@@ -44,12 +44,7 @@ import { runCli } from "./cli/cliMain";
 import { disableHttpCacheForDevServer } from "./dev-http-cache";
 import { mainLogFile } from "./diagnostics/main-log-file";
 import { buildEditMenuSubmenu, type EditorUndoRedoChannel, routeEditorUndoRedo } from "./edit-menu";
-import {
-	isGlobalShortcutAvailable,
-	loadAndRegisterGlobalShortcut,
-	registerOpenAppShortcut,
-	unregisterAllGlobalShortcuts,
-} from "./globalShortcut";
+import { registerShowRecorderShortcut, unregisterAllGlobalShortcuts } from "./globalShortcut";
 import { mainT, setMainLocale } from "./i18n";
 import {
 	getInstallChannel,
@@ -63,8 +58,10 @@ import {
 	registerIpcHandlers,
 } from "./ipc/handlers";
 import { isOnlyLingeringOverlay } from "./lingeringOverlay";
+import { takeKeyboard } from "./macPanel";
 import { installMainProcessErrorGuards } from "./main-process-errors";
 import { serveAppChannel } from "./mcp/app-channel";
+import type { McpController } from "./mcp/mcp-controller";
 import { showMessageBoxOver } from "./messageBox";
 import {
 	registerPermissionsIpc,
@@ -75,10 +72,8 @@ import { describeChildProcessGone, describeRenderProcessGone } from "./processGo
 import { setDisplaySleepBlocked } from "./recording/displaySleepBlocker";
 import { PendingTakes } from "./recording/pendingTakes";
 import { RecordingsDirManager } from "./recording/recordingsDirManager";
-import { offersStarPrompt, REPO_URL, storeReviewUrl } from "./star-prompt";
 import { registerSttIpc, shutdownStt } from "./stt";
 import { checkLatestRelease } from "./update-checker";
-import { recordFirstEditorExport } from "./usage-ping";
 import { configureWaylandSupport } from "./wayland";
 import {
 	createCountdownOverlayWindow,
@@ -163,13 +158,27 @@ async function ensureRecordingsDir() {
  * (userData/recordings). Existing files stay where they are. Refused while a
  * recording is active; see RecordingsDirManager.setDir.
  */
-export async function setRecordingsDir(customDir: string | null): Promise<string> {
+async function setRecordingsDir(customDir: string | null): Promise<void> {
 	RECORDINGS_DIR = await recordingsDirManager.setDir(customDir);
-	return RECORDINGS_DIR;
 }
 
-export function getRecordingsDirInfo() {
-	return recordingsDirManager.getInfo();
+async function chooseRecordingsDir() {
+	const result = await dialog.showOpenDialog({
+		title: mainT("dialogs", "fileDialogs.selectRecordingsFolder"),
+		message: mainT("dialogs", "fileDialogs.selectRecordingsFolder"),
+		defaultPath: RECORDINGS_DIR,
+		properties: ["openDirectory", "createDirectory"],
+	});
+	if (result.canceled || !result.filePaths[0]) return;
+	try {
+		await setRecordingsDir(result.filePaths[0]);
+	} catch (error) {
+		console.error("Failed to switch recordings folder:", error);
+		await showMessageBox({
+			type: "error",
+			message: error instanceof Error ? error.message : String(error),
+		});
+	}
 }
 
 // The built directory structure
@@ -221,7 +230,13 @@ function createWindow() {
 
 function showMainWindow() {
 	if (mainWindow && !mainWindow.isDestroyed()) {
-		bringToFront(mainWindow);
+		if (process.platform !== "darwin") {
+			bringToFront(mainWindow);
+			return;
+		}
+		mainWindow.showInactive();
+		// For Tab and Enter, except in a take: what is being typed there goes on.
+		if (!isRecording) takeKeyboard(mainWindow);
 		return;
 	}
 
@@ -238,28 +253,78 @@ if (cliCommand) {
 	app.quit();
 }
 
+/** The renderer keeps this setting; the menu mirrors it. */
+let autoTranscribe = true;
+let mcp: McpController | null = null;
+/** What the menu shows. Read again after each change. */
+let mcpStatus: AiEditionMcpStatus | null = null;
+
 function isEditorWindow(window: BrowserWindow) {
 	return window.webContents.getURL().includes("windowType=editor");
 }
 
-function sendEditorMenuAction(
-	channel: "menu-load-project" | "menu-save-project" | "menu-save-project-as" | "menu-new-project",
-) {
-	let targetWindow = editorWindow;
+function sendEditorMenuAction(action: EditorMenuAction) {
+	const isOpen = editorWindow !== null && !editorWindow.isDestroyed();
+	createEditorWindowWrapper();
+	const { webContents } = editorWindow as BrowserWindow;
+	const send = () => {
+		if (!webContents.isDestroyed()) webContents.send("editor-menu", action);
+	};
+	// The preload keeps it until the page listens.
+	if (isOpen) send();
+	else webContents.once("dom-ready", send);
+}
 
-	if (!targetWindow || targetWindow.isDestroyed() || !isEditorWindow(targetWindow)) {
-		createEditorWindowWrapper();
-		targetWindow = editorWindow;
-		if (!targetWindow || targetWindow.isDestroyed()) return;
-
-		targetWindow.webContents.once("did-finish-load", () => {
-			if (!targetWindow || targetWindow.isDestroyed()) return;
-			targetWindow.webContents.send(channel);
-		});
-		return;
-	}
-
-	targetWindow.webContents.send(channel);
+/** The local MCP server's switches. It has no window of its own. */
+function mcpMenu(): Electron.MenuItemConstructorOptions {
+	const apply = (change: Promise<AiEditionMcpStatus> | undefined) => {
+		change
+			?.then((status) => {
+				mcpStatus = status;
+				if (status.error) return showMessageBox({ type: "error", message: status.error });
+			})
+			.catch((error) => console.error("[mcp] settings failed", error))
+			.finally(setupApplicationMenu);
+	};
+	return {
+		label: "MCP server",
+		enabled: mcp !== null,
+		submenu: [
+			{
+				label: "On",
+				type: "checkbox",
+				checked: mcpStatus?.enabled ?? false,
+				click: (item) => apply(mcp?.setEnabled(item.checked)),
+			},
+			{
+				label: "Allow edits",
+				type: "checkbox",
+				checked: mcpStatus?.allowEdits ?? false,
+				click: (item) => apply(mcp?.setAllowEdits(item.checked)),
+			},
+			{ type: "separator" },
+			{
+				label: "Copy command for Claude Code",
+				enabled: mcpStatus?.running ?? false,
+				click: () => {
+					if (!mcpStatus?.token) return;
+					clipboard.writeText(
+						`claude mcp add --transport http don-recorder ${mcpStatus.url} --header "Authorization: Bearer ${mcpStatus.token}"`,
+					);
+				},
+			},
+			{
+				label: `Use port ${(mcpStatus?.port ?? 0) + 1}`,
+				enabled: mcpStatus?.enabled ?? false,
+				click: () => apply(mcpStatus ? mcp?.setPort(mcpStatus.port + 1) : undefined),
+			},
+			{
+				label: "Reset access token",
+				enabled: mcpStatus?.enabled ?? false,
+				click: () => apply(mcp?.regenerateToken()),
+			},
+		],
+	};
 }
 
 /**
@@ -292,13 +357,7 @@ function setupApplicationMenu() {
 					label: mainT("common", "actions.saveDiagnostics") || "Save Diagnostics",
 					click: () => runSaveDiagnostics(),
 				},
-				// Permanent and unconditional, unlike the update check below: a link to the repo
-				// is the one thing every channel may show, the Store included. Not in the tray,
-				// which is the recording surface — nothing asks for a favour mid-take.
-				{
-					label: mainT("common", "actions.starOnGithub") || "Star on GitHub",
-					click: runStarOnGithub,
-				},
+				mcpMenu(),
 				// Omitted entirely — here, in the Help menu and in the tray — where a package
 				// manager owns the update. See `canOfferUpdateCheck`.
 				...(canOfferUpdateCheck()
@@ -339,29 +398,33 @@ function setupApplicationMenu() {
 			label: mainT("common", "actions.file") || "File",
 			submenu: [
 				{
-					label: mainT("dialogs", "unsavedChanges.newProject") || "New Project",
-					accelerator: "CmdOrCtrl+N",
-					click: () => sendEditorMenuAction("menu-new-project"),
+					label: "Open…",
+					accelerator: "CmdOrCtrl+O",
+					click: () => sendEditorMenuAction("open"),
 				},
+				{ label: "Open example", click: () => sendEditorMenuAction("example") },
 				{ type: "separator" as const },
 				{
-					label: mainT("dialogs", "unsavedChanges.loadProject") || "Load Project…",
-					accelerator: "CmdOrCtrl+O",
-					click: () => sendEditorMenuAction("menu-load-project"),
+					label: "Export…",
+					accelerator: "CmdOrCtrl+E",
+					click: () => sendEditorMenuAction("export"),
 				},
+				{ label: "Save a portable copy…", click: () => sendEditorMenuAction("pack") },
+				{ label: "Show edit.json in Finder", click: () => sendEditorMenuAction("reveal") },
+				{ type: "separator" as const },
 				{
-					label: mainT("dialogs", "unsavedChanges.saveProject") || "Save Project…",
-					accelerator: "CmdOrCtrl+S",
-					click: () => sendEditorMenuAction("menu-save-project"),
+					label: "Transcribe new recordings automatically",
+					type: "checkbox",
+					checked: autoTranscribe,
+					click: () => sendEditorMenuAction("toggle-transcription"),
 				},
-				{
-					label: mainT("dialogs", "unsavedChanges.saveProjectAs") || "Save Project As…",
-					accelerator: "CmdOrCtrl+Shift+S",
-					click: () => sendEditorMenuAction("menu-save-project-as"),
-				},
+				{ label: "Recordings folder…", click: () => void chooseRecordingsDir() },
+				{ type: "separator" as const },
+				{ role: "close" as const, label: "Close window" },
 				...(isMac
 					? []
 					: [
+							mcpMenu(),
 							{ type: "separator" as const },
 							{
 								role: "quit" as const,
@@ -461,10 +524,6 @@ function setupApplicationMenu() {
 				{
 					label: mainT("common", "actions.saveDiagnostics") || "Save Diagnostics",
 					click: () => runSaveDiagnostics(),
-				},
-				{
-					label: mainT("common", "actions.starOnGithub") || "Star on GitHub",
-					click: runStarOnGithub,
 				},
 			],
 		});
@@ -612,13 +671,6 @@ async function presentAboutDialog() {
 function runAboutDialog() {
 	showAboutDialog().catch((error) => {
 		console.error("[about] dialog failed", error);
-	});
-}
-
-/** Menu, tray and renderer all end up here, so the link cannot drift between them. */
-function runStarOnGithub() {
-	shell.openExternal(REPO_URL).catch((error) => {
-		console.error("[star] could not open the repo page", error);
 	});
 }
 
@@ -1065,6 +1117,8 @@ function updateTrayMenu(recording: boolean = false) {
 }
 
 let editorHasUnsavedChanges = false;
+/** Set while the app is quitting, so that a close held back by a save still ends in a quit. */
+let quitRequested = false;
 let isForceClosing = false;
 let isCloseConfirmInFlight = false;
 
@@ -1072,10 +1126,10 @@ ipcMain.on("set-has-unsaved-changes", (_, hasChanges: boolean) => {
 	editorHasUnsavedChanges = hasChanges;
 });
 
-// Quit requested from the editor's in-app File menu. Mirrors the native
-// menu's role:"quit" so the unsaved-changes close flow still runs.
-ipcMain.on("app-quit", () => {
-	app.quit();
+ipcMain.on("auto-transcribe-changed", (_, enabled: boolean) => {
+	if (enabled === autoTranscribe) return;
+	autoTranscribe = enabled;
+	setupApplicationMenu();
 });
 
 function forceCloseEditorWindow(windowToClose: BrowserWindow | null) {
@@ -1090,6 +1144,7 @@ function forceCloseEditorWindow(windowToClose: BrowserWindow | null) {
 		} finally {
 			isForceClosing = false;
 		}
+		if (quitRequested) app.quit();
 	});
 }
 
@@ -1115,26 +1170,14 @@ function createEditorWindowWrapper(recordingReady = false) {
 		const windowToClose = editorWindow;
 		if (!windowToClose || windowToClose.isDestroyed()) return;
 
-		// Ask renderer to show the in-app close dialog.
+		// The renderer saves, then says whether the window may go.
 		windowToClose.webContents.send("request-close-confirm");
 
-		ipcMain.once("close-confirm-response", (event, choice: "save" | "discard" | "cancel") => {
+		ipcMain.once("close-confirm-response", (event, close: boolean) => {
 			if (event.sender.id !== windowToClose?.webContents.id) return;
 			isCloseConfirmInFlight = false;
-			if (!windowToClose || windowToClose.isDestroyed()) return;
-
-			if (choice === "save") {
-				// Save first, then close when the renderer reports done.
-				windowToClose.webContents.send("request-save-before-close");
-				ipcMain.once("save-before-close-done", (event, shouldClose: boolean) => {
-					if (event.sender.id !== windowToClose?.webContents.id) return;
-					if (!shouldClose) return;
-					forceCloseEditorWindow(windowToClose);
-				});
-			} else if (choice === "discard") {
-				forceCloseEditorWindow(windowToClose);
-			}
-			// "cancel": flag reset, window stays open
+			if (close) forceCloseEditorWindow(windowToClose);
+			else quitRequested = false;
 		});
 	});
 }
@@ -1143,9 +1186,6 @@ function createSourceSelectorWindowWrapper() {
 	sourceSelectorWindow = createSourceSelectorWindow();
 	sourceSelectorWindow.on("closed", () => {
 		sourceSelectorWindow = null;
-		if (mainWindow && !mainWindow.isDestroyed()) {
-			mainWindow.webContents.send("source-selector-closed");
-		}
 	});
 	return sourceSelectorWindow;
 }
@@ -1238,6 +1278,7 @@ let sttShutdownFinished = false;
 // this, a normal Cmd+Q orphaned the helper under launchd with the model and GPU
 // resources still resident after every OpenScreen window had gone away.
 app.on("before-quit", (event) => {
+	quitRequested = true;
 	// A check started seconds ago must not settle after the app is gone and try to open a
 	// dialog on a quitting app. Aborting on the FIRST quit is deliberate even though that
 	// quit is deferred below: the user asked to leave, and a check they can re-run from the
@@ -1255,9 +1296,6 @@ app.on("before-quit", (event) => {
 		.catch((error) => {
 			console.error("[stt] Failed to stop whisper helper during app quit:", error);
 		})
-		// Chat history is written asynchronously. Flushing after the helper stops also
-		// catches a reply that landed meanwhile; a turn still running is not waited for.
-		.then(flushChatPersistence)
 		.finally(() => {
 			sttShutdownFinished = true;
 			app.quit();
@@ -1265,7 +1303,7 @@ app.on("before-quit", (event) => {
 });
 
 app.on("will-quit", () => {
-	unregisterAllGlobalShortcuts();
+	if (app.isReady()) unregisterAllGlobalShortcuts();
 	mainLogFile.flush();
 });
 
@@ -1360,13 +1398,6 @@ appReady?.then(async () => {
 		updateTrayMenu();
 	});
 
-	ipcMain.handle("update-global-shortcut", (_, binding: ShortcutBinding) => {
-		const success = registerOpenAppShortcut(binding, showMainWindow);
-		return { success };
-	});
-
-	ipcMain.handle("is-global-shortcut-available", () => isGlobalShortcutAvailable());
-
 	// The HUD's settings panel shows the running version and, where this copy owns its updates,
 	// runs the same check the menu does. Registered here rather than in ipc/handlers.ts because
 	// this is where the check and the install channel already live — but inside `appReady`, like
@@ -1392,56 +1423,6 @@ appReady?.then(async () => {
 		runApplyUpdate();
 	});
 
-	// The one-time star ask. Decided here, not in the renderer, for the same reason the update
-	// check is: the take flag and the install channel live in this file, and a rule enforced in
-	// two places is a rule that gets asked two different ways. The renderer learns yes or no —
-	// never the counters behind it, which stay on disk and are reported nowhere.
-	//
-	// Its own store instance: `AppSettingsStore` is a stateless wrapper around one JSON file, so
-	// this costs a path string, and the alternative is threading ipc/handlers.ts' instance out
-	// through a module that has no other reason to export it.
-	const starPromptSettings = new AppSettingsStore(app.getPath("userData"));
-
-	ipcMain.handle("star-prompt:export-finished", () => {
-		recordFirstEditorExport(app.getPath("userData"), getInstallChannel());
-		const { successfulExports, dismissed } = starPromptSettings.recordSuccessfulExport();
-		return {
-			offer: offersStarPrompt({
-				successfulExports,
-				dismissed,
-				recording: isRecording,
-				// Every handler in this file is registered inside `appReady`, which the CLI boot
-				// path never reaches, so this is the second lock on a shut door — see the note on
-				// `headless` in star-prompt.ts.
-				headless: cliCommand !== null,
-			}),
-			// Drives which links the prompt shows. A Store copy must not be pointed at Releases
-			// or at an .exe, so it is offered the repo root and the Store's own review page.
-			store: getInstallChannel() === "store",
-		};
-	});
-
-	// Opening the repo goes through main like the Store link does, so the renderer holds no URL
-	// at all and every surface that offers a star opens the same one.
-	ipcMain.handle("star-prompt:open-repo", () => {
-		runStarOnGithub();
-	});
-
-	// Starring and declining are the same answer to this handler: the ask is over either way.
-	ipcMain.handle("star-prompt:dismiss", () => {
-		starPromptSettings.dismissStarPrompt();
-	});
-
-	// The deep link is built in the main process and never crosses the IPC boundary as a string.
-	// `open-external-url` allows http/https/mailto only — deliberately, because handing the OS a
-	// custom scheme from a renderer that runs with `webSecurity:false` is a launch primitive —
-	// and one fixed URL is not a reason to widen that.
-	ipcMain.handle("star-prompt:open-store-review", async () => {
-		if (getInstallChannel() !== "store") return { success: false };
-		await shell.openExternal(storeReviewUrl());
-		return { success: true };
-	});
-
 	// The editor's app menu opens the SAME About box the native menu and the tray do, rather
 	// than rendering its own panel: the version block exists to be pasted into a bug report,
 	// and a second React spelling of it is a second thing to keep in step with about.ts.
@@ -1460,12 +1441,6 @@ appReady?.then(async () => {
 			return;
 		}
 		runAboutDialog();
-	});
-
-	// The editor's wordmark menu: the same Save Diagnostics as the tray and the app menu, which
-	// the editor has no bar for on Windows and Linux. Not awaited, like About above.
-	ipcMain.handle("save-diagnostics", (event) => {
-		runSaveDiagnostics(BrowserWindow.fromWebContents(event.sender));
 	});
 
 	ipcMain.handle("check-for-updates", async () => {
@@ -1526,26 +1501,16 @@ appReady?.then(async () => {
 	// Native STT (whisper.cpp + forced alignment) — single instance per app.
 	registerSttIpc(ipcMain);
 
-	await loadAndRegisterGlobalShortcut(showMainWindow);
-
-	// --bench=<query>: run the export bench instead of the app. Opens the real
-	// editor window (same webPreferences, same preload) pointed at the bench
-	// entry, and quits when it reports back. See src/bench/runBench.ts.
-	const benchArg = process.argv.find((a) => a.startsWith("--bench="));
-	if (benchArg) {
-		ipcMain.handle("bench:finished", () => {
-			// Let the reply reach the renderer before the process goes away.
-			setTimeout(() => app.exit(0), 100);
-		});
-		const query = Object.fromEntries(new URLSearchParams(benchArg.slice("--bench=".length)));
-		mainWindow = createEditorWindow({ ...query, windowType: "bench" });
-		return;
-	}
+	registerShowRecorderShortcut(showMainWindow);
 
 	createWindow();
 	// Off unless the user turned it on in Settings → AI. Started here rather than
 	// in registerIpcHandlers so neither the headless CLI nor a bench run binds it.
-	void mcpController.startIfEnabled();
+	void mcpController.startIfEnabled().then(async () => {
+		mcp = mcpController;
+		mcpStatus = await mcpController.getStatus();
+		setupApplicationMenu();
+	});
 	// Always on, unlike the in-app server: `don mcp` forwards its document calls here
 	// so the app stays the one writer of its projects (app-channel.ts). Without it, that
 	// server works on the files and refuses the project the editor holds.

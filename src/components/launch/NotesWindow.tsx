@@ -130,31 +130,28 @@ export function NotesWindow() {
 	}, []);
 
 	return (
-		<div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg)] text-[var(--fg)] px-6 pb-4 pt-3 gap-4">
-			<div className="flex min-w-0 shrink-0 justify-center">
-				<NotesToolbar
-					editor={editor}
-					isPlaying={isPlaying}
-					formattingDisabled={editingLocked}
-					speed={settings.speed}
-					fontSize={settings.fontSize}
-					mirrored={settings.mirrored}
-					onTogglePlaying={() => setIsPlaying((current) => !current)}
-					onDecreaseSpeed={() => changeSpeed(-TELEPROMPTER_SPEED_STEP)}
-					onIncreaseSpeed={() => changeSpeed(TELEPROMPTER_SPEED_STEP)}
-					onDecreaseFontSize={() => changeFontSize(-NOTES_FONT_SIZE_STEP)}
-					onIncreaseFontSize={() => changeFontSize(NOTES_FONT_SIZE_STEP)}
-					onToggleMirror={() =>
-						setSettings((current) => ({ ...current, mirrored: !current.mirrored }))
-					}
-				/>
-			</div>
+		<div className="flex h-screen w-screen flex-col overflow-hidden bg-[var(--bg)] text-[var(--fg)]">
+			<NotesToolbar
+				ready={editor !== null}
+				isPlaying={isPlaying}
+				speed={settings.speed}
+				fontSize={settings.fontSize}
+				mirrored={settings.mirrored}
+				onTogglePlaying={() => setIsPlaying((current) => !current)}
+				onDecreaseSpeed={() => changeSpeed(-TELEPROMPTER_SPEED_STEP)}
+				onIncreaseSpeed={() => changeSpeed(TELEPROMPTER_SPEED_STEP)}
+				onDecreaseFontSize={() => changeFontSize(-NOTES_FONT_SIZE_STEP)}
+				onIncreaseFontSize={() => changeFontSize(NOTES_FONT_SIZE_STEP)}
+				onToggleMirror={() =>
+					setSettings((current) => ({ ...current, mirrored: !current.mirrored }))
+				}
+			/>
 
 			<EditorContent
 				editor={editor}
 				data-testid="notes-teleprompter-content"
 				data-mirrored={settings.mirrored}
-				className="notes-teleprompter-content min-h-0 flex-1"
+				className="notes-teleprompter-content min-h-0 flex-1 px-6 pt-5 pb-4"
 				style={{ fontSize: `${settings.fontSize}px` }}
 			/>
 		</div>

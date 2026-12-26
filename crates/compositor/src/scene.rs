@@ -19,6 +19,15 @@ pub struct SceneClip {
     /// Une source sans piste audio décodable garde sa durée via du silence natif.
     #[serde(default)]
     pub has_audio: bool,
+    /// The recording that is heard under this clip, when its picture is an added file.
+    #[serde(default)]
+    pub sound_path: Option<String>,
+    /// Time in the recording that is heard = source time + this.
+    #[serde(default)]
+    pub sound_offset_sec: f64,
+    /// Only the picture changes here: the sound carries on from the previous clip.
+    #[serde(default)]
+    pub sound_continues: bool,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize)]

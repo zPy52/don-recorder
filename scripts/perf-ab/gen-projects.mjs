@@ -113,6 +113,7 @@ function baseDoc(title, withCamera) {
 			annotations: [],
 			zoomRanges: [],
 			audioTracks: [],
+			videoTracks: [],
 			legacyEditor: null,
 		},
 	};
@@ -272,8 +273,7 @@ function baseDoc(title, withCamera) {
 	});
 	doc.legacyEditor = {
 		aspectRatio: "16:9",
-		wallpaper: "/wallpapers/wallpaper15.jpg",
-		wallpaperMotion: "drift",
+		wallpaper: "#101010",
 		frame: "none",
 		shadowIntensity: 0.6,
 		backgroundBlur: 0.26,

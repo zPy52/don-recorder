@@ -33,6 +33,8 @@ export interface AudioPeaksResult {
 	success: boolean;
 	peaks?: Float32Array | null;
 	message?: string;
+	/** The path was not approved for reading, so nothing is known about its sound. */
+	denied?: true;
 }
 
 /** PCM the peaks are computed from. Mono (ffmpeg downmixes) so channels are

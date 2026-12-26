@@ -24,13 +24,6 @@
 		"openNotes": "Ouvrir les notes : texte à lire pendant l'enregistrement",
 		"openNotesPlaceholder": "Prenez des notes ici...",
 		"notesToolbar": {
-			"bold": "Gras",
-			"italic": "Italique",
-			"strikethrough": "Barré",
-			"bulletList": "Liste à puces",
-			"numberedList": "Liste numérotée",
-			"blockquote": "Citation",
-			"codeBlock": "Bloc de code",
 			"play": "Démarrer le défilement automatique",
 			"pause": "Mettre le défilement en pause",
 			"speed": "Vitesse de défilement",
@@ -119,10 +112,6 @@
 				"name": "Écran et son du système",
 				"description": "Pour enregistrer votre écran et le son de votre Mac."
 			},
-			"systemAudio": {
-				"name": "Son du système",
-				"description": "Pour enregistrer le son de votre Mac. Choisir un écran ou une fenêtre ne demande aucune autorisation."
-			},
 			"accessibility": {
 				"name": "Accessibilité",
 				"description": "Pour afficher le bon curseur (flèche, texte) dans vos enregistrements."
@@ -152,9 +141,7 @@
 			"screenSettings": "Dans Réglages Système, activez Don Recorder. Si macOS propose de le quitter et le rouvrir, acceptez : cette fenêtre reviendra.",
 			"screenNotListed": "Don Recorder n'apparaît pas dans la liste ? Cliquez sur +, puis choisissez Don Recorder dans Applications.",
 			"screenRestart": "Autorisé. Don Recorder doit redémarrer pour pouvoir l'utiliser.",
-			"screenRecurring": "À votre premier enregistrement, macOS vous demandera si Don Recorder peut accéder directement à votre écran, sans passer par le sélecteur du système. Cliquez sur Autoriser. macOS repose la question de temps en temps, c'est normal.",
-			"systemAudioPrompt": "macOS vous demandera d'autoriser Don Recorder à enregistrer le son de votre Mac.",
-			"systemAudioRequested": "Si vous avez refusé, activez Don Recorder sous « Enregistrement des sons du système uniquement » dans Réglages Système."
+			"screenRecurring": "À votre premier enregistrement, macOS vous demandera si Don Recorder peut accéder directement à votre écran, sans passer par le sélecteur du système. Cliquez sur Autoriser. macOS repose la question de temps en temps, c'est normal."
 		},
 		"footer": {
 			"screenRequired": "L'enregistrement de l'écran est nécessaire pour enregistrer.",

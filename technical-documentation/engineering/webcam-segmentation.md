@@ -416,8 +416,3 @@ adjusting per machine — the file says so itself. A worktree also has no `crate
 If inference costs ~6 ms on a frame budget of ~8, the design is dead on the target hardware and
 the interop question never arises — the answer is then A, or staying with a pre-render. Decide on
 the ratio, then build.
-
-## Appendix — brief for the measurement
-
-A self-contained brief for whoever (or whatever) runs this on the test machine lives in
-[webcam-segmentation-bench-brief.md](webcam-segmentation-bench-brief.md).

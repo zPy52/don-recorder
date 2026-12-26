@@ -1,5 +1,5 @@
 // Owns the MCP server's lifecycle: start it when enabled, restart it when its
-// port or token changes, stop it when disabled, and report status to settings.
+// port or token changes, stop it when disabled, and report status to the menu.
 //
 // Off by default. While it is off nothing listens and the token is never read,
 // so a user who never turns it on never meets a Keychain prompt for it.
@@ -61,7 +61,7 @@ export class McpController {
 			const code = (error as NodeJS.ErrnoException | null)?.code;
 			this.error =
 				code === "EADDRINUSE"
-					? `Port ${port} is already in use. Choose another port.`
+					? `Port ${port} is already in use. Pick the next one in the MCP server menu.`
 					: error instanceof Error
 						? error.message
 						: String(error);

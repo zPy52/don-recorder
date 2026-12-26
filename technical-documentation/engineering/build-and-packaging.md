@@ -245,10 +245,10 @@ All renderer application code and Electron main/preload entry points are pre-bun
 
 Assets requiring direct filesystem access are distributed via `extraResources` rather than bundled inside `app.asar`:
 
-- Dynamic scene assets (`wallpapers/`, `cursors/`) resolve via `ASSET_BASE_DIR` (`process.resourcesPath`) in the renderer and `sceneAssetBaseDirs()` in the main process.
+- Dynamic scene assets (`cursors/`) resolve via `ASSET_BASE_DIR` (`process.resourcesPath`) in the renderer and `sceneAssetBaseDirs()` in the main process.
 - Background segmentation models (`dist/mediapipe/`) are placed in `resources/mediapipe/` for access by the segmentation worker.
 
-These directories are excluded from `files` (`!dist/wallpapers/**`, `!dist/cursors/**`, `!dist/mediapipe/**`), avoiding ~17 MB of duplicate files inside the ASAR archive.
+These directories are excluded from `files` (`!dist/cursors/**`, `!dist/mediapipe/**`), avoiding duplicate files inside the ASAR archive.
 
 ### Native addons ship outside ASAR
 

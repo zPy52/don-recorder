@@ -318,7 +318,6 @@ export function migrateAxcutDocumentToProjectData(input: AxcutDocument): EditorP
 
 	const editor: ProjectEditorState = {
 		wallpaper: "",
-		wallpaperMotion: "none",
 		shadowIntensity: 0,
 		backgroundBlur: 0,
 		motionBlurAmount: 0,

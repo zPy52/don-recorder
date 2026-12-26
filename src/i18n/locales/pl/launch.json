@@ -24,13 +24,6 @@
 		"openNotes": "Otwórz notatki: tekst do odczytania podczas nagrywania",
 		"openNotesPlaceholder": "Wpisz notatki tutaj...",
 		"notesToolbar": {
-			"bold": "Pogrubienie",
-			"italic": "Kursywa",
-			"strikethrough": "Przekreślenie",
-			"bulletList": "Lista punktowana",
-			"numberedList": "Lista numerowana",
-			"blockquote": "Cytat",
-			"codeBlock": "Blok kodu",
 			"play": "Rozpocznij automatyczne przewijanie",
 			"pause": "Wstrzymaj automatyczne przewijanie",
 			"speed": "Prędkość przewijania",
@@ -119,10 +112,6 @@
 				"name": "Ekran i dźwięk systemowy",
 				"description": "Do nagrywania ekranu i dźwięku odtwarzanego przez Mac."
 			},
-			"systemAudio": {
-				"name": "Dźwięk systemowy",
-				"description": "Do nagrywania dźwięku odtwarzanego przez Mac. Wybór ekranu lub okna nie wymaga uprawnień."
-			},
 			"accessibility": {
 				"name": "Dostępność",
 				"description": "Do pokazywania właściwego kursora (wskaźnika, tekstu) w nagraniach."
@@ -152,9 +141,7 @@
 			"screenSettings": "W Ustawieniach systemowych włącz Don Recorder. Jeśli macOS zaproponuje zamknięcie i ponowne otwarcie aplikacji, zaakceptuj: to okno wróci.",
 			"screenNotListed": "Nie ma Don Recorder na liście? Kliknij +, a następnie wybierz Don Recorder w Aplikacjach.",
 			"screenRestart": "Dozwolone. Don Recorder musi się uruchomić ponownie, zanim będzie mógł z tego korzystać.",
-			"screenRecurring": "Przy pierwszym nagraniu macOS zapyta, czy Don Recorder może bezpośrednio uzyskać dostęp do ekranu, bez systemowego selektora. Kliknij Zezwól. macOS czasem pyta ponownie; to normalne.",
-			"systemAudioPrompt": "macOS poprosi o zezwolenie Don Recorder na nagrywanie dźwięku odtwarzanego przez Mac.",
-			"systemAudioRequested": "Jeśli odmówiono, włącz Don Recorder w sekcji „Nagrywanie tylko dźwięku systemowego” w Ustawieniach systemowych."
+			"screenRecurring": "Przy pierwszym nagraniu macOS zapyta, czy Don Recorder może bezpośrednio uzyskać dostęp do ekranu, bez systemowego selektora. Kliknij Zezwól. macOS czasem pyta ponownie; to normalne."
 		},
 		"footer": {
 			"screenRequired": "Nagrywanie ekranu jest potrzebne do nagrywania.",

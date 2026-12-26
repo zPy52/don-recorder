@@ -1924,20 +1924,26 @@ unsafe fn avfilter_atempo_stretch(
     Some(stretched)
 }
 
-/// Keep the decoded allocation when the source span and its output grid already agree.
+/// Where the sound of a span's first frame sits after the span's start, in source samples. The
+/// frame falls on the programme's grid, up to a frame past the cut, and its sound with it.
+fn segment_phase_samples(segment: &SpeedSegment, output_fps: f64) -> usize {
+    let first = segment.source_time(0, output_fps) - segment.start_sec;
+    (first * AUDIO_OUTPUT_SAMPLE_RATE as f64).round() as usize
+}
+
+/// Keep the decoded allocation for a clip played whole at its own speed.
 pub(crate) fn conform_owned_clip_pcm(
     mut pcm: PlanarPcm,
     speed_segments: &[SpeedSegment],
     output_fps: f64,
 ) -> PlanarPcm {
     if let [segment] = speed_segments {
-        let rate = AUDIO_OUTPUT_SAMPLE_RATE as f64;
-        let input = ((segment.end_sec - segment.start_sec) * rate).round() as usize;
-        let output = (segment.frame_count as f64 / output_fps * rate).round() as usize;
-        let kept = input.min(pcm[0].len());
-        if kept.abs_diff(output) <= 1 {
+        if segment.speed == 1.0 {
+            let rate = AUDIO_OUTPUT_SAMPLE_RATE as f64;
+            let output = (segment.frame_count as f64 / output_fps * rate).round() as usize;
+            let skip = segment_phase_samples(segment, output_fps);
             for plane in &mut pcm {
-                plane.truncate(kept);
+                plane.drain(..skip.min(plane.len()));
                 plane.resize(output, 0.0);
             }
             return pcm;
@@ -1946,41 +1952,40 @@ pub(crate) fn conform_owned_clip_pcm(
     stretch_clip_pcm_by_speed(&pcm, speed_segments, output_fps)
 }
 
-/// Découpe le PCM gardé avec les mêmes spans et la même quantification frame que la vidéo.
+/// The clip's sound cut into the same spans as its picture, each one as long as its frames.
+///
+/// A span rarely lasts a whole number of frames. Its sound used to be stretched over the
+/// difference, even at 1x: that ran every cut clip through `atempo`, whose own grain moved the
+/// sound by up to 30 ms between the start and the end of the clip. So a span reads its sound
+/// from where its first frame falls, for exactly as long as its frames last, and only a real
+/// change of speed is stretched. What it reads past its end, under a frame, is the sound that
+/// follows in the recording: `pcm` should reach that far (`decode_and_stretch_clip_audio`).
 pub fn stretch_clip_pcm_by_speed(
     pcm: &[Vec<f32>],
     speed_segments: &[SpeedSegment],
     output_fps: f64,
 ) -> PlanarPcm {
-    let total_source_samples = pcm.first().map(|channel| channel.len()).unwrap_or(0);
-    let mut source_cursor = 0usize;
-    let mut chunks: Vec<PlanarPcm> = Vec::with_capacity(speed_segments.len());
-    for segment in speed_segments {
-        let input_samples = ((segment.end_sec - segment.start_sec)
-            * AUDIO_OUTPUT_SAMPLE_RATE as f64)
-            .round()
-            .max(0.0) as usize;
-        let input_start = source_cursor;
-        let input_end = (input_start + input_samples).min(total_source_samples);
-        source_cursor = input_start + input_samples;
-        let output_samples = ((segment.frame_count as f64 / output_fps)
-            * AUDIO_OUTPUT_SAMPLE_RATE as f64)
-            .round()
-            .max(0.0) as usize;
-        if input_end <= input_start {
-            chunks.push(vec![vec![0.0; output_samples]; AUDIO_OUTPUT_CHANNELS]);
-            continue;
-        }
-        let slice: PlanarPcm = (0..AUDIO_OUTPUT_CHANNELS)
-            .map(|channel| pcm[channel][input_start..input_end].to_vec())
-            .collect();
-        chunks.push(stretch_pcm_to_length(&slice, output_samples));
-    }
-
+    let rate = AUDIO_OUTPUT_SAMPLE_RATE as f64;
+    let available = pcm.first().map(|channel| channel.len()).unwrap_or(0);
+    let clip_start_sec = speed_segments.first().map_or(0.0, |segment| segment.start_sec);
     let mut output = vec![Vec::new(); AUDIO_OUTPUT_CHANNELS];
-    for chunk in chunks {
-        for channel in 0..AUDIO_OUTPUT_CHANNELS {
-            output[channel].extend_from_slice(&chunk[channel]);
+    for segment in speed_segments {
+        let output_samples = (segment.frame_count as f64 / output_fps * rate).round() as usize;
+        let start = ((segment.start_sec - clip_start_sec) * rate).round() as usize
+            + segment_phase_samples(segment, output_fps);
+        let input_samples = (output_samples as f64 * segment.speed).round() as usize;
+        let slice: PlanarPcm = (0..AUDIO_OUTPUT_CHANNELS)
+            .map(|channel| {
+                let from = start.min(available);
+                let to = (start + input_samples).min(available);
+                let mut plane = pcm.get(channel).map_or_else(Vec::new, |p| p[from..to].to_vec());
+                plane.resize(input_samples, 0.0);
+                plane
+            })
+            .collect();
+        let chunk = stretch_pcm_to_length(&slice, output_samples);
+        for (out, plane) in output.iter_mut().zip(&chunk) {
+            out.extend_from_slice(plane);
         }
     }
     output
@@ -2584,13 +2589,72 @@ mod hold_tests {
             first_frame: 0,
             frame_count: 1,
         };
-        let pcm = vec![vec![0.25; 1_601]; AUDIO_OUTPUT_CHANNELS];
-        let allocation = pcm[0].as_ptr();
+        let pcm = vec![vec![0.25; 1_599]; AUDIO_OUTPUT_CHANNELS];
         let expected = stretch_clip_pcm_by_speed(&pcm, &[segment], 30.0);
         let actual = conform_owned_clip_pcm(pcm, &[segment], 30.0);
         assert_eq!(actual, expected);
+        assert_eq!(actual[0].len(), 1_600);
         assert_eq!(actual[0][1_599], 0.0);
-        assert_eq!(actual[0].as_ptr(), allocation);
+    }
+
+    /// A ramp whose value is its own source time makes any shift readable at every sample.
+    #[test]
+    fn a_cut_clip_keeps_every_sample_beside_its_frame() {
+        use crate::regions::speed_segments_for_window;
+        let rate = AUDIO_OUTPUT_SAMPLE_RATE as f64;
+        for fps in [24.0, 30.0, 60.0] {
+            let mut programme_sec = 0.0;
+            for (start, end) in [(0.0, 5.4132), (6.1075, 11.3318), (11.95, 12.007), (40.3, 44.9871)] {
+                let segments = speed_segments_for_window(&[], start, end, programme_sec, fps);
+                let decoded = ((end - start + 1.0 / fps) * rate).round() as usize;
+                let plane: Vec<f32> = (0..decoded).map(|i| (i as f64 / rate) as f32).collect();
+                let pcm = vec![plane; AUDIO_OUTPUT_CHANNELS];
+                let split = stretch_clip_pcm_by_speed(&pcm, &segments, fps);
+                let out = conform_owned_clip_pcm(pcm, &segments, fps);
+                assert_eq!(out, split);
+                for frame in 0..segments[0].frame_count {
+                    let at = (frame as f64 / fps * rate).round() as usize;
+                    let source = start + out[0][at] as f64;
+                    let shown = segments[0].source_time(frame, fps);
+                    assert!((source - shown).abs() < 0.0001, "{fps} fps: {source} beside {shown}");
+                }
+                programme_sec = segments[0].output_end_sec();
+            }
+        }
+    }
+
+    /// The same through a change of speed, where the stretcher works in grains of 40 ms and is
+    /// only this close. Slow motion is further off: up to 50 ms early as it starts, at 0.5x.
+    #[test]
+    fn a_speed_change_keeps_a_beep_near_its_frame() {
+        let rate = AUDIO_OUTPUT_SAMPLE_RATE as f64;
+        for speed in [1.25, 1.5, 2.0, 3.0] {
+            let seconds = 12.0;
+            let mut plane = vec![0.0f32; (seconds * rate) as usize];
+            let beeps: Vec<f64> = (1..11).map(|i| i as f64 + 0.137 * i as f64 % 0.4).collect();
+            for beep in &beeps {
+                let from = (beep * rate) as usize;
+                for i in 0..3_840 {
+                    plane[from + i] = (i as f64 / rate * 2_000.0 * std::f64::consts::TAU).sin() as f32 * 0.5;
+                }
+            }
+            let segment = SpeedSegment {
+                start_sec: 0.0,
+                end_sec: seconds,
+                speed,
+                output_start_sec: 0.0,
+                first_frame: 0,
+                frame_count: (seconds / speed * 60.0) as u64,
+            };
+            let out = stretch_clip_pcm_by_speed(&[plane.clone(), plane], &[segment], 60.0);
+            for beep in &beeps {
+                let ideal = beep / speed;
+                let from = ((ideal - 0.2) * rate) as usize;
+                let onset = out[0][from..].iter().position(|v| v.abs() > 0.2).unwrap() + from;
+                let late_ms = (onset as f64 / rate - ideal) * 1_000.0;
+                assert!(late_ms.abs() < 20.0, "{speed}x: a beep moved by {late_ms:.1} ms");
+            }
+        }
     }
 
     /// Les images tenues allongent le CRÉNEAU audio du clip sans allonger son PCM, et

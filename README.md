@@ -2,35 +2,50 @@
 
 # Don Recorder
 
-Record a screen and a camera, then edit the same timeline in a desktop editor or a JSON file. The editor watches the file while you work. An agent can cut a pause, frame a detail, switch the camera, and animate an overlay without driving the UI.
+Record your screen and camera from a small floating bar, then let an agent edit the take. The edit is one JSON file. The window shows what the agent did with it: where it cut, where it zoomed, which camera it chose and which components it added.
 
-Don Recorder is a personal fork of [OpenScreen](https://github.com/getopenscreen/openscreen). Its approach to timed, programmable scenes comes from [Video as Code for Agents](https://github.com/zPy52/video-as-code-for-agents). The capture bar and timeline retain the familiar OpenScreen controls.
+Don Recorder is a personal fork of [OpenScreen](https://github.com/getopenscreen/openscreen). Its approach to timed, programmable scenes comes from [Video as Code for Agents](https://github.com/zPy52/video-as-code-for-agents).
 
 ![Four frames from the included First Light example](examples/first-light.png)
 
-## Record and edit
+## Record
 
-1. **Pick the shot.** Open the pinned recorder. On macOS, click the dashed rectangle beside the source selector. Drag a box, resize its handles, or move it with the arrow keys. Click its dimensions to enter X, Y, width and height in display points. Shift moves ten points. Enter confirms and Escape cancels. Use **Entire screen** to include the editor in a display recording. macOS may request Screen Recording permission.
-2. **Record while editing.** The bar stays in its own window. Open the editor from the bar, enable the camera if needed, and start a take. The macOS area capture excludes the controls and camera preview while leaving the editor visible. Finish a take to create a project. A busy editor queues incoming takes. If you quit before an import finishes, reopen the editor to pick up completed recordings. For an offline drive, reconnect it and relaunch Don Recorder.
-3. **Switch projects.** The left library includes search, project management, save status, and controls to reveal or copy the active edit file path. Don Recorder saves before switching. Each row shows the edited duration. Use the double arrow to return to the previous project, even with the library collapsed. Each recent project keeps its own playhead and in-memory undo steps while the editor is open. If another tool edits a project while it is inactive, Don Recorder opens the new file without reusing stale undo steps.
-4. **Edit.** Use the timeline for cuts, captions, speed, and zoom. Frames start edge to edge. Use **Remove framing** to strip a backdrop from an imported project. Zooms use an authored focal point. Set the start and target, ramp durations and blur in the zoom inspector. Drag a paused picture-in-picture camera to place it from that frame, or use the layout picker to switch between camera-only, corner, split, and screen-only shots. Set transition time to zero for a cut.
-5. **Add motion graphics.** In Composition, open **HTML effects** and click **List at playhead** for an editable example. Apply it, then drag or resize the orange graphic on the timeline. Select it for precise timing, position and width. **Edit code** opens separate HTML, CSS and JavaScript tabs. The same renderer supplies preview and export.
-6. **Undo.** Use the toolbar arrows or Cmd/Ctrl+Z. Undo also saves the restored edit. Closing the editor clears the session history.
-7. **Export while you work.** Start an MP4 or GIF export, choose a destination and click **Continue editing**. Switch to another take or keep editing the current one. The export uses the edit you opened it with. Click the percentage in the toolbar to check progress or cancel. One export runs at a time in the editor.
+The recorder is a bar that floats over your screen. Choose **Area**, **Window** or **Entire screen**, switch the microphone and camera on or off, and press **Record**. The bar then shows the time, pause, stop and discard. Everything else is in its menu.
 
-![Editing a screen recording with a presenter, cuts, zoom, and timed HTML in Don Recorder](examples/workspace.png)
+On macOS the region that will be recorded stays outlined for as long as the bar is visible, with the rest of the screen slightly darker. It gets softer during a take. Drag the region or its handles to change it, or click its dimensions to type an exact size. Don Recorder remembers the region, the bar's position and your choices for the next launch. The outline, the darkening, the bar and the camera preview are never part of the recording.
+
+macOS asks for Screen Recording permission the first time, and for the microphone and camera when you enable them. The Mac's camera, screen and sound are timed by one clock, so they stay together.
+
+A finished take opens in the editor as a new project. If you quit before it is imported, it opens on the next launch.
+
+## See the edit
+
+The editor window plays the take and shows the edit under it. It follows `edit.json` while an agent writes to it, and names the problem if the file is not valid. Click `edit.json` at the top to copy its path. The project name opens the list of projects.
+
+- **Timeline.** Zooms are drawn as the curve they follow, with the size and the place they frame. Cuts are folded into thin red seams, so the ruler shows the length of the finished video. **Show cuts** opens them to the length that was removed. Point at anything to read what it is. Pinch or hold Cmd and scroll to zoom.
+- **Tracks.** Double-click the take at the bottom to split it into screen, camera and sound.
+- **Another camera or microphone.** Choose **+ Track** or drop a file. Don Recorder lines it up with the take by what both recorded, so film with sound. The camera's own sound is added muted.
+- **Components.** **+ Component** adds a layer of HTML, CSS and JavaScript at the playhead. Double-click one to change it.
+- **Undo.** Cmd+Z and Shift+Cmd+Z also step through the agent's edits, and save the result to the file.
+- **Export.** Cmd+E writes an MP4. You can open another project while it runs.
+
+There are no other editing controls. Ask an agent, or edit the file.
+
+![The editor window with a take, its zoom, camera layouts, a component and a cut](examples/workspace.png)
 
 ## Back up a project
 
-Click **Save a portable copy with media** in the Library footer, then choose a destination. Don Recorder creates a new subfolder with an `edit.json` file and a `media` folder. Keep them together when you move the copy. Open the copied `edit.json` to import the project on another computer. A portable copy is a snapshot. Later changes to the original stay in its own folder.
+Choose **File > Save a portable copy…** and a destination. Don Recorder creates a new subfolder with an `edit.json` file and a `media` folder. Keep them together when you move the copy. Open the copied `edit.json` to import the project on another computer. A portable copy is a snapshot. Later changes to the original stay in its own folder.
 
 ## Edit with an agent
 
-Use `./don projects --active` from the repository root or the library copy button to give an agent the active `edit.json` path and the [editing guide](docs/don-editing.md). Each new project has a folder under `projects/<project-id>/` in Don Recorder's application data. Recordings and imported media remain in their original locations. The file references those assets, so keep them alongside your backups.
+Click `edit.json` in the editor, or run `./don projects --active` from the repository root, to give an agent the path of the open project and the [editing guide](docs/don-editing.md). Each new project has a folder under `projects/<project-id>/` in Don Recorder's application data. Recordings and imported media remain in their original locations. The file references those assets, so keep them alongside your backups.
 
 > Read the current edit file. Keep the first 750 ms camera-only, then move the camera to the bottom right over 250 ms. Show a three-item agenda with 25 ms between entries. Preserve the existing cuts and captions. Save atomically and check the result with the CLI.
 
-Headless recordings can also write a Don Recorder project with `./don record --display 0 --duration 10 --project take/edit.json`. Use a fresh path for each take. The built-in agent and MCP tools also support `addZoom`, `setZoom`, `addLayoutChange`, `setLayoutPreset`, and `setHtmlEffects`. The file workflow works independently of any AI provider.
+Headless recordings can also write a Don Recorder project with `./don record --display 0 --duration 10 --project take/edit.json`. Use a fresh path for each take.
+
+An agent can also use Don Recorder's MCP tools. Turn the server on under **MCP server** in the app menu, choose **Allow edits**, then **Copy command for Claude Code**. The app has no AI of its own and asks for no provider key.
 
 ## Build locally on macOS
 
@@ -53,7 +68,7 @@ For development, run `npm run dev` once the helpers are built. Rebuild the relev
 
 ## Try it without recording
 
-In the Library, click the folder icon, then **Open example**. Don Recorder creates an editable copy of **First light** with screen and camera footage, one cut, a manual zoom and a timed list. You can also open [the included project](examples/first-light/edit.json) directly. Keep its `media` folder next to it.
+Choose **File > Open example**. Don Recorder creates an editable copy of **First light** with screen and camera footage, one cut, a manual zoom and a timed list. You can also open [the included project](examples/first-light/edit.json) directly. Keep its `media` folder next to it.
 
 To generate your own copy from source, install FFmpeg with libx264 on your PATH for sample generation. The app includes its own FFmpeg for normal editing. After building, run these commands from the repository root.
 
@@ -68,13 +83,15 @@ npm run demo:don
 
 The `./don` launcher uses the local Mac build first, then a built development checkout. Set `DON_EXECUTABLE` to the executable inside a different app if needed. Run `./don help` to see all commands.
 
-The example uses illustrated screen and camera footage. Five seconds of source with a half-second cut yield 135 frames at 30 fps. To regenerate without overwriting an example, choose a fresh directory with `npm run demo:don -- release/another-demo`. To edit a local copy, use **Open project** and browse to its `edit.json`, then copy the managed path from the library.
+The example uses illustrated screen and camera footage. Five seconds of source with a half-second cut yield 135 frames at 30 fps. To regenerate without overwriting an example, choose a fresh directory with `npm run demo:don -- release/another-demo`. To edit a local copy, use **File > Open…** and browse to its `edit.json`, then click `edit.json` in the window to copy the path of your copy.
 
 ## Verification
 
 - `npm run test` runs the unit and integration suite. A few tests need loopback sockets and platform video encoders.
 - `npm run test:effects` checks CSS timing, transparency and JavaScript in Electron.
-- `npm run test:workspace` uses the built app and default generated demo in an isolated profile. It exercises zooms, camera shots, graphic code, switching, background export, portable copies, external edits, recovery, Undo, area selection on macOS and queued recordings across an app restart. It uses synthetic media with automatic transcription disabled. Set `DON_TEST_APP` to the packaged executable path to run the same checks against a local build.
+- `npm run test:workspace` drives the built app with the generated demo in an isolated profile: keys and playback, switching projects, outside edits and broken files, undo, portable copies, background export, choosing an area on macOS, and takes queued across a restart.
+- `npm run test:tracks` adds a separately filmed camera to a take in the built app, then measures picture and sound in the exported file.
+- Both use synthetic media and need `npm run demo:don` once. Set `DON_TEST_APP` to the packaged executable to check a local build.
 - `npm run lint`, `npm run i18n:check`, `npx tsc --noEmit` and `npx tsc -p tsconfig.test.json --noEmit` check project consistency.
 
 The original [engineering documentation](technical-documentation) describes the inherited codebase. For Don Recorder behavior and new file fields, start with the [editing guide](docs/don-editing.md).

@@ -136,12 +136,7 @@ export function fitEditorRect(
  */
 export const WAYLAND_MAXIMIZE_SETTLE_MS = 200;
 
-export function shouldTrackEditorWindow(query: Record<string, string>): boolean {
-	return query.windowType !== "bench";
-}
-
 export function resolveEditorCreation(input: {
-	isBench: boolean;
 	saved: EditorWindowState | null;
 	/** Chromium's Wayland backend: positions are fiction, and maximize must wait for the map. */
 	wayland?: boolean;
@@ -150,21 +145,10 @@ export function resolveEditorCreation(input: {
 	maximize: boolean;
 	/** Maximize only once the compositor has mapped the window (see WAYLAND_MAXIMIZE_SETTLE_MS). */
 	deferMaximize: boolean;
-	persist: boolean;
 } {
-	if (input.isBench) {
-		// The bench never un-maximizes, and a maximize that lands mid-run would resize what it
-		// measures: it keeps the immediate one everywhere.
-		return {
-			bounds: { ...DEFAULT_EDITOR_SIZE },
-			maximize: true,
-			deferMaximize: false,
-			persist: false,
-		};
-	}
 	const deferMaximize = input.wayland === true;
 	if (!input.saved) {
-		return { bounds: { ...DEFAULT_EDITOR_SIZE }, maximize: true, deferMaximize, persist: true };
+		return { bounds: { ...DEFAULT_EDITOR_SIZE }, maximize: true, deferMaximize };
 	}
 	const { width, height } = input.saved;
 	return {
@@ -175,6 +159,5 @@ export function resolveEditorCreation(input: {
 			: { x: input.saved.x, y: input.saved.y, width, height },
 		maximize: input.saved.maximized,
 		deferMaximize,
-		persist: true,
 	};
 }

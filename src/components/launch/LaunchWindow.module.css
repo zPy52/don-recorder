@@ -1,333 +1,438 @@
-/* Electron-specific: no Tailwind equivalent for -webkit-app-region */
-.electronDrag {
-	-webkit-app-region: drag;
-}
-
-.electronNoDrag {
+/*
+ * One bottom-anchored stack: the bar, and above it the menu and any notice, laid out by flexbox.
+ * Nothing here may be sized in vh/vw: these boxes feed the window's own size, which would close
+ * a feedback loop (see hudGeometry.ts). Screen-derived caps arrive as --hud-* properties.
+ */
+.root {
+	width: 100%;
+	height: 100%;
+	overflow: hidden;
+	font: 400 13px/1 var(--font-body);
+	color: #dadbdf;
+	user-select: none;
 	-webkit-app-region: no-drag;
 }
 
-/*
- * The HUD is one bottom-anchored, upward-growing stack: the bar sits at the
- * bottom, popovers and notices float above it in DOM order. Everything that
- * floats is a sibling laid out by flexbox rather than a `fixed` element placed
- * from a measured getBoundingClientRect(), which is what removes the whole
- * measure -> setState -> re-measure round trip the popovers used to need.
- *
- * Nothing in here may be sized in vh/vw: a viewport-relative size makes the
- * element's box depend on the overlay window's size, and since these boxes feed
- * the window-sizing measurement that closes a feedback loop (see hudGeometry.ts).
- * Screen-derived caps arrive as the --hud-* custom properties instead.
- */
-.hudAnchor {
+/* Layout boxes only: the gaps in them stay click-through. */
+.anchor,
+.above {
+	display: flex;
+	flex-direction: column-reverse;
+	align-items: center;
+	pointer-events: none;
+}
+.anchor {
 	position: fixed;
 	bottom: var(--hud-bar-bottom, 20px);
 	left: 50%;
 	transform: translateX(-50%);
-	display: flex;
-	flex-direction: column-reverse;
-	align-items: center;
 	gap: var(--hud-popover-gap, 8px);
-	/* The stack containers are only layout boxes; the gaps between and around
-	   their children must stay click-through, or the overlay would swallow clicks
-	   meant for whatever is behind it. Only the painted surfaces opt back in. */
-	pointer-events: none;
 }
-
-.hudAbove {
-	display: flex;
-	flex-direction: column-reverse;
-	align-items: center;
+.above {
 	gap: var(--hud-stack-gap, 10px);
-	pointer-events: none;
+}
+.above:not(:has(.menu, .notice)),
+.notices:empty {
+	display: none;
 }
 
-.hudBar {
+.bar,
+.menu,
+.notice {
 	pointer-events: auto;
-	display: flex;
-	border-radius: var(--r-pill);
 	border: 1px solid var(--recorder-line);
 	background: var(--recorder-bg);
-	box-shadow: 0 2px 6px -2px rgba(0, 0, 0, 0.35);
 }
 
-.hudBarHorizontal {
-	align-items: center;
-	gap: 5px;
-	padding: 7px 9px;
-}
-
-.hudBarVertical {
-	flex-direction: column;
-	align-items: center;
-	gap: 5px;
-	padding: 9px 7px;
-	/* Screen-derived, set once at mount — never the window's own height. */
-	max-height: var(--hud-bar-max-h, 900px);
-	overflow-y: auto;
-	overflow-x: hidden;
-}
-
-/* One surface for everything that floats above the bar (menus, the settings
-   panel, notices), so they all read as one design. */
-.hudPopover,
-.hudModal,
-.hudNotice {
-	border-radius: var(--r-sm);
-	border: 1px solid rgba(255, 255, 255, 0.1);
-	background: var(--recorder-card);
-	box-shadow: 0 8px 24px rgb(0 0 0 / 0.32);
-}
-
-/* Shared shell for every floating HUD menu (language list, device pickers), so
-   they all reserve the same space in the window. */
-.hudPopover {
-	pointer-events: auto;
-	width: 220px;
-	box-sizing: border-box;
-	padding: 6px;
-}
-
-.hudPopoverScroll {
-	/* Capped, and the cap is reserved in the overlay window up front, so a list
-	   growing or shrinking never resizes the native window. */
-	max-height: var(--hud-popover-max-h, 320px);
-	overflow-y: auto;
-	overflow-x: hidden;
-	overscroll-behavior: contain;
-	touch-action: pan-y;
-}
-
-/* Scrollbar skin only — kept separate from the height caps so a surface can pick
-   up the look without also inheriting the popover's (smaller) max-height. */
-.hudScrollbar::-webkit-scrollbar {
-	width: 8px;
-}
-
-.hudScrollbar::-webkit-scrollbar-track {
-	background: rgba(255, 255, 255, 0.04);
-	border-radius: 999px;
-}
-
-.hudScrollbar::-webkit-scrollbar-thumb {
-	background: var(--recorder-line);
-	border-radius: 999px;
-	border: 1px solid rgba(255, 255, 255, 0.15);
-}
-
-.hudScrollbar::-webkit-scrollbar-thumb:hover {
-	background: var(--recorder-muted);
-}
-
-/* A hairline groups the mic and camera toggles with device settings. */
-.hudControlGroup {
+.bar {
 	display: flex;
 	align-items: center;
 	gap: 2px;
-	margin: 0 1px;
-	padding: 2px;
-	border-radius: var(--r-pill);
-	box-shadow: inset 0 0 0 1px var(--recorder-active);
-}
-
-.hudControlGroupVertical {
-	flex-direction: column;
-	margin: 1px 0;
-}
-
-/* Device settings. Same shell as the popovers, and deliberately the same width
-   as the notice column (HUD_STACK_WIDTH) so opening it only ever changes the
-   overlay window's height, never its width. */
-.hudModal {
-	pointer-events: auto;
-	width: 360px;
-	/* Its own cap, larger than a popover's — but the window reserves this room
-	   whether the panel is open or not, so opening it never resizes anything. */
-	max-height: var(--hud-modal-max-h, 470px);
-	overflow-y: auto;
-	overflow-x: hidden;
-	overscroll-behavior: contain;
 	box-sizing: border-box;
-	padding: 6px;
+	height: 44px;
+	padding: 4px;
+	border-radius: var(--r-pill);
 }
-
-/* The detached window is the panel, not a viewport around the inline popover. */
-.hudModalDetached {
-	display: grid;
-	grid-template-rows: auto minmax(0, 1fr);
-	width: 100%;
-	height: 100%;
-	max-height: none;
-	overflow: hidden;
+.bar hr {
+	width: 1px;
+	height: 16px;
+	margin: 0 6px;
 	border: 0;
-	border-radius: 0;
-	box-shadow: none;
+	background: var(--recorder-line);
+}
+.group {
+	display: flex;
+	gap: 2px;
 }
 
-.hudModalBody {
-	overflow-y: auto;
-	overflow-x: hidden;
-	overscroll-behavior: contain;
-}
-
-.hudModalHeader {
+.grip,
+.time {
 	display: flex;
 	align-items: center;
-	justify-content: space-between;
-	padding: 2px 2px 4px 10px;
+	align-self: stretch;
+	cursor: grab;
 }
-
-.hudModalTitle {
-	font-size: 15px;
-	font-weight: 400;
-	letter-spacing: -0.02em;
-	color: var(--recorder-ink);
+.grip:active,
+.time:active {
+	cursor: grabbing;
 }
-
-.hudModalClose {
-	display: flex;
-	height: 32px;
-	width: 32px;
-	align-items: center;
+.grip {
 	justify-content: center;
-	border: 0;
-	border-radius: var(--r-sm);
+	width: 22px;
+	color: #7d8187;
+}
+[data-native-drag] {
+	-webkit-app-region: drag;
+}
+.time {
+	gap: 9px;
+	padding: 0 10px 0 12px;
+	font: 400 13px/1 var(--font-mono);
+	font-variant-numeric: tabular-nums;
+	color: #fff;
+}
+.time time {
+	min-width: 5ch;
+}
+.time[data-paused] {
+	color: var(--recorder-muted);
+}
+
+.dot {
+	flex: none;
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: #ff4d4d;
+}
+.time[data-paused] .dot {
 	background: transparent;
-	color: rgba(255, 255, 255, 0.55);
+	box-shadow: inset 0 0 0 1.5px #ff4d4d;
+}
+.time[data-starting] {
+	font-family: var(--font-body);
+	color: var(--recorder-muted);
+}
+.time[data-starting] .dot {
+	animation: starting 900ms ease-in-out infinite alternate;
+}
+@keyframes starting {
+	to {
+		opacity: 0.25;
+	}
+}
+
+.icon,
+.stop {
+	display: grid;
+	place-items: center;
+	flex: none;
+	width: 34px;
+	height: 34px;
+	border-radius: 50%;
 	cursor: pointer;
-	transition: background-color 120ms ease, color 120ms ease;
+	transition:
+		color 120ms ease-out,
+		background-color 120ms ease-out;
+}
+.icon {
+	color: #7d8187;
+}
+.icon:hover,
+.icon[aria-expanded="true"] {
+	color: #fff;
+}
+.icon[aria-pressed="true"] {
+	color: #fff;
+}
+.group .icon[aria-pressed="true"] {
+	background: var(--recorder-active);
+}
+.icon:disabled,
+.record:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+.bar button:focus-visible,
+.notice button:focus-visible {
+	outline: 1px solid rgb(255 255 255 / 0.7);
+	outline-offset: -1px;
 }
 
-.hudModalClose:hover {
-	background: rgba(255, 255, 255, 0.08);
-	color: #ffffff;
-}
-
-.hudModalEmpty {
-	padding: 8px 10px;
-	font-size: 12px;
+.source {
+	max-width: 120px;
+	margin-left: 6px;
+	overflow: hidden;
 	color: var(--recorder-muted);
-}
-
-.hudModalMeterRow {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	padding: 8px 10px 2px;
-}
-
-.hudModalMeterLabel {
 	font-size: 12px;
-	color: var(--recorder-muted);
+	line-height: 16px;
+	text-overflow: ellipsis;
 	white-space: nowrap;
 }
 
-.hudModalHint {
-	padding: 0 10px 6px;
-	font-size: 12px;
-	color: var(--recorder-muted);
+/* The one filled control of the window: Record, then Stop. */
+.record,
+.stop {
+	background: #fff;
+	color: #0a0a0a;
 }
-
-/* About block at the foot of the settings panel: version on the left, the update check on
-   the right. Same 10px gutter as the meter rows above it so the panel keeps one left edge. */
-.hudModalAboutRow {
+.record {
 	display: flex;
 	align-items: center;
-	justify-content: space-between;
 	gap: 8px;
-	padding: 4px 10px 6px;
-}
-
-.hudModalVersion {
-	font-family: var(--font-mono, ui-monospace, monospace);
-	font-size: 12px;
-	color: var(--recorder-muted);
-}
-
-.hudModalAboutAction {
-	border: 0;
-	border-radius: 0.45rem;
-	padding: 0.3rem 0.5rem;
-	background: transparent;
-	font-size: 12.5px;
-	color: rgba(255, 255, 255, 0.72);
+	height: 34px;
+	margin: 0 4px;
+	padding: 0 16px;
+	border-radius: var(--r-pill);
+	font-weight: 500;
 	cursor: pointer;
-	transition: background-color 120ms ease, color 120ms ease;
+	transition: background-color 120ms ease-out;
 }
-
-.hudModalAboutAction:hover:not(:disabled),
-.hudModalAboutAction:focus-visible:not(:disabled) {
-	background: rgba(255, 255, 255, 0.075);
-	color: #ffffff;
-	outline: none;
+.record:not(:disabled):hover,
+.stop:hover {
+	background: #dadbdf;
 }
-
-.hudModalAboutAction:disabled {
-	color: rgba(255, 255, 255, 0.35);
+.stop i {
+	width: 10px;
+	height: 10px;
+	border-radius: 2px;
+	background: #0a0a0a;
+}
+.discard {
+	height: 34px;
+	padding: 0 12px;
+	border-radius: var(--r-pill);
+	color: #fff;
+	cursor: pointer;
+}
+.discard:disabled {
+	opacity: 0.4;
 	cursor: default;
 }
+.discard:not(:disabled):hover {
+	background: var(--recorder-active);
+}
 
-.levelMeter {
+.menu {
 	display: flex;
-	flex: 1;
-	align-items: center;
-	gap: 2px;
-	height: 10px;
+	flex-direction: column;
+	box-sizing: border-box;
+	width: 264px;
+	max-height: var(--hud-menu-max-h, 420px);
+	padding: 4px;
+	overflow: hidden auto;
+	overscroll-behavior: contain;
+	border-radius: 12px;
+	animation: rise 140ms ease-out;
 }
-
-.levelSegment {
-	flex: 1;
-	height: 100%;
-	border-radius: 1px;
-	background: rgba(255, 255, 255, 0.1);
-	transition: background-color 60ms linear;
+.menu:focus-visible {
+	outline: none;
 }
-
-.levelSegmentOn {
-	background: var(--recorder-ink);
+@keyframes rise {
+	from {
+		opacity: 0;
+		transform: translateY(4px);
+	}
 }
-
-.cameraPreview {
+.menu hr {
+	flex: none;
+	height: 1px;
+	margin: 4px 0;
+	border: 0;
+	background: #212327;
+}
+.menuItem {
 	display: flex;
-	width: 100%;
-	aspect-ratio: 16 / 9;
-	margin-top: 6px;
 	align-items: center;
-	justify-content: center;
-	border-radius: var(--r-sm);
-	background: var(--recorder-bg);
-	object-fit: cover;
-	/* The preview is a mirror of the user, so flip it like every other self-view. */
-	transform: scaleX(-1);
+	gap: 8px;
+	flex: none;
+	height: 34px;
+	padding: 0 10px;
+	border-radius: 8px;
+	color: #dadbdf;
+	text-align: left;
+	white-space: nowrap;
+	cursor: pointer;
 }
-
-.cameraPreviewFallback {
-	font-size: 12px;
+.menuItem:hover,
+.menuItem:focus-visible,
+.menuChoices button:focus-visible {
+	outline: none;
+	background: rgb(255 255 255 / 0.07);
+	color: #fff;
+}
+.menuItem svg {
+	flex: none;
+	color: #7d8187;
+}
+.menuName + svg,
+.switch {
+	margin-left: auto;
+}
+.menuItem[aria-checked="true"][role="menuitemradio"] {
+	color: #fff;
+}
+.menuItem[aria-checked="true"] svg {
+	color: #fff;
+}
+.menuBack {
 	color: var(--recorder-muted);
-	transform: scaleX(-1);
+}
+.menuValue,
+.menuName {
+	min-width: 0;
+	overflow: hidden;
+	line-height: 18px;
+	text-overflow: ellipsis;
+}
+.menuValue {
+	flex: 1;
+	padding-left: 12px;
+	color: #7d8187;
+	font-size: 12px;
+	text-align: right;
+}
+.menuEmpty {
+	padding: 10px;
+	color: var(--recorder-muted);
+	line-height: 18px;
 }
 
-/* Fixed width (not `100vw - 1rem`) for the same no-viewport-dependency reason. */
-.hudNoticeColumn {
-	pointer-events: auto;
+.switch {
+	position: relative;
+	flex: none;
+	width: 26px;
+	height: 16px;
+	border-radius: 8px;
+	background: var(--recorder-line);
+	transition: background-color 120ms ease-out;
+}
+.switch::after {
+	content: "";
+	position: absolute;
+	top: 2px;
+	left: 2px;
+	width: 12px;
+	height: 12px;
+	border-radius: 50%;
+	background: var(--recorder-muted);
+	transition:
+		transform 120ms ease-out,
+		background-color 120ms ease-out;
+}
+[aria-checked="true"] > .switch {
+	background: #dadbdf;
+}
+[aria-checked="true"] > .switch::after {
+	background: #0a0a0a;
+	transform: translateX(10px);
+}
+
+.menuChoices {
 	display: flex;
-	width: 360px;
+	gap: 2px;
+	padding: 2px 0;
+}
+.menuChoices button {
+	flex: 1;
+	height: 30px;
+	border-radius: 8px;
+	color: #7d8187;
+	font: 400 11px/1 var(--font-mono);
+	cursor: pointer;
+}
+.menuChoices button:hover {
+	color: #fff;
+}
+.menuChoices button[aria-checked="true"] {
+	background: var(--recorder-active);
+	color: #fff;
+}
+
+.level {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex: none;
+	height: 34px;
+	padding: 0 10px;
+	color: #7d8187;
+	font-size: 12px;
+}
+.level > div {
+	display: flex;
+	flex: 1;
+	gap: 3px;
+}
+.level i {
+	flex: 1;
+	height: 8px;
+	border-radius: 1px;
+	background: #212327;
+}
+.level i[data-on] {
+	background: #fff;
+}
+
+.notices {
+	display: flex;
 	flex-direction: column;
 	gap: 8px;
+	width: 360px;
+}
+.notice {
+	padding: 14px 16px;
+	border-radius: 12px;
+}
+.notice strong {
+	font-weight: 500;
+	line-height: 18px;
+	color: #fff;
+}
+.notice p {
+	margin-top: 4px;
+	color: var(--recorder-muted);
+	line-height: 18px;
+}
+.notice footer {
+	display: flex;
+	justify-content: flex-end;
+	gap: 4px;
+	margin: 10px -6px -4px 0;
+}
+.notice button {
+	height: 30px;
+	padding: 0 12px;
+	border-radius: var(--r-pill);
+	cursor: pointer;
+}
+.notice button:hover {
+	color: #fff;
 }
 
-/* Detached alerts share a scrollable stack with notices instead of overlaying their actions. */
-.hudDetachedNotifications {
+/* Wayland: the menu and the messages in windows of their own. */
+.detachedMenu .menu {
+	width: 100%;
+	height: 100vh;
+	max-height: none;
+	border: 0;
+	border-radius: 0;
+	font: 400 13px/1 var(--font-body);
+}
+.detachedScroll {
+	height: 100vh;
+	overflow: auto;
+	font: 400 13px/1 var(--font-body);
+}
+.detachedNotifications {
 	display: flex;
 	flex-direction: column;
 	align-items: center;
 }
-
-.hudDetachedNotifications .hudNoticeColumn {
+.detachedNotifications .notices {
 	margin-top: 12px;
 }
-
-.hudDetachedNotifications [data-sonner-toaster] {
+.detachedNotifications [data-sonner-toaster] {
 	position: static;
 	display: flex;
 	width: var(--width);
@@ -336,76 +441,21 @@
 	margin: 12px auto;
 	transform: none;
 }
-
-.hudDetachedNotifications [data-sonner-toaster] [data-sonner-toast] {
+.detachedNotifications [data-sonner-toaster] [data-sonner-toast] {
 	position: relative;
 	width: 100%;
 	transform: translate(var(--swipe-amount-x, 0px), var(--swipe-amount-y, 0px));
 }
-
-.hudDetachedNotifications [data-sonner-toaster]:not(:has([data-visible="true"][data-removed="false"])),
-.hudDetachedNotifications [data-sonner-toast][data-visible="false"],
-.hudDetachedNotifications [data-sonner-toast][data-removed="true"] {
+.detachedNotifications
+	[data-sonner-toaster]:not(:has([data-visible="true"][data-removed="false"])),
+.detachedNotifications [data-sonner-toast][data-visible="false"],
+.detachedNotifications [data-sonner-toast][data-removed="true"] {
 	display: none;
 }
 
-.languageMenuItem {
-	width: 100%;
-	display: flex;
-	align-items: center;
-	justify-content: space-between;
-	/* Same 10px gutter as the section labels, so the panel keeps one left edge. */
-	padding: 7px 10px;
-	border-radius: 0.45rem;
-	font-size: 13px;
-	color: rgba(255, 255, 255, 0.72);
-	background: transparent;
-	border: 0;
-	cursor: pointer;
-	transition: background-color 120ms ease, color 120ms ease;
-}
-
-.languageMenuItem:hover,
-.languageMenuItem:focus-visible {
-	background: rgba(255, 255, 255, 0.075);
-	color: #ffffff;
-	outline: none;
-}
-
-.languageMenuItemActive {
-	background: var(--recorder-active);
-	color: #ffffff;
-}
-
-/* The popovers' own buttons: a white ring for keyboard focus, like the bar's. Inset,
-   so a scrolling panel's overflow cannot clip it. */
-.hudModalClose:focus-visible,
-.hudModalAboutAction:focus-visible,
-.languageMenuItem:focus-visible {
-	outline: none;
-	box-shadow: inset 0 0 0 2px rgb(255 255 255 / 0.7);
-}
-
-/* Device-picker popovers (microphone / camera) reuse the language menu's
-   panel/item/checkmark shell; this is the one extra piece they need. */
-.hudMenuSectionLabel {
-	padding: 6px 10px 4px;
-	font: var(--caption-font);
-	letter-spacing: var(--caption-tracking);
-	text-transform: uppercase;
-	color: var(--recorder-muted);
-}
-
-/* Thin separators between HUD toolbar control groups. */
-.hudDivider {
-	flex-shrink: 0;
-	background: rgba(255, 255, 255, 0.1);
-}
-.hudDividerHorizontal {
-	width: 1px;
-	height: 22px;
-}
-.hudDividerVertical {
-	width: 22px;
-	height: 1px;
+@media (prefers-reduced-motion: reduce) {
+	.root * {
+		transition: none;
+		animation: none;
+	}
 }

@@ -9,7 +9,7 @@ describe("Don Recorder project folders", () => {
 	let service: DocumentService;
 	beforeEach(async () => {
 		root = await fs.mkdtemp(path.join(os.tmpdir(), "don-projects-"));
-		service = new DocumentService(root, path.join(root, "links"), undefined, undefined, true);
+		service = new DocumentService(root, path.join(root, "links"), undefined, true);
 	});
 	afterEach(async () => {
 		vi.restoreAllMocks();
@@ -80,13 +80,7 @@ describe("Don Recorder project folders", () => {
 		};
 		await service.saveProject({ ...original, legacyEditor: appearance });
 		const next = await service.createProject("New");
-		expect(next.legacyEditor).toMatchObject({
-			padding: 0,
-			wallpaper: "#000000",
-			borderRadius: 0,
-			cursorSize: 1.5,
-			webcamReactiveZoom: false,
-		});
+		expect(next.legacyEditor).toEqual({ cursorSize: 0.85 });
 		expect((await service.getProject(original.project.id)).legacyEditor).toEqual(appearance);
 	});
 

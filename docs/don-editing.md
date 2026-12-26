@@ -4,7 +4,7 @@ The editor and agents share one version 9 JSON document. The document describes 
 
 ## Find the live file
 
-Open a project. In the **Library** footer, click the document to reveal its file, or the copy icon to copy the absolute path. A new project's path ends in `projects/<project.id>/edit.json`. A legacy project already in the library can retain its `.openscreen` filename. Each import of an outside file creates an independent copy with a fresh project ID. The copies reference the same source media. Use the library path for subsequent live changes.
+Open a project. Click `edit.json` at the top of the window to copy its absolute path, or choose **File > Show edit.json in Finder**. A new project's path ends in `projects/<project.id>/edit.json`. An older project can retain its `.openscreen` filename. Each import of an outside file creates an independent copy with a fresh project ID. The copies reference the same source media. Use the path of the copy for subsequent live changes.
 
 The examples below use `don` for the packaged executable. In this repository, run `./don` on macOS or Linux. The launcher passes commands to the local build and needs no shell configuration.
 
@@ -12,15 +12,15 @@ From a shell, `don projects --active` prints the path of the project currently o
 
 Read the current file before every change. Preserve `schemaVersion`, `project.id`, media paths, transcript data, unknown settings and unrelated edits. Use unique IDs for new entries. Save valid UTF-8 JSON, ideally by renaming a sibling temporary file over the original. Check that the input has not changed before replacing it. The editor checks the active project about every 450 ms. Rendering new HTML frames takes additional time.
 
-If a write is incomplete, Don Recorder keeps its last valid preview and shows the file error. Correct the file to resume. When an unsaved local change conflicts with a file edit, reconcile the changes before continuing. **Load disk version** lets you discard the local edit after confirmation. A successful external edit becomes one undoable change. Undo and redo save to disk. Each recent recording retains its own undo steps in memory when switching projects. Don Recorder discards those steps when the inactive file changes. Closing the editor clears all undo stacks. An export in progress continues using the snapshot it started with. Start a new export to include later edits.
+If a write is incomplete, Don Recorder keeps its last valid preview and shows the file error. Correct the file to resume. When an unsaved local change conflicts with a file edit, reconcile the changes before continuing. **Load file** in the window discards the local change and shows the file. A successful external edit becomes one undoable change. Undo and redo save to disk. Each recent recording retains its own undo steps in memory when switching projects. Don Recorder discards those steps when the inactive file changes. Closing the editor clears all undo stacks. An export in progress continues using the snapshot it started with. Start a new export to include later edits.
 
 ## Record from a script
 
-For a headless recording, `./don record --display 0 --duration 10 --project /path/to/new-take/edit.json --json` records ten seconds and writes a new editable project referencing the saved footage. Run `./don sources --json` to find your display or window. Add `--camera`, `--mic` or `--system-audio` as needed. The output JSON path must be unused. If you open the result in Don Recorder, switch to its Library path for subsequent edits.
+For a headless recording, `./don record --display 0 --duration 10 --project /path/to/new-take/edit.json --json` records ten seconds and writes a new editable project referencing the saved footage. Run `./don sources --json` to find your display or window. Add `--camera`, `--mic` or `--system-audio` as needed. The output JSON path must be unused. If you open the result in Don Recorder, switch to the path of the imported copy for subsequent edits.
 
 ## Save a portable snapshot
 
-Run `don pack /path/to/edit.json --out /path/to/new-folder --json` or use the archive button in the Library. Don Recorder copies the saved edit and its referenced screen, camera, audio, and local effect files. It includes available cursor sidecars and embedded transcripts. The destination must be new or empty. The snapshot uses relative `./media/` paths, which the editor and CLI resolve from the location of `edit.json`. Keep this directory intact. The original library file remains the live edit. When opening a snapshot on a new machine, import it first, keep the source folder available and get the new live path from the Library.
+Run `don pack /path/to/edit.json --out /path/to/new-folder --json` or choose **File > Save a portable copy…**. Don Recorder copies the saved edit and its referenced screen, camera, audio, and local effect files. It includes available cursor sidecars and embedded transcripts. The destination must be new or empty. The snapshot uses relative `./media/` paths, which the editor and CLI resolve from the location of `edit.json`. Keep this directory intact. The original file remains the live edit. When opening a snapshot on a new machine, import it first, keep the source folder available and copy the new live path from the window.
 
 ## Understand the clocks
 
@@ -30,6 +30,8 @@ Run `don pack /path/to/edit.json --out /path/to/new-folder --json` or use the ar
 | `timeline.clips[]` | Source in/out seconds and placement on the editor ruler in seconds |
 | `timeline.trimRanges[]` | Omitted source seconds, scoped to a particular clip with `clipId` |
 | `zoomRanges[]`, `layoutRegions[]`, `htmlEffects[]` | Milliseconds on the editor ruler, before cuts and speed changes |
+| `videoTracks[]` | `startMs` and `endMs` in milliseconds on the editor ruler, `sourceStartSec` in seconds inside the added file at `startMs` |
+| `audioTracks[]` | `startMs` and `endMs` in milliseconds on the editor ruler, `offsetMs` in milliseconds inside the file at `startMs` |
 | `transcripts[]` | Timed words and segments associated with an asset |
 
 The export clock skips cuts. If a clip starts at source second 20 and ruler second 5, a trim from source second 22 to 23 removes ruler seconds 7 through 8. The next frame is still at 8 on the ruler. Later effects keep their original timestamps.
@@ -95,9 +97,44 @@ Use `layoutRegions` with linked camera footage. An introduction and two corner s
 
 Other presets are `no-webcam`, `dual-frame` and `vertical-stack`. Anchors are `top-left`, `top`, `top-right`, `left`, `right`, `bottom-left`, `bottom` and `bottom-right`. Transitions begin at the new region, default to 200 ms, and are limited to half its length. Use zero for a cut.
 
+### Add another camera or sound
+
+Film with a separate camera or microphone while recording, then line the file up with the take:
+
+```sh
+don align /path/to/edit.json --file /path/to/camera.mov          # prints what it would add
+don align /path/to/edit.json --file /path/to/camera.mov --write  # adds it
+```
+
+`align` matches what both recordings heard, so the camera needs its own sound. It prints `offsetSec`, the ruler second where the file starts (negative if the camera was already running), a `confidence` from 0 to 1 and the clock drift. A drift that would show is corrected by splitting the track. Below a confidence of 0.5 it reports `aligned: false` and places the file at `--at`, 0 by default. Set the position by hand then. Add `--json` for a result to parse.
+
+The file becomes an `assets` entry with one `videoTracks` entry for each continuous stretch:
+
+```json
+{
+  "id": "camera-1",
+  "assetId": "camera",
+  "label": "camera.mov",
+  "startMs": 0,
+  "endMs": 10000,
+  "sourceStartSec": 2.5,
+  "role": "camera",
+  "visible": true,
+  "origin": "agent"
+}
+```
+
+- `role: "camera"` fills the presenter's place in every layout, also in a take recorded without a camera. `role: "screen"` shows the file instead of the main picture, while the recording's sound goes on.
+- Where two entries with the same role overlap, the later one wins. `visible: false` keeps an entry without showing it.
+- An entry stays where it is on the ruler. After moving or re-cutting `timeline.clips`, remove the entries and align again. Trims need no change.
+- The file's own sound is an `audioTracks` entry, muted when it came with a picture. To hear the camera instead of the recording, set its `muted` to `false` and `legacyEditor.recordingMuted` to `true`. Leaving both on gives an echo.
+- Added sound always plays at normal speed. An entry that runs through a speed region is out of time from there on, so end it at the region and start another after it.
+
+Don Recorder reads MOV, MP4, M4V, MKV and WebM video, and WAV, MP3, M4A, AAC and FLAC sound. For a video turned on its side, in HDR or in a codec the preview cannot show, such as ProRes, it makes an H.264 copy in the recordings folder and uses that. The original is not changed.
+
 ### Add subtitles
 
-Use the transcript panel or `./don captions /path/to/edit.json` to transcribe speech locally. Correct existing words in the transcript panel to keep their timings. For a silent clip without a transcript, add a segment like this to the `transcripts` array and use the Captions toggle, or set `legacyEditor.captions.enabled` to `true` while preserving the other settings. The times below are source seconds for the asset named `screen`. Don Recorder derives caption words from the segment when `words` is empty.
+Use `./don captions /path/to/edit.json` to transcribe speech locally. New recordings are transcribed automatically unless you turn that off in the File menu. Correct the text of existing words to keep their timings. For a silent clip without a transcript, add a segment like this to the `transcripts` array and set `legacyEditor.captions.enabled` to `true` while preserving the other settings. The times below are source seconds for the asset named `screen`. Don Recorder derives caption words from the segment when `words` is empty.
 
 ```json
 {
@@ -121,7 +158,7 @@ Keep one transcript per asset. If the asset already has timed words, preserve th
 
 ### Animate a layer
 
-The orange track shows one labeled region per graphic. Drag the middle to move it or either edge to resize it. Overlapping graphics get separate rows. Select a region to enter start and end milliseconds or position and width percentages. **Edit code** changes its HTML, CSS or JavaScript individually. Copy and paste places a second independent graphic at the playhead. Delete removes a selection. Use **Composition → HTML effects** for the complete array.
+Components are the `htmlEffects` of the document. In the window, **+ Component** adds one at the playhead and a double-click opens its HTML, CSS and JavaScript.
 
 Append [agenda.json](../examples/agenda.json) to `htmlEffects` for a three-line list. Each item starts 25 ms after the preceding one. The example samples at 40 fps, so each authored frame is exactly 25 ms apart. A 30 fps movie shows the nearest sampled state at each output frame.
 
@@ -153,6 +190,6 @@ Run `don info /path/to/edit.json --json` for a compact edit list. The `edits` ob
 
 Use `./don frame /path/to/edit.json --at 3 -o /path/to/zoom.jpg --fps 30 --width 1920 --json` to check a single frame. Give a new JPEG path and a time in ruler seconds. In the bundled example a half-second cut has already happened, so ruler second 3 shows output second 2.5. Inside a cut the command shows the next visible frame. The end of the ruler shows the last exported frame. The default sampling rate is 60 fps with a maximum width of 1,280 pixels.
 
-Use `don export /path/to/edit.json -o /path/to/check.mp4 --fps 30 --quality source --json` for a rendered check. Use the caption controls or `don captions /path/to/edit.json` for local speech recognition on footage with speech.
+Use `don export /path/to/edit.json -o /path/to/check.mp4 --fps 30 --quality source --json` for a rendered check. Use `don captions /path/to/edit.json` for local speech recognition on footage with speech.
 
-For agents connected through the in-app tools or MCP, read `getCurrentDocument` first. `addZoom` and `setZoom` accept `motion`. `addLayoutChange` and `setLayoutPreset` accept `anchor` and `transitionMs`. `setHtmlEffects` accepts `{ "effects": [...] }` and replaces the complete array. Preserve unrelated layers. To delete one graphic by ID, use `removeModifier`. The visual editor and these tools share the same validation and compositor.
+Over MCP, read `getCurrentDocument` first. `addZoom` and `setZoom` accept `motion`. `addLayoutChange` and `setLayoutPreset` accept `anchor` and `transitionMs`. `setHtmlEffects` accepts `{ "effects": [...] }` and replaces the complete array. Preserve unrelated layers. To delete one graphic by ID, use `removeModifier`. The window and these tools share the same validation and compositor.

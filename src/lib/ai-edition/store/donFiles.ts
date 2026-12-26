@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
 import { useProjectStore, waitForDocumentSaves } from "./projectStore";
+
+export const FILE_CONFLICT = "Your change and edit.json disagree";
 
 export async function flushProject() {
 	if ((await waitForDocumentSaves()) !== "idle") return false;
@@ -9,7 +10,11 @@ export async function flushProject() {
 	return state.saveDocument(state.document, { history: false, protectLiveEdits: true });
 }
 
-export function useDonFile(id: string | null) {
+/**
+ * Follows a project's edit.json: loads outside edits and saves interrupted local ones.
+ * Returns why the file on disk is not what the window shows, or "".
+ */
+export function useDonFile(id: string | null): string {
 	const [error, setError] = useState("");
 	const dirty = useProjectStore((s) => s.dirty);
 	const revision = useProjectStore((s) => s.revision);
@@ -30,7 +35,7 @@ export function useDonFile(id: string | null) {
 				const state = useProjectStore.getState();
 				if (state.projectId !== id || state.status !== "ready") return;
 				if (state.dirty) {
-					setError("Local edits conflict with edit.json. Load the file to resolve.");
+					setError(FILE_CONFLICT);
 					return;
 				}
 				if ((await waitForDocumentSaves()) !== "idle" || disposed) return;
@@ -46,12 +51,9 @@ export function useDonFile(id: string | null) {
 				// refused if another edit landed during the round trip. Poll again then.
 				state.setDocument(edit.document, { history: true });
 				state.markClean();
-				if ((await api(id, "accept", edit.version)) && !disposed) {
-					setError("");
-					toast.success("Updated from edit.json", { id: "live-edit" });
-				}
+				if ((await api(id, "accept", edit.version)) && !disposed) setError("");
 			} catch (e) {
-				if (!disposed) setError(e instanceof Error ? e.message : String(e));
+				if (!disposed) setError(describeFileError(e));
 			} finally {
 				if (!disposed) timer = window.setTimeout(check, 450);
 			}
@@ -73,4 +75,19 @@ export function useDonFile(id: string | null) {
 		return () => window.clearTimeout(timer);
 	}, [id, dirty, error, revision]);
 	return error;
+}
+
+/** One readable line out of a JSON, schema or IPC error. */
+export function describeFileError(error: unknown): string {
+	const message = (error instanceof Error ? error.message : String(error))
+		.replace(/^Error invoking remote method '[^']*': /, "")
+		.replace(/^\w*Error: /, "");
+	try {
+		const issues = JSON.parse(message) as Array<{ path?: unknown[]; message?: string }>;
+		const [first] = issues;
+		if (first?.message) return [first.path?.join("."), first.message].filter(Boolean).join(": ");
+	} catch {
+		// Not a schema error.
+	}
+	return message;
 }

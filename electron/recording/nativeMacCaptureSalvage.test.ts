@@ -97,6 +97,24 @@ describe("inspectNativeMacCapture on real helper output", () => {
 		expect(inspection.validBytes).toBe(inspection.fileBytes);
 	});
 
+	/** A still screen's last frame reaches past the end of the take, where the writer cuts it. */
+	it("ends the take where its header does, not after the last frame's full length", async () => {
+		const file = await take("clean-flat-8s");
+		const whole = await inspectNativeMacCapture(file);
+		if (!whole.ok) throw new Error("unreachable");
+		const data = await fs.readFile(file);
+		const timescale = data.readUInt32BE(data.indexOf("mvhd") + 16);
+		const played = whole.durationSec - 0.25;
+		// The video track comes first.
+		data.writeUInt32BE(Math.round(played * timescale), data.indexOf("tkhd") + 24);
+		await fs.writeFile(file, data);
+
+		const inspection = await inspectNativeMacCapture(file);
+		if (!inspection.ok) throw new Error("unreachable");
+		expect(inspection.durationSec).toBeCloseTo(played, 2);
+		expect(inspection.videoSamples).toBe(461);
+	});
+
 	it("marks where a torn moof starts without changing the file", async () => {
 		const file = await take("helper-killed-29s", KILLED_29S.lastMoof + 300);
 		const inspection = await inspectNativeMacCapture(file);

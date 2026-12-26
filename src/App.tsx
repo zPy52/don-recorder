@@ -5,6 +5,7 @@ import { installBrowserShims } from "./native/browserShim";
 
 installBrowserShims();
 
+import { CaptureFrame } from "./components/launch/CaptureFrame";
 import { CountdownOverlay } from "./components/launch/CountdownOverlay.tsx";
 import { FloatingCameraPreview } from "./components/launch/FloatingCameraPreview";
 import { LaunchWindow } from "./components/launch/LaunchWindow";
@@ -13,40 +14,19 @@ import { SourceSelector } from "./components/launch/SourceSelector";
 import { PermissionsWindow } from "./components/permissions/PermissionsWindow";
 import { Toaster } from "./components/ui/sonner";
 import { TooltipProvider } from "./components/ui/tooltip";
-import { EditorDialogsProvider } from "./contexts/EditorDialogsContext";
-import { useScopedT } from "./contexts/I18nContext";
-import { ShortcutsProvider } from "./contexts/ShortcutsContext";
 import { loadAllCustomFonts } from "./lib/customFonts";
 import { registerTextFontFaces } from "./lib/textFonts";
 
-const VideoEditorEntry = lazy(() =>
-	import("./components/ai-edition/AiEditionShell").then((module) => ({
-		default: module.default,
-	})),
-);
+const Viewer = lazy(() => import("./components/viewer/Viewer"));
 const CliExportRunner = lazy(() => import("./cli/CliExportRunner"));
 const CliRecordRunner = lazy(() => import("./cli/CliRecordRunner"));
 const CliSourcesRunner = lazy(() => import("./cli/CliSourcesRunner"));
 const CliCaptionsRunner = lazy(() => import("./cli/CliCaptionsRunner"));
-const ShortcutsConfigDialog = lazy(() =>
-	import("./components/video-editor/ShortcutsConfigDialog").then((module) => ({
-		default: module.ShortcutsConfigDialog,
-	})),
-);
-const ProviderSettingsDialog = lazy(() =>
-	import("./components/ai-edition/ProviderSettings").then((module) => ({
-		default: module.ProviderSettingsDialog,
-	})),
-);
-
-import { AreaPicker } from "./components/launch/AreaPicker";
 export default function App() {
 	const [windowType, setWindowType] = useState(
 		() => new URLSearchParams(window.location.search).get("windowType") || "",
 	);
 	const showNotes = new URLSearchParams(window.location.search).get("showNotes") === "true";
-
-	const tEditor = useScopedT("editor");
 
 	useEffect(() => {
 		const type = new URLSearchParams(window.location.search).get("windowType") || "";
@@ -57,7 +37,7 @@ export default function App() {
 		if (
 			[
 				"hud-overlay",
-				"area-picker",
+				"capture-frame",
 				"source-selector",
 				"countdown-overlay",
 				"camera-preview",
@@ -101,8 +81,8 @@ export default function App() {
 				);
 			case "camera-preview":
 				return <FloatingCameraPreview />;
-			case "area-picker":
-				return <AreaPicker />;
+			case "capture-frame":
+				return <CaptureFrame />;
 			case "source-selector":
 				return <SourceSelector />;
 			case "countdown-overlay":
@@ -135,52 +115,12 @@ export default function App() {
 				);
 			case "editor":
 				return (
-					<ShortcutsProvider>
-						<EditorDialogsProvider>
-							<Suspense
-								fallback={
-									<div className="flex flex-col items-center justify-center gap-3 h-screen bg-[var(--bg)]">
-										<svg
-											className="animate-spin text-[var(--brand)]"
-											xmlns="http://www.w3.org/2000/svg"
-											fill="none"
-											viewBox="0 0 24 24"
-											width={28}
-											height={28}
-										>
-											<circle
-												className="opacity-25"
-												cx="12"
-												cy="12"
-												r="10"
-												stroke="currentColor"
-												strokeWidth="4"
-											/>
-											<path
-												className="opacity-75"
-												fill="currentColor"
-												d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"
-											/>
-										</svg>
-										<span className="text-[var(--muted)] text-sm">{tEditor("loadingEditor")}</span>
-									</div>
-								}
-							>
-								<VideoEditorEntry />
-								<ShortcutsConfigDialog />
-								<ProviderSettingsDialog />
-							</Suspense>
-						</EditorDialogsProvider>
-					</ShortcutsProvider>
+					<Suspense fallback={null}>
+						<Viewer />
+					</Suspense>
 				);
 			default:
-				return (
-					<div>
-						<div className="w-full h-full bg-background text-foreground">
-							<h1>Don Recorder</h1>
-						</div>
-					</div>
-				);
+				return <h1>Don Recorder</h1>;
 		}
 	})();
 
@@ -188,7 +128,10 @@ export default function App() {
 		<TooltipProvider>
 			{showNotes ? <NotesWindow /> : content}
 			{/* The HUD mounts its own, placed clear of the bar (LaunchWindow). */}
-			{windowType !== "hud-overlay" && <Toaster />}
+			{windowType !== "hud-overlay" && (
+				// Under the top bar in the editor, clear of the timeline.
+				<Toaster {...(windowType === "editor" && { position: "top-right", offset: 56 })} />
+			)}
 		</TooltipProvider>
 	);
 }

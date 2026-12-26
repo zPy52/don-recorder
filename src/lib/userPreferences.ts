@@ -20,8 +20,6 @@ export interface UserPreferences {
 	exportFolder: string | null;
 	/** Folder of the most recently opened project, if any */
 	projectFolder: string | null;
-	/** Recording HUD control layout */
-	trayLayout: "horizontal" | "vertical";
 	/** Force the Windows native recorder to use the software H.264 encoder */
 	preferSoftwareEncoder: boolean;
 	/** Stop showing the notice that recording fell back to software encoding */
@@ -41,7 +39,6 @@ export const DEFAULT_PREFS: UserPreferences = {
 	exportFormat: DEFAULT_EXPORT_SETTINGS.format,
 	exportFolder: null,
 	projectFolder: null,
-	trayLayout: "horizontal",
 	preferSoftwareEncoder: false,
 	hideSoftwareEncoderFallbackNotice: false,
 	autoTranscribe: true,
@@ -94,10 +91,6 @@ export function loadUserPreferences(): UserPreferences {
 			typeof raw.projectFolder === "string" && raw.projectFolder.length > 0
 				? raw.projectFolder
 				: DEFAULT_PREFS.projectFolder,
-		trayLayout:
-			raw.trayLayout === "horizontal" || raw.trayLayout === "vertical"
-				? raw.trayLayout
-				: DEFAULT_PREFS.trayLayout,
 		preferSoftwareEncoder:
 			typeof raw.preferSoftwareEncoder === "boolean"
 				? raw.preferSoftwareEncoder

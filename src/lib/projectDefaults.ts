@@ -1,4 +1,5 @@
 import type { CursorKind } from "./cursor/cursorThemes";
+import { DEFAULT_WALLPAPER } from "./wallpaper";
 
 /**
  * The frame drawn around the recording, a project setting like the wallpaper. "none" draws
@@ -138,10 +139,9 @@ export type WebcamMask = "rectangle" | "square";
 /**
  * The camera's corner rounding, 0 square to 1 fully round, as a fraction of half the camera's
  * short side. A fraction, so the same value draws the same shape at any size and resolution;
- * at 1 a square camera is a circle. Each proportion starts at its own: a square takes more
- * rounding than a wide camera before it reads as a blob.
+ * at 1 a square camera is a circle. Square corners unless the project says otherwise.
  */
-export const DEFAULT_WEBCAM_ROUNDNESS: Record<WebcamMask, number> = { square: 0.7, rectangle: 0.4 };
+export const DEFAULT_WEBCAM_ROUNDNESS: Record<WebcamMask, number> = { square: 0, rectangle: 0 };
 
 /** What a stored `rectangle` or `square` drew before the roundness was a setting. */
 const LEGACY_WEBCAM_ROUNDNESS = 0.3;
@@ -189,13 +189,12 @@ export function readWebcamMask(
 
 export interface ProjectAppearanceDefaults {
 	wallpaper: string;
-	wallpaperMotion: "none" | "drift" | "aurora" | "waves";
 	frame: RecordingFrame;
 	/** Light or dark, for whichever frame is on. Inert with `frame: "none"`. */
 	frameTheme: FrameTheme;
 	aspectRatio: `${number}:${number}` | "auto" | "native";
 	shadowIntensity: number;
-	/** 0 sharp to 1, how much the wallpaper behind the recording is blurred. */
+	/** 0 sharp to 1, how much an image behind the recording is blurred. */
 	backgroundBlur: number;
 	motionBlurAmount: number;
 	/** Defocus a 3D-tilted screen by its depth; inert on flat zooms. */
@@ -235,14 +234,19 @@ export interface ProjectAppearanceDefaults {
 
 /** Also used to remove old project framing without resetting the camera or cursor. */
 export const EDGE_TO_EDGE_FRAME = {
-	wallpaper: "#000000",
-	wallpaperMotion: "none",
+	wallpaper: DEFAULT_WALLPAPER,
 	frame: "none",
 	shadowIntensity: 0,
 	backgroundBlur: 0,
 	borderRadius: 0,
 	padding: 0,
 } as const;
+
+/**
+ * The pointer of a new project, at the size macOS draws it: a 19 pt arrow on a 900 pt high
+ * screen is 23 px of a 1080p export, and size 1 draws 27.
+ */
+export const NEW_PROJECT_CURSOR_SIZE = 0.85;
 
 /** The factory appearance every new project starts from. */
 export const DEFAULT_PROJECT_APPEARANCE: ProjectAppearanceDefaults = {
@@ -255,19 +259,19 @@ export const DEFAULT_PROJECT_APPEARANCE: ProjectAppearanceDefaults = {
 	// On: it only acts on tilted zooms, where the blur already scales with the real angle.
 	depthOfField: true,
 	webcamLayoutPreset: "picture-in-picture",
-	webcamMaskShape: "square",
-	webcamRoundness: DEFAULT_WEBCAM_ROUNDNESS.square,
+	webcamMaskShape: "rectangle",
+	webcamRoundness: DEFAULT_WEBCAM_ROUNDNESS.rectangle,
 	webcamMirrored: false,
 	webcamReactiveZoom: false,
 	webcamSizePreset: 40,
-	webcamShadowIntensity: 0.6,
+	webcamShadowIntensity: 0,
 	webcamAnchor: "bottom-right",
 	webcamBackgroundMode: "none",
-	webcamWallpaper: "/wallpapers/wallpaper11.jpg",
+	webcamWallpaper: DEFAULT_WALLPAPER,
 	webcamBlurIntensity: 0.5,
 	cursor: {
-		// 3.6 draws a 98 px arrow in a 1080p export, about five times the system one: the cursor
-		// effects are part of the product, and a smaller arrow plays them down. 6 reaches 164 px.
+		// What a project that states no size reads, so an older one keeps the arrow it was made
+		// with: 98 px in a 1080p export. New projects state `NEW_PROJECT_CURSOR_SIZE`.
 		size: 3.6,
 		// About 95 ms of spring lag: 0.67 trailed the pointer by 190 ms, 150 px on a quick click.
 		smoothing: 0.3,
@@ -292,9 +296,8 @@ export const DEFAULT_PROJECT_APPEARANCE: ProjectAppearanceDefaults = {
 /**
  * The range of every number a project stores for its look and its speed regions, in stored
  * units. One table, and everything that takes such a value in reads it: `getEditorSettings`
- * clamps a stored value into it, a style preset is clamped by it, the AI agent is held to it, and
- * the sliders offer exactly these ranges. A bound that lived only in a slider was one the agent,
- * a preset or a hand-edited project went straight past.
+ * clamps a stored value into it, and the AI agent is held to it, so a
+ * hand-edited project cannot go past them.
  *
  * Import-free on purpose, like the rest of this module: the main process reads it too.
  */
@@ -309,9 +312,8 @@ export const SETTING_BOUNDS = {
 	webcamSizePreset: [WEBCAM_SIZE_MIN, WEBCAM_SIZE_MAX],
 	webcamRoundness: [0, 1],
 	webcamBlurIntensity: [0, 1],
-	// 1.5 is the floor: nothing smaller reads in a demo. At 6 the arrow is 164 px tall in a
-	// 1080p export, eight times the system one.
-	cursorSize: [1.5, 6],
+	// 0.5 is the system arrow on a 27-inch screen, 6 one of 164 px in a 1080p export.
+	cursorSize: [0.5, 6],
 	cursorSmoothing: [0, 1],
 	cursorMotionBlur: [0, 1],
 	// Past about 4.2 the arrow shrank to nothing on every click.

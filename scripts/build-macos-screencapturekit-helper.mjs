@@ -140,5 +140,33 @@ for (const { swift, tag } of archs) {
 			fs.chmodSync(dest, 0o755);
 		}
 	}
+	// A small Node addon for the floating windows (electron/macPanel.ts).
+	const panelAddon = path.join(targetDir, "mac_panel.node");
+	// Never over the old file: a running app that maps it would be killed.
+	fs.rmSync(panelAddon, { force: true });
+	const panel = spawnSync(
+		"clang",
+		[
+			"-bundle",
+			"-fobjc-arc",
+			"-O2",
+			"-Wall",
+			"-arch",
+			swift,
+			"-mmacosx-version-min=13.0",
+			"-undefined",
+			"dynamic_lookup",
+			"-framework",
+			"AppKit",
+			"-o",
+			panelAddon,
+			path.join(root, "electron", "native", "mac-panel", "panel.m"),
+		],
+		{ cwd: root, stdio: "inherit" },
+	);
+	if (panel.status !== 0) {
+		console.error(`Failed to build the panel addon (${swift})`);
+		process.exit(panel.status ?? 1);
+	}
 	console.log(`Built ${tag} helpers (${swift})`);
 }

@@ -23,7 +23,7 @@ func stripChromiumLabelSuffix(_ label: String) -> String? {
 /// Resolve IDs first and only accept unambiguous names, never a substring match. A name
 /// is tried as given, then without the suffix Chromium decorated it with; a name that
 /// two inputs share resolves to neither, so the caller falls back to the default and says so.
-public func resolveMicrophoneDeviceID(
+public func resolveCaptureDeviceID(
 	deviceID: String?,
 	deviceName: String?,
 	devices: [(id: String, name: String)]
@@ -61,5 +61,5 @@ public func resolveMicrophoneCapture(
 ) -> MicrophoneCapture {
 	guard supported else { return .unsupported }
 	guard !devices.isEmpty else { return .noInput }
-	return .device(resolveMicrophoneDeviceID(deviceID: deviceID, deviceName: deviceName, devices: devices))
+	return .device(resolveCaptureDeviceID(deviceID: deviceID, deviceName: deviceName, devices: devices))
 }

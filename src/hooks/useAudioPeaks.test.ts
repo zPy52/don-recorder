@@ -144,6 +144,25 @@ describe("useAudioPeaks", () => {
 		expect(result.current).toHaveLength(0);
 	});
 
+	it("asks again after a denied read", async () => {
+		const warned = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+		let approved = false;
+		(window as unknown as { electronAPI: unknown }).electronAPI = {
+			getAudioPeaks: async () =>
+				approved
+					? { success: true, peaks: new Float32Array([-1, 1]) }
+					: { success: false, denied: true, message: "File path is not approved" },
+		};
+		const first = renderHook(() => useAudioPeaks("/tmp/dropped.mov", 10));
+		await waitFor(() => expect(warned).toHaveBeenCalled());
+		expect(first.result.current).toBeNull();
+		act(() => first.unmount());
+		approved = true;
+		const second = renderHook(() => useAudioPeaks("/tmp/dropped.mov", 10));
+		await waitFor(() => expect(second.result.current).toHaveLength(2));
+		warned.mockRestore();
+	});
+
 	it("still falls back to a browser pipeline when the host has no ffmpeg", async () => {
 		(window as unknown as { electronAPI: unknown }).electronAPI = {
 			getReadableFileInfo: async () => ({ success: true, size: FILE_BYTES }),

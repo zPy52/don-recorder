@@ -6,7 +6,7 @@ point is `src/App.tsx`. `App.tsx` reads `?windowType=` from the URL and lazy-loa
 window component. The four real window types — verified against `src/App.tsx:71-125`
 and `electron/windows.ts` — are:
 
-- `editor` — the main studio (`AiEditionShell`, `createEditorWindow`).
+- `editor` — the viewer (`Viewer`, `createEditorWindow`).
 - `hud-overlay` — the floating record bar (`LaunchWindow`, `createHudOverlayWindow`).
 - `source-selector` — the screen/window picker (`SourceSelector`, `createSourceSelectorWindow`).
 - `countdown-overlay` — the pre-roll overlay (`CountdownOverlay`, `createCountdownOverlayWindow`).
@@ -63,8 +63,7 @@ goes back through it.
 ```mermaid
 flowchart TD
     User(("User"))
-    Chat["ChatStripPanel<br/>(LeftPanel.tsx)"]
-    LLM["LLM provider<br/>electron/ai-edition/deep-agent/chat-model.ts<br/>provider-registry.ts"]
+    Chat["Agent<br/>(CLI, MCP or a text editor)"]
     DSL[["AxcutDocument<br/>src/lib/ai-edition/schema/index.ts<br/>— SSOT —"]]
     Store["useProjectStore<br/>(Zustand, in renderer)"]
     Disk[(".openscreen JSON<br/>userData/projects/<id>.openscreen<br/>document-service.ts")]
@@ -72,19 +71,17 @@ flowchart TD
     MT1["Media transcript<br/>(local Whisper)"]
     MT2["Media transcript<br/>(2nd asset / mic)"]
 
-    Timeline["Timeline<br/>v4/V4Timeline.tsx"]
+    Timeline["Timeline<br/>viewer/timeline/EditTimeline.tsx"]
     VPreview["Preview<br/>Preview.tsx → PreviewCanvas.tsx<br/>→ NativeCompositorOverlay.tsx"]
-    VTranscript["Transcript<br/>CaptionsPane.tsx + src/lib/ai-edition/captions/"]
+    VTranscript["Captions<br/>src/lib/ai-edition/captions/"]
 
     User <--> Chat
-    Chat <--> LLM
-    LLM -- "tool calls<br/>agent-tools.ts:<br/>addZoom, setClipRange,<br/>replaceTimeline, …" --> DSL
+    Chat -- "edit.json or tool calls<br/>agent-tools.ts:<br/>addZoom, setClipRange,<br/>replaceTimeline, …" --> DSL
 
     MT1 -- "ingest on<br/>transcribe/import" --> DSL
     MT2 -- "ingest on<br/>transcribe/import" --> DSL
 
-    User -- "direct edits<br/>(drag, resize, …)" --> Timeline
-    User -- "direct edits<br/>(cue edits, settings)" --> VTranscript
+    User -- "add a component or a track" --> Timeline
 
     DSL <==> Store
     Store <==> Disk
@@ -96,10 +93,9 @@ flowchart TD
 
 Read this diagram as two loops:
 
-1. **Human loop.** The user edits the Timeline directly (clip reorder, region resize,
-   skip placement) or talks to the Chat panel, which drives the LLM, which edits the
-   document through the fixed tool schema — never raw JSON patches. Both paths
-   converge on the same `AxcutDocument`.
+1. **Edit loop.** The user asks an agent, which writes `edit.json` or calls the fixed tool
+   schema. The window reloads and shows the result. Both paths converge on the same
+   `AxcutDocument`.
 2. **Machine loop.** Media assets get transcribed locally (Whisper via the renderer
    worker) and merged into `document.transcripts[]`. Preview and Timeline are pure
    projections of the document at a given time/zoom — there is no independent

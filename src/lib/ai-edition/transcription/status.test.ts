@@ -358,6 +358,7 @@ const base = {
 	annotations: [],
 	zoomRanges: [],
 	audioTracks: [],
+	videoTracks: [],
 	legacyEditor: null,
 };
 
@@ -528,6 +529,8 @@ describe("assetCanCarrySpeech", () => {
 				{ id: "aud", kind: "audio" },
 			],
 			audioTracks,
+			videoTracks: [],
+			timeline: { clips: [] },
 		}) as unknown as Parameters<typeof assetCanCarrySpeech>[0];
 
 	const track = (kind: "voiceover" | "music", assetId = "aud") => ({
@@ -573,6 +576,7 @@ describe("assetCanCarrySpeech", () => {
 		const withStill = {
 			assets: [{ id: "still", kind: "video", originalPath: "C:/rec/stills/logo_1_5000.still.mp4" }],
 			audioTracks: [],
+			videoTracks: [],
 		} as unknown as Parameters<typeof assetCanCarrySpeech>[0];
 		expect(assetCanCarrySpeech(withStill, "still")).toBe(false);
 	});

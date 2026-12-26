@@ -6,6 +6,7 @@ import {
 	hudDragDestination,
 	hudResizeBounds,
 	NOTES_WINDOW_HEIGHT,
+	NOTES_WINDOW_MIN_HEIGHT,
 	notesWindowHeight,
 	parseHudContentRect,
 } from "./hudWindowBounds";
@@ -310,7 +311,7 @@ describe("Notes opening height", () => {
 		expect(notesWindowHeight(false)).toBe(NOTES_WINDOW_HEIGHT);
 	});
 
-	it("uses the existing Wayland default instead of shrinking with the toolbar", () => {
-		expect(notesWindowHeight(true)).toBe(416);
+	it("opens at its shortest on Wayland, which does not report the room there is", () => {
+		expect(notesWindowHeight(true)).toBe(NOTES_WINDOW_MIN_HEIGHT);
 	});
 });

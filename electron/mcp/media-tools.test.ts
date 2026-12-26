@@ -140,7 +140,6 @@ let stdioDeps: MediaToolDeps;
 /** The addon's frame renderer, when a test gives it one: none by default, as an older addon. */
 let renderFrames: MediaToolDeps["renderFrames"];
 /** The tool calls the server reported for the usage count: names, in order. */
-let countedCalls: string[];
 
 /** The pointer recorded with the take, as the sidecar beside the video. */
 async function readSidecar(video: string): Promise<CursorTelemetryPoint[]> {
@@ -163,7 +162,6 @@ beforeEach(async () => {
 	capturedWidths = [];
 	openVideoFails = false;
 	renderFrames = undefined;
-	countedCalls = [];
 
 	const toolDeps: McpToolDeps = {
 		transport: "stdio",
@@ -171,7 +169,6 @@ beforeEach(async () => {
 		projects: documents,
 		editsAllowed: () => true,
 		version: "test",
-		onToolCall: (name) => countedCalls.push(name),
 	};
 	const runTool = createToolRunner(toolDeps);
 	stdioDeps = {
@@ -254,23 +251,6 @@ async function recordTake(title = "Demo") {
 		recordingStartedAt: number;
 	};
 }
-
-describe("the usage count", () => {
-	it("is told the name of each tool a client calls, and nothing of the call", async () => {
-		const { projectId } = await recordTake();
-		// A media tool, a document tool, and a call that is refused: all three were calls.
-		await call("getFrames", { path: "take.mp4", atSec: [1] });
-		await call("addTrim", { projectId, startSec: 2, endSec: 4 });
-		await call("getFrames", {});
-		expect(countedCalls).toEqual([
-			"startRecording",
-			"stopRecording",
-			"getFrames",
-			"addTrim",
-			"getFrames",
-		]);
-	});
-});
 
 describe("what `openscreen mcp` tells its client", () => {
 	it("composes the media block with the checkpoint rule, and nothing true only in the app", () => {
@@ -1857,24 +1837,24 @@ describe("the media tools in the app", () => {
 		expect(set.isError).toBeFalsy();
 	});
 
-	it("records and exports only while MCP edits is on, and says so in its instructions", async () => {
+	it("records and exports only while edits are on, and says so in its instructions", async () => {
 		allowed = false;
 		const app = await connectApp();
 		expect(app.getInstructions()).toContain(
-			"startRecording, exportVideo, exportAudio, exportCaptions and createProject are refused too while 'MCP edits'",
+			"startRecording, exportVideo, exportAudio, exportCaptions and createProject are refused too while 'Allow edits'",
 		);
 		const started = await callOn(app, "startRecording", {});
 		expect(started.isError).toBe(true);
-		expect(textOf(started)).toContain("'MCP edits'");
+		expect(textOf(started)).toContain("'Allow edits'");
 		expect(asked).toEqual([]);
 		const exported = await callOn(app, "exportVideo", {
 			projectId: "proj_x",
 			path: path.join(dir, "out.mp4"),
 		});
-		expect(textOf(exported)).toContain("'MCP edits'");
+		expect(textOf(exported)).toContain("'Allow edits'");
 		expect(runners.started).toEqual([]);
 		const created = await callOn(app, "createProject", {});
-		expect(textOf(created)).toContain("'MCP edits'");
+		expect(textOf(created)).toContain("'Allow edits'");
 		expect(await documents.listProjects()).toEqual([]);
 		// Reading stays open: listing what could be recorded changes nothing.
 		runners.results.sources = {
@@ -1985,7 +1965,7 @@ describe("waitForRecording through MCP", () => {
 		expect(runners.started.filter((request) => request.kind === "export")).toHaveLength(1);
 	});
 
-	it("returns the stopRecording fields for a user take while MCP edits is off, without recording commands", async () => {
+	it("returns the stopRecording fields for a user take while edits are off, without recording commands", async () => {
 		const project = await documents.createProject("User take");
 		const completion = new RecordingCompletion();
 		completion.started(42, 1_000);

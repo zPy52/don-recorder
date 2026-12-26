@@ -348,6 +348,7 @@ export function removeAudioTrack(doc: AxcutDocument, trackId: string): AxcutDocu
 	const assetId = doomed[0].assetId;
 	const stillReferenced =
 		audioTracks.some((t) => t.assetId === assetId) ||
+		doc.videoTracks.some((t) => t.assetId === assetId) ||
 		doc.timeline.clips.some((c) => c.assetId === assetId);
 	const assets = stillReferenced ? doc.assets : doc.assets.filter((a) => a.id !== assetId);
 	return dropUnusedGeneratedMedia({ ...doc, audioTracks, assets });
@@ -657,6 +658,9 @@ export function separateAudioLanes(tracks: AxcutAudioTrack[]): AxcutAudioTrack[]
 	for (const kind of ["voiceover", "music"] as const) {
 		let cursor = Number.NEGATIVE_INFINITY;
 		for (const pill of audioLanePills(tracks, kind)) {
+			// Unheard, so in nobody's way. A camera's own sound rides under the take like this,
+			// and pushing it would put it out of time for when it is switched on.
+			if (pill.muted) continue;
 			const spanMs =
 				Math.max(0, pill.endMs - pill.startMs) +
 				(pill.kind === "music" ? (pill.endOverflowMs ?? 0) : 0);

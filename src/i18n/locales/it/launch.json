@@ -24,13 +24,6 @@
 		"openNotes": "Apri note: testo da leggere durante la registrazione",
 		"openNotesPlaceholder": "Scrivi le tue note qui...",
 		"notesToolbar": {
-			"bold": "Grassetto",
-			"italic": "Corsivo",
-			"strikethrough": "Barrato",
-			"bulletList": "Elenco puntato",
-			"numberedList": "Elenco numerato",
-			"blockquote": "Citazione",
-			"codeBlock": "Blocco di codice",
 			"play": "Avvia scorrimento automatico",
 			"pause": "Metti in pausa lo scorrimento",
 			"speed": "Velocità di scorrimento",
@@ -119,10 +112,6 @@
 				"name": "Schermo e audio di sistema",
 				"description": "Per registrare lo schermo e l'audio del tuo Mac."
 			},
-			"systemAudio": {
-				"name": "Audio di sistema",
-				"description": "Per registrare l'audio del tuo Mac. Scegliere uno schermo o una finestra non richiede alcun permesso."
-			},
 			"accessibility": {
 				"name": "Accessibilità",
 				"description": "Per mostrare il cursore giusto (freccia, testo) nelle registrazioni."
@@ -152,9 +141,7 @@
 			"screenSettings": "In Impostazioni di Sistema, attiva Don Recorder. Se macOS propone di chiuderlo e riaprirlo, accetta: questa finestra tornerà.",
 			"screenNotListed": "Don Recorder non è nell'elenco? Fai clic su +, poi scegli Don Recorder in Applicazioni.",
 			"screenRestart": "Consentito. Don Recorder deve riavviarsi per poterlo usare.",
-			"screenRecurring": "Alla prima registrazione, macOS ti chiederà se Don Recorder può accedere direttamente allo schermo, senza il selettore di sistema. Fai clic su Consenti. macOS lo richiede di tanto in tanto: è normale.",
-			"systemAudioPrompt": "macOS ti chiederà di consentire a Don Recorder di registrare l'audio del tuo Mac.",
-			"systemAudioRequested": "Se hai rifiutato, attiva Don Recorder in “Solo registrazione audio di sistema” in Impostazioni di Sistema."
+			"screenRecurring": "Alla prima registrazione, macOS ti chiederà se Don Recorder può accedere direttamente allo schermo, senza il selettore di sistema. Fai clic su Consenti. macOS lo richiede di tanto in tanto: è normale."
 		},
 		"footer": {
 			"screenRequired": "Per registrare serve la registrazione dello schermo.",

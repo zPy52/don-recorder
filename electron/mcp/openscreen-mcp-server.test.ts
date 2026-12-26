@@ -26,8 +26,8 @@ import {
 import { LAYOUT_PRESETS } from "../../src/lib/layoutTypes";
 import { buildSceneDescription } from "../../src/native/sceneDescription";
 import { OPENSCREEN_TOOL_NAMES } from "../ai-edition/agent-tools";
-import { TOOL_DESCRIPTIONS } from "../ai-edition/deep-agent/service";
 import { DocumentService } from "../ai-edition/document-service";
+import { TOOL_DESCRIPTIONS } from "../ai-edition/document-tools";
 import { createMediaTools, type MediaToolDeps } from "./media-tools";
 import {
 	LIST_PROJECTS_TOOL,
@@ -311,7 +311,7 @@ describe("the MCP tool surface", () => {
 		expect(editor.applied).toHaveLength(0);
 	});
 
-	it("is listProjects, then exactly the in-app agent's tools with its descriptions, then the checkpoints and the media tools", async () => {
+	it("is listProjects, then exactly the document tools with their descriptions, then the checkpoints and the media tools", async () => {
 		const mcp = await connect(new FakeEditor());
 		const { tools } = await mcp.listTools();
 		expect(tools.map((t) => t.name)).toEqual([
@@ -372,7 +372,7 @@ describe("the MCP tool surface", () => {
 		expect(byName.get("restoreCheckpoint")?.destructiveHint).toBe(true);
 	});
 
-	it("hands the client the in-app agent's guidance as server instructions", async () => {
+	it("hands the client the editing guidance as server instructions", async () => {
 		const mcp = await connect(new FakeEditor());
 		expect(mcp.getInstructions()).toContain("Time-bases (do not mix them up)");
 	});
@@ -390,7 +390,7 @@ describe("the MCP tool surface", () => {
 			"startRecording, exportVideo, exportAudio, exportCaptions and createProject are refused too",
 		);
 		expect(instructions).toContain("all of them are lost when Don Recorder quits.");
-		expect(instructions).toContain("turn on 'MCP edits' under MCP server in AI settings");
+		expect(instructions).toContain("turn on 'Allow edits' in the app's MCP server menu");
 		expect(instructions).not.toContain("Agent edits");
 		const { tools } = await mcp.listTools();
 		const restore = tools.find((t) => t.name === "restoreCheckpoint");
@@ -507,8 +507,7 @@ describe("calling a tool", () => {
 			arguments: { assetId: "asset_1", startSec: 5, endSec: 6 },
 		});
 		expect(result.isError).toBe(true);
-		// The MCP server's switch, not the in-app agent's.
-		expect(resultText(result)).toContain("'MCP edits' under MCP server in AI settings");
+		expect(resultText(result)).toContain("'Allow edits' in the app's MCP server menu");
 		expect(resultText(result)).not.toContain("Agent edits");
 		expect(editor.applied).toHaveLength(0);
 	});
@@ -574,7 +573,7 @@ describe("checkpoints", () => {
 		const checkpointId = await checkpoint(mcp);
 		const result = await mcp.callTool({ name: "restoreCheckpoint", arguments: { checkpointId } });
 		expect(result.isError).toBe(true);
-		expect(resultText(result)).toContain("'MCP edits'");
+		expect(resultText(result)).toContain("'Allow edits'");
 		expect(editor.applied).toHaveLength(0);
 	});
 
@@ -776,7 +775,7 @@ describe("the project's name and media", () => {
 		expect(editor.applied).toHaveLength(0);
 	});
 
-	it("imports nothing while MCP edits is off", async () => {
+	it("imports nothing while edits are off", async () => {
 		const editor = new FakeEditor();
 		const openVideo = probe();
 		const mcp = await connect(editor, { editsAllowed: false, media: { openVideo } });
@@ -785,7 +784,7 @@ describe("the project's name and media", () => {
 			arguments: { path: mediaFile("ok.mp4") },
 		});
 		expect(refused.isError).toBe(true);
-		expect(resultText(refused)).toContain("'MCP edits'");
+		expect(resultText(refused)).toContain("'Allow edits'");
 		expect(openVideo).not.toHaveBeenCalled();
 		expect(editor.applied).toHaveLength(0);
 	});

@@ -107,7 +107,6 @@
     "!dist/demo.gif",
     "!dist/preview*.png",
     // Exclude assets already bundled into extraResources (saves ~17 MB duplicate in asar)
-    "!dist/wallpapers/**",
     "!dist/cursors/**",
     "!dist/mediapipe/**",
     "!dist/fonts/**",
@@ -123,8 +122,8 @@
     "!CONTRIBUTING.md",
     "!LICENSE"
   ],
-  // Asset layout contract: "wallpapers/" and "cursors/" under resourcesPath must
-  // align with assetBaseDir in electron/preload.ts (packaged branch).
+  // Asset layout contract: "cursors/" under resourcesPath must align with
+  // assetBaseDir in electron/preload.ts (packaged branch).
   // Native capture helpers + whisper-stt-server binaries (and their ggml
   // backend sidecars) live under `electron/native/bin/<platform>-<arch>/`
   // and the per-platform sections below limit them to the matching arch in
@@ -156,10 +155,6 @@
     {
       "from": "LICENSE",
       "to": "LICENSE"
-    },
-    {
-      "from": "public/wallpapers",
-      "to": "wallpapers"
     },
     {
       "from": "public/cursors",

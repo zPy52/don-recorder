@@ -7,7 +7,8 @@
 	height: calc(100% - 16px);
 	margin: 8px;
 	overflow: hidden;
-	border-radius: var(--r-sm);
+	border: 1px solid var(--recorder-line);
+	border-radius: 12px;
 	background: var(--recorder-bg);
 	color: var(--recorder-muted);
 	font-size: 12px;
@@ -21,6 +22,18 @@
 	height: 100%;
 	object-fit: contain;
 	object-position: center;
+}
+
+/* The picture alone until the pointer is on it. */
+.hide,
+.sizeControls {
+	opacity: 0;
+	transition: opacity 120ms ease-out;
+}
+.preview:hover :is(.hide, .sizeControls),
+.hide:focus-visible,
+.sizeControls:focus-within {
+	opacity: 1;
 }
 
 .hide {

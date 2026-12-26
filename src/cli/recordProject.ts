@@ -1,7 +1,7 @@
 import { createId } from "@/lib/ai-edition/document/ids";
 import { insertAssetClip } from "@/lib/ai-edition/document/timeline";
 import { createEmptyDocument, ensureDocument } from "@/lib/ai-edition/schema";
-import { EDGE_TO_EDGE_FRAME } from "@/lib/projectDefaults";
+import { EDGE_TO_EDGE_FRAME, NEW_PROJECT_CURSOR_SIZE } from "@/lib/projectDefaults";
 import type { RecordingSession } from "@/lib/recordingSession";
 
 type VideoSize = { width: number; height: number; durationMs: number };
@@ -51,6 +51,7 @@ export async function makeTakeDocument(
 	doc.legacyEditor = {
 		...EDGE_TO_EDGE_FRAME,
 		aspectRatio: "auto",
+		cursorSize: NEW_PROJECT_CURSOR_SIZE,
 		webcamReactiveZoom: false,
 		autoFocusAll: false,
 		autoZoomEnabled: false,

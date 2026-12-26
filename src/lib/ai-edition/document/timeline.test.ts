@@ -65,6 +65,7 @@ function makeDoc(overrides: Partial<AxcutDocument> = {}): AxcutDocument {
 		annotations: [],
 		zoomRanges: [],
 		audioTracks: [],
+		videoTracks: [],
 		legacyEditor: null,
 		...overrides,
 	};
@@ -201,7 +202,7 @@ describe("timeline pure functions", () => {
 	// schema-valid throughout, which is why nothing caught it.
 	describe("replaceTimeline is not destructive by default", () => {
 		/** Two adjacent clips over one asset, a user cut inside the first, and a
-		 *  zoom anchored to the second — the shape the workbench measures. */
+		 *  zoom anchored to the second. */
 		function twoClipDoc(): AxcutDocument {
 			return makeDoc({
 				timeline: {

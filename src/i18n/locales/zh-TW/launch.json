@@ -24,13 +24,6 @@
 		"openNotes": "開啟筆記，查看錄製時需要閱讀的文字",
 		"openNotesPlaceholder": "在此輸入筆記...",
 		"notesToolbar": {
-			"bold": "粗體",
-			"italic": "斜體",
-			"strikethrough": "刪除線",
-			"bulletList": "項目符號清單",
-			"numberedList": "編號清單",
-			"blockquote": "引言",
-			"codeBlock": "程式碼區塊",
 			"play": "開始自動捲動",
 			"pause": "暫停自動捲動",
 			"speed": "捲動速度",
@@ -119,10 +112,6 @@
 				"name": "螢幕與系統音訊",
 				"description": "用於錄製你的螢幕與 Mac 播放的聲音。"
 			},
-			"systemAudio": {
-				"name": "系統音訊",
-				"description": "用於錄製 Mac 播放的聲音。選擇螢幕或視窗不需要任何權限。"
-			},
 			"accessibility": {
 				"name": "輔助使用",
 				"description": "用於在錄製中顯示正確的游標（箭頭、文字）。"
@@ -152,9 +141,7 @@
 			"screenSettings": "請在「系統設定」中開啟 Don Recorder。如果 macOS 提議結束並重新打開，請同意：此視窗會再次出現。",
 			"screenNotListed": "列表中沒有 Don Recorder？按一下 +，然後在「應用程式」中選擇 Don Recorder。",
 			"screenRestart": "已允許。Don Recorder 需要重新啟動才能使用。",
-			"screenRecurring": "第一次錄製時，macOS 會詢問是否允許 Don Recorder 不透過系統選擇器直接取用你的螢幕。請按一下「允許」。macOS 會不時再次詢問，這是正常的。",
-			"systemAudioPrompt": "macOS 會請你允許 Don Recorder 錄製 Mac 播放的聲音。",
-			"systemAudioRequested": "如果你拒絕了，請在「系統設定」的「僅限系統錄音」中開啟 Don Recorder。"
+			"screenRecurring": "第一次錄製時，macOS 會詢問是否允許 Don Recorder 不透過系統選擇器直接取用你的螢幕。請按一下「允許」。macOS 會不時再次詢問，這是正常的。"
 		},
 		"footer": {
 			"screenRequired": "錄製需要螢幕錄製權限。",

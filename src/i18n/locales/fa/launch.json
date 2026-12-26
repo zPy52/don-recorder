@@ -24,13 +24,6 @@
 		"openNotes": "باز کردن یادداشت‌ها برای خواندن هنگام ضبط",
 		"openNotesPlaceholder": "یادداشت خود را اینجا بنویسید…",
 		"notesToolbar": {
-			"bold": "پررنگ",
-			"italic": "مورب",
-			"strikethrough": "خط‌خورده",
-			"bulletList": "فهرست نشانه‌دار",
-			"numberedList": "فهرست شماره‌دار",
-			"blockquote": "نقل‌قول",
-			"codeBlock": "بلوک کد",
 			"play": "شروع پیمایش خودکار",
 			"pause": "مکث پیمایش خودکار",
 			"speed": "سرعت پیمایش",
@@ -119,10 +112,6 @@
 				"name": "صفحه‌نمایش و صدای سیستم",
 				"description": "برای ضبط صفحه و صدایی که مک پخش می‌کند."
 			},
-			"systemAudio": {
-				"name": "صدای سیستم",
-				"description": "برای ضبط صدایی که مک پخش می‌کند. انتخاب صفحه یا پنجره مجوز نمی‌خواهد."
-			},
 			"accessibility": {
 				"name": "دسترس‌پذیری",
 				"description": "برای نمایش شکل درست نشانگر (مثلاً نشانگر ماوس یا متن) در ضبط."
@@ -152,9 +141,7 @@
 			"screenSettings": "در System Settings، گزینهٔ Don Recorder را فعال کنید. اگر macOS پیشنهاد بستن و باز کردن دوبارهٔ برنامه را داد، بپذیرید تا این پنجره دوباره باز شود.",
 			"screenNotListed": "Don Recorder در فهرست نیست؟ روی + کلیک کنید و برنامه را از پوشهٔ Applications انتخاب کنید.",
 			"screenRestart": "مجوز داده شد. برای استفاده از آن، Don Recorder باید دوباره اجرا شود.",
-			"screenRecurring": "در اولین ضبط، macOS برای دسترسی مستقیم Don Recorder به صفحه و بدون انتخابگر سیستم اجازه می‌خواهد. روی Allow کلیک کنید. درخواست دوبارهٔ این مجوز هر چند وقت یک‌بار طبیعی است.",
-			"systemAudioPrompt": "macOS برای ضبط صدایی که مک پخش می‌کند از شما اجازه می‌خواهد.",
-			"systemAudioRequested": "اگر اجازه ندادید، Don Recorder را در بخش «System Audio Recording Only» در System Settings فعال کنید."
+			"screenRecurring": "در اولین ضبط، macOS برای دسترسی مستقیم Don Recorder به صفحه و بدون انتخابگر سیستم اجازه می‌خواهد. روی Allow کلیک کنید. درخواست دوبارهٔ این مجوز هر چند وقت یک‌بار طبیعی است."
 		},
 		"footer": {
 			"screenRequired": "برای ضبط، مجوز ضبط صفحه لازم است.",

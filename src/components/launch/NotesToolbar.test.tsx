@@ -2,7 +2,6 @@
 import "@testing-library/jest-dom";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import type { Editor } from "@tiptap/react";
 import { type ReactNode, useLayoutEffect, useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider, useI18n } from "@/contexts/I18nContext";
@@ -19,36 +18,10 @@ beforeEach(() => {
 	localStorage.removeItem(LOCALE_STORAGE_KEY);
 });
 
-function createEditor(): Editor {
-	const chain: Record<string, ReturnType<typeof vi.fn>> = {};
-	for (const command of [
-		"focus",
-		"toggleBold",
-		"toggleItalic",
-		"toggleStrike",
-		"toggleBulletList",
-		"toggleOrderedList",
-		"toggleBlockquote",
-		"toggleCodeBlock",
-	]) {
-		chain[command] = vi.fn(() => chain);
-	}
-	chain.run = vi.fn(() => true);
-
-	return {
-		can: () => ({ chain: () => chain }),
-		chain: () => chain,
-		isActive: () => false,
-		on: vi.fn(),
-		off: vi.fn(),
-	} as unknown as Editor;
-}
-
 function createProps(overrides: Partial<NotesToolbarProps> = {}): NotesToolbarProps {
 	return {
-		editor: createEditor(),
+		ready: true,
 		isPlaying: false,
-		formattingDisabled: false,
 		speed: 40,
 		fontSize: 16,
 		mirrored: false,
@@ -135,7 +108,7 @@ describe("NotesToolbar teleprompter controls", () => {
 	});
 
 	it("keeps playback paused and disabled until the editor is ready", () => {
-		renderToolbar(createProps({ editor: null }));
+		renderToolbar(createProps({ ready: false }));
 		expect(screen.getByRole("button", { name: "Start auto-scroll" })).toBeDisabled();
 		expect(screen.queryByRole("button", { name: "Pause auto-scroll" })).not.toBeInTheDocument();
 	});
@@ -148,34 +121,12 @@ describe("NotesToolbar teleprompter controls", () => {
 
 		rerender(
 			<I18nProvider>
-				<NotesToolbar {...createProps({ isPlaying: true, formattingDisabled: true })} />
+				<NotesToolbar {...createProps({ isPlaying: true })} />
 			</I18nProvider>,
 		);
 		expect(screen.getByRole("button", { name: "Pause auto-scroll" })).not.toHaveAttribute(
 			"aria-pressed",
 		);
-	});
-
-	it("locks formatting when the note is locked, keeping teleprompter controls live", () => {
-		// formattingDisabled without isPlaying is the mirrored-while-paused case.
-		renderToolbar(createProps({ formattingDisabled: true }));
-
-		// Sweep the whole row rather than a hand-written list, so a formatting button added
-		// later cannot quietly escape the lock.
-		const formatting = within(screen.getByTestId("notes-formatting-controls")).getAllByRole(
-			"button",
-		);
-		expect(formatting).toHaveLength(7);
-		for (const button of formatting) {
-			expect(button).toBeDisabled();
-		}
-
-		// Teleprompter controls stay live so the lock can always be lifted, and the play
-		// button's label keeps tracking isPlaying alone rather than the lock.
-		expect(screen.getByRole("button", { name: "Start auto-scroll" })).toBeEnabled();
-		expect(screen.getByRole("button", { name: "Mirror horizontally" })).toBeEnabled();
-		expect(screen.getByRole("button", { name: "Decrease scroll speed" })).toBeEnabled();
-		expect(screen.getByRole("button", { name: "Increase font size" })).toBeEnabled();
 	});
 
 	it("formats readout values for the active locale", () => {
@@ -199,7 +150,6 @@ function ToolbarHarness() {
 			{...createProps({
 				isPlaying,
 				mirrored,
-				formattingDisabled: isPlaying || mirrored,
 				onTogglePlaying: () => setIsPlaying((current) => !current),
 				onToggleMirror: () => setMirrored((current) => !current),
 			})}
@@ -217,9 +167,7 @@ describe("NotesToolbar keyboard reachability", () => {
 		);
 
 		const row = container.querySelector<HTMLElement>('[data-testid="notes-teleprompter-controls"]');
-		const controls = Array.from(
-			container.querySelectorAll<HTMLButtonElement>("[data-teleprompter-control]"),
-		);
+		const controls = Array.from(container.querySelectorAll("button"));
 		expect(row).not.toBeNull();
 		expect(controls).toHaveLength(6);
 

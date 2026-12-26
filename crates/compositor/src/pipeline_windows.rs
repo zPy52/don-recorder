@@ -7,7 +7,7 @@ use crate::audio::{
     mix_external_tracks,
     AacEncoder, PlanarPcm,
 };
-use crate::audio_jobs::{decode_and_stretch_clip_audio, ClipAudioJobs};
+use crate::audio_jobs::{ClipAudioJobs, SoundRuns};
 use crate::compositor::{Compositor, OUT_H, OUT_W};
 use crate::config::Cfg;
 use crate::cpu_frames::CpuFrames;
@@ -1753,6 +1753,12 @@ unsafe fn run_multi_inner(
     // La scène (déjà posée par l'appelant via comp.set_scene) pilote le curseur et le
     // fenêtrage par clip ; `walk_composited_timeline` s'en charge.
     let scene = comp.scene_snapshot();
+    let mut sound_runs = SoundRuns::new(
+        clips.iter().map(|clip| (clip.screen.as_str(), clip.has_audio)),
+        scene.as_ref(),
+    );
+    let mut audio_jobs: ClipAudioJobs<Option<PlanarPcm>> =
+        ClipAudioJobs::with_control(sound_runs.len(), control.clone());
     let audio_settings = scene.as_ref().map(|scene| scene.audio).unwrap_or_default();
     // Imported audio tracks (issue #350), cloned out of the borrowed scene.
     let audio_tracks = scene
@@ -1819,8 +1825,6 @@ unsafe fn run_multi_inner(
     let opkt = av_packet_alloc();
     let _opkt = PacketGuard(opkt);
     let mut clip_frame_counts = vec![0u64; clips.len()];
-    let mut audio_jobs: ClipAudioJobs<Option<PlanarPcm>> =
-        ClipAudioJobs::with_control(clips.len(), control.clone());
     crate::export_probe::reset();
     let t0 = Instant::now();
 
@@ -1833,27 +1837,13 @@ unsafe fn run_multi_inner(
         &scene,
         &mut screen_decs,
         &mut webcam_decs,
-        &mut |clip_index, source_end_sec, speed_segments| {
+        &mut |clip_index, _source_end_sec, speed_segments| {
             control.check()?;
-            let clip = &clips[clip_index];
-            if clip.has_audio && !speed_segments.is_empty() {
-                // Décodage et étirement audio lancés dès le début du clip pour recouvrir
-                // tout son rendu vidéo, y compris sur un export mono-clip.
-                let path = clip.screen.clone();
-                let source_start_sec = clip.source_start_sec;
-                let segments = speed_segments.to_vec();
+            // Décodage et étirement audio lancés dès le début du clip pour recouvrir tout
+            // son rendu vidéo, y compris sur un export mono-clip.
+            if let Some((index, run)) = sound_runs.clip_started(clip_index, speed_segments) {
                 let audio_control = control.clone();
-                audio_jobs.spawn(clip_index, move || {
-                    decode_and_stretch_clip_audio(
-                        clip_index,
-                        &path,
-                        source_start_sec,
-                        source_end_sec,
-                        &segments,
-                        out_fps as f64,
-                        &audio_control,
-                    )
-                });
+                audio_jobs.spawn(index, move || run.decode(index, out_fps as f64, &audio_control));
             }
             Ok(())
         },
@@ -1919,6 +1909,10 @@ unsafe fn run_multi_inner(
     // Récupération des jobs audio lancés pendant le parcours. `spawn` en admet quatre avant
     // d'en collecter un, donc il en reste au plus quatre à attendre ici — bornés par le plus
     // lent, pas par leur somme ; tous les autres se sont recouverts avec l'encodage.
+    for (index, run) in sound_runs.unfinished() {
+        let audio_control = control.clone();
+        audio_jobs.spawn(index, move || run.decode(index, out_fps as f64, &audio_control));
+    }
     let clip_pcm: Vec<Option<PlanarPcm>> = {
         let _p = crate::export_probe::scope(crate::export_probe::Stage::AudioWait);
         audio_jobs
@@ -1928,9 +1922,9 @@ unsafe fn run_multi_inner(
             .collect()
     };
 
-    let declared_audio: Vec<bool> = clips.iter().map(|clip| clip.has_audio).collect();
+    let (run_frame_counts, declared_audio) = sound_runs.plan_input(&clip_frame_counts);
     let audio_plan = build_audio_concat_plan(
-        &clip_frame_counts,
+        &run_frame_counts,
         &declared_audio,
         out_fps as f64,
     );

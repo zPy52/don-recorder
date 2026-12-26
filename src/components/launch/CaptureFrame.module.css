@@ -1,0 +1,238 @@
+.frame,
+.editor {
+	position: fixed;
+	inset: 0;
+	overflow: hidden;
+	user-select: none;
+	color: #fff;
+}
+
+/* Outside the region: four plain boxes, which cost the compositor nothing once drawn. */
+.outside b {
+	position: absolute;
+	background: #000;
+	opacity: 0.25;
+	transition: opacity 150ms ease-out;
+}
+.frame[data-tone="quiet"] .outside b {
+	opacity: 0;
+}
+.frame[data-tone="recording"] .outside b {
+	opacity: 0.13;
+}
+.frame[data-tone="paused"] .outside b {
+	opacity: 0.2;
+}
+
+/* The line sits just outside the region, so the region itself stays untouched. */
+.line {
+	position: absolute;
+	outline: 1px solid rgb(255 255 255 / 0.7);
+	transition: outline-color 150ms ease-out;
+}
+.frame[data-tone="quiet"] .line {
+	outline-color: rgb(255 255 255 / 0.4);
+}
+.frame[data-tone="recording"] .line {
+	outline-color: rgb(255 255 255 / 0.18);
+}
+.frame[data-tone="paused"] .line {
+	outline: 1px dashed rgb(255 255 255 / 0.4);
+}
+.frame[data-kind="screen"] .line {
+	outline-offset: -1px;
+	outline-color: rgb(255 255 255 / 0.28);
+}
+.frame[data-kind="screen"][data-tone="recording"] .line {
+	outline-color: rgb(255 255 255 / 0.12);
+}
+.frame[data-kind="window"] .line {
+	outline-offset: 3px;
+	border-radius: 14px;
+}
+
+/* Corner ticks, a little longer than the line is strong. */
+.frame .line i {
+	position: absolute;
+	width: 12px;
+	height: 12px;
+	border: 0 solid #fff;
+	transition: opacity 150ms ease-out;
+}
+.frame:not([data-tone="idle"]) .line i {
+	opacity: 0.4;
+}
+.line i[data-corner="nw"] {
+	left: -2px;
+	top: -2px;
+	border-width: 2px 0 0 2px;
+}
+.line i[data-corner="ne"] {
+	right: -2px;
+	top: -2px;
+	border-width: 2px 2px 0 0;
+}
+.line i[data-corner="se"] {
+	right: -2px;
+	bottom: -2px;
+	border-width: 0 2px 2px 0;
+}
+.line i[data-corner="sw"] {
+	left: -2px;
+	bottom: -2px;
+	border-width: 0 0 2px 2px;
+}
+
+.size {
+	position: absolute;
+	font: 400 10px/15px var(--font-mono);
+	letter-spacing: 0.04em;
+	color: rgb(255 255 255 / 0.85);
+	text-shadow: 0 0 3px rgb(0 0 0 / 0.7);
+	transition: opacity 150ms ease-out;
+}
+.frame:not([data-tone="idle"]) .size {
+	opacity: 0;
+}
+
+/* Choosing the region. */
+.editor {
+	cursor: crosshair;
+	/* Not fully transparent, or macOS lets clicks inside the region through. */
+	background: rgb(0 0 0 / 0.01);
+}
+.editor .outside b {
+	opacity: 0.45;
+	pointer-events: none;
+	animation: deepen 150ms ease-out;
+}
+@keyframes deepen {
+	from {
+		opacity: 0.25;
+	}
+}
+.editor .line {
+	cursor: move;
+}
+.editor .line[data-handle="draw"] {
+	cursor: crosshair;
+}
+.editor .line i {
+	--at: -7px;
+	position: absolute;
+	width: 14px;
+	height: 14px;
+}
+.editor .line i::after {
+	content: "";
+	position: absolute;
+	inset: 3px;
+	border-radius: 50%;
+	background: #fff;
+	box-shadow: 0 0 0 1px rgb(0 0 0 / 0.35);
+}
+.editor .line i:is([data-handle="n"], [data-handle="s"]) {
+	left: calc(50% - 7px);
+	cursor: ns-resize;
+}
+.editor .line i:is([data-handle="e"], [data-handle="w"]) {
+	top: calc(50% - 7px);
+	cursor: ew-resize;
+}
+.editor .line i:is([data-handle="nw"], [data-handle="se"]) {
+	cursor: nwse-resize;
+}
+.editor .line i:is([data-handle="ne"], [data-handle="sw"]) {
+	cursor: nesw-resize;
+}
+.editor .line i[data-handle^="n"] {
+	top: var(--at);
+}
+.editor .line i[data-handle^="s"] {
+	bottom: var(--at);
+}
+.editor .line i[data-handle$="w"] {
+	left: var(--at);
+}
+.editor .line i[data-handle$="e"] {
+	right: var(--at);
+}
+
+.editor footer {
+	position: absolute;
+	transform: translateX(-50%);
+	display: flex;
+	align-items: center;
+	height: 42px;
+	box-sizing: border-box;
+	padding: 4px;
+	border: 1px solid var(--recorder-line);
+	border-radius: var(--r-pill);
+	background: var(--recorder-bg);
+	font: 400 13px/1 var(--font-body);
+	white-space: nowrap;
+	cursor: default;
+}
+.editor form {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding-left: 8px;
+	color: var(--recorder-muted);
+}
+.editor button {
+	height: 32px;
+	padding: 0 14px;
+	border-radius: var(--r-pill);
+	color: #dadbdf;
+	cursor: pointer;
+	transition: color 120ms ease-out;
+}
+.editor button:hover {
+	color: #fff;
+}
+.editor button:focus-visible {
+	outline: 1px solid rgb(255 255 255 / 0.6);
+}
+.editor .dimensions,
+.editor input {
+	font: 400 12px/1 var(--font-mono);
+	font-variant-numeric: tabular-nums;
+}
+.editor .use,
+.editor .use:hover {
+	background: #fff;
+	color: #0a0a0a;
+	font-weight: 500;
+}
+.editor .use:hover {
+	background: #dadbdf;
+}
+.editor input {
+	width: 58px;
+	height: 28px;
+	padding: 0 8px;
+	border: 1px solid var(--recorder-line);
+	border-radius: 6px;
+	background: transparent;
+	color: #fff;
+	appearance: textfield;
+}
+.editor input::-webkit-inner-spin-button {
+	display: none;
+}
+.editor input:focus {
+	outline: none;
+	border-color: rgb(255 255 255 / 0.6);
+}
+.editor input[aria-invalid="true"] {
+	border-color: #ff4d4d;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.frame *,
+	.editor * {
+		transition: none;
+		animation: none;
+	}
+}

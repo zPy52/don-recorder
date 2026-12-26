@@ -11,17 +11,14 @@ export interface TextAnimationState {
 	revealProgress: number;
 }
 
-export const TEXT_ANIMATION_OPTIONS: Array<{
-	value: AnnotationTextAnimation;
-	translationKey: string;
-}> = [
-	{ value: "none", translationKey: "textAnimation.none" },
-	{ value: "fade", translationKey: "textAnimation.fade" },
-	{ value: "rise", translationKey: "textAnimation.rise" },
-	{ value: "pop", translationKey: "textAnimation.pop" },
-	{ value: "slide-left", translationKey: "textAnimation.slideLeft" },
-	{ value: "typewriter", translationKey: "textAnimation.typewriter" },
-	{ value: "pulse", translationKey: "textAnimation.pulse" },
+const TEXT_ANIMATIONS: AnnotationTextAnimation[] = [
+	"none",
+	"fade",
+	"rise",
+	"pop",
+	"slide-left",
+	"typewriter",
+	"pulse",
 ];
 
 function easeOutCubic(value: number) {
@@ -37,7 +34,7 @@ function easeOutBack(value: number) {
 }
 
 export function normalizeTextAnimation(value: unknown): AnnotationTextAnimation {
-	return TEXT_ANIMATION_OPTIONS.some((option) => option.value === value)
+	return TEXT_ANIMATIONS.some((animation) => animation === value)
 		? (value as AnnotationTextAnimation)
 		: "none";
 }

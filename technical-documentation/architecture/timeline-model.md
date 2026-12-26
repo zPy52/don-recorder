@@ -20,8 +20,8 @@ boundary is between the **RAW** ruler and the **COMPRESSED** playback sequence:
 
 | Frame | Definition | Who works in it |
 |---|---|---|
-| **RAW virtual** (`currentTimeSec`, the ruler, the playhead, `document.timeline.clips[].timelineStartSec`/`timelineEndSec`) | The ruler the user manipulates. **Trims still occupy their space.** Region authoring, clip drag/resize/reorder, and the timeline ruler all happen here. | `NewEditorShell` (transport, seek), `V4Timeline` (drag/resize of clips and pills), `useTimeline` (every region mutation), `document.timeline` ops |
-| **SOURCE** (a clip's own media time: `assetId` + `sourceStartSec`/`sourceEndSec`) | What the decoders and the native compositor actually advance. Region anchors (`clipId` + `sourceStartSec` + `sourceEndSec`) live here. | `NativeCompositorOverlay`, `useNativePlaybackSync`, `sceneDescription` (→ native preview), `documentExporter` (multi-clip export) |
+| **RAW virtual** (`currentTimeSec`, the ruler, the playhead, `document.timeline.clips[].timelineStartSec`/`timelineEndSec`) | The ruler the user sees. **Trims still occupy their space.** Region authoring, clip drag/resize/reorder, and the timeline ruler all happen here. | `useTransport` (seek), `EditTimeline` (what is drawn), the [agent tools](agent-tools.md), `document.timeline` ops |
+| **SOURCE** (a clip's own media time: `assetId` + `sourceStartSec`/`sourceEndSec`) | What the decoders and the native compositor actually advance. Region anchors (`clipId` + `sourceStartSec` + `sourceEndSec`) live here. | `NativeCompositorOverlay`, `useNativePlaybackSync`, `sceneDescription` (→ native preview), the native export |
 | **COMPRESSED** (the trim-narrowed `resolvePlaybackSegments` laid out back-to-back from 0) | What the native free-run stream and the export frame counter walk through. Indexed by `clipIndex` into `SceneDescription.clips`. | `buildSceneDescription` (`sceneDescription.ts`), the native compositor's `clip_index` field, `exportMultiNative` |
 
 The model splits the two so each consumer can read what it cares about without having
@@ -193,40 +193,17 @@ those three now share is that **a named clip is believed over anything inferred 
   looped. It is now scoped to the clip being played, and simply does not apply when no clip
   is named (the RAW-ruler test above is already the general answer).
 
-### Cursor telemetry is source time, and belongs to every clip that replays it
-
-Auto-zoom reads the clicks in the recorded cursor telemetry, which is captured against the
-ORIGINAL media file: `timeMs` is the asset's SOURCE time, the same axis `cursor-track.ts`
-maps through `locateSourcePosition`. Zoom regions are authored in RAW TIMELINE ms — that is
-what `anchorRegionsWithDerivedMs` ventilates across clips. The two axes coincide for exactly
-one layout: a single clip, starting at 0, covering the whole recording. Feeding the
-planner's source-time output straight to the store therefore dropped every suggestion
-wherever `[0, assetDuration]` happens to fall on the ruler, i.e. on the first clip —
-"automatic zooms only decorate the first clip". `buildAutoZoomSuggestionsForClips`
-([`zoom-suggestions.ts`](../../src/lib/ai-edition/timeline/zoom-suggestions.ts)) does the
-projection: per clip, a plain shift (a raw clip is identity between source and raw-virtual
-time), so a click replayed by two clips over one recording yields one zoom on each. Each
-clip plans its own zooms from the samples inside its own source window, so no zoom spans a
-cut. The plans are then settled over the whole timeline, every recording at once: two
-zooms must leave a wide shot between them, even across a cut, and the edit's first and
-last seconds stay wide.
-
-### The same ambiguity in the transcript pane
+### The same ambiguity in the transcript
 
 Two clips over one media do not only share a source coordinate space — they share the
-**transcript**, which also belongs to the asset. The pane renders one block per clip, so
+**transcript**, which also belongs to the asset. `buildAggregatedSections` builds one block per clip, so
 the same `AxcutWord` is projected twice and `word.id` names a moment in the media, not a
 thing on screen. `ClipWord.id` = `clipWordId(clip.id, word.id)`
 ([`aggregated-transcript.ts`](../../src/lib/ai-edition/timeline/aggregated-transcript.ts))
-is the on-screen identity; the React key, `data-word-id`, the cue highlight and the caret
-anchor all use it, and `findCueWordId` selects its section by `cue.clipId` before
-returning one. The synthetic `[silence]` tokens make the scoping unconditional rather
+is the identity of one placement, and `findCueWordId` selects its section by `cue.clipId`
+before returning one. The synthetic `[silence]` tokens make the scoping unconditional rather
 than a shared-media special case: `withSilenceGaps` numbers them from 1 inside each clip,
 so `silence_1` exists in every block regardless of asset.
-
-The caret/selection helpers at the bottom of `RightPanes.tsx` never parse that id — they
-read it off `data-word-id` and scope every query to one block's editor element, so they
-stay correct whatever the id looks like.
 
 ## Invariants
 
@@ -277,9 +254,7 @@ the contract a reviewer can grade against. Each is asserted in
 - **A property edit reaches one region, not the whole pill.** Editing one of two
   look-alikes that touch on one clip splits their pill; editing a fragment of a region
   drawn across a junction changes all its fragments. (`resolveRegionIds` "narrows a pill
-  to one region, with every fragment of it (#1017)"; end to end through the store in
-  `useTimeline.test.ts`, "changes the region picked and its fragments, not its
-  look-alike, and the pill splits".)
+  to one region, with every fragment of it (#1017)".)
 - **Repel never cascades.** A neighbour acts as a wall — the edited span stops at its
   edge and the neighbour never moves. (`clampSpanAgainstNeighbours` "stops at a
   neighbour on the right" / "left".)
@@ -328,31 +303,22 @@ in the same commit, or the project round-trips into an inconsistent state:
 
 | Consumer | File | What it reads / writes |
 |---|---|---|
-| **Document layer (ops)** | `src/lib/ai-edition/document/timeline.ts`, `document/layout.ts` | Shared clip/source anchoring and region CRUD; layouts maintain a continuous partition. UI, agent and MCP call these operations. |
+| **Document layer (ops)** | `src/lib/ai-edition/document/timeline.ts`, `document/layout.ts` | Shared clip/source anchoring and region CRUD; layouts maintain a continuous partition. The viewer and the agent tools call these operations. |
 | **Schema and load upgrades** | `src/lib/ai-edition/schema/index.ts` | Upgrades through v9 at load; parsing is pure. Full Camera becomes source-anchored layout passages with compatibility envelopes. |
-| **Timeline UI** | `src/components/ai-edition/v4/V4Timeline.tsx` | Reads lanes through `coalesceRegionsForRuler` (`:737, :745, :753, :763`) and `coalescedTrimGroups` (`:780`); a click selects the region under the pointer, and a move/resize/delete acts on the whole pill via the store. |
-| **Inspector selection pane** | `src/components/ai-edition/v4/FloatingInspector.tsx` (`SelectionPane`, `:735`) | Edits the selected region by id through `useTimeline`, which widens a property edit to that region's fragments (`resolveRegionIds`), never to the whole pill. |
-| **Store / authoring (UI)** | `src/lib/ai-edition/store/useTimeline.ts` | Every `add*`, `update*Span`, `removeRegion` goes through `anchorRegionsWithDerivedMs` (`:344, :482, :517, :556`) and `replacePillSpan` (`:753, :930, :1012, :1042`) / `dropPillsByIds` (`:1106-1118`); every property edit (`patchRegionById`, `:92`) through `resolveRegionIds`. |
+| **Timeline view** | `src/components/viewer/timeline/model.ts` | Reads the lanes through `coalesceRegionsForRuler` and `coalescedTrimGroups`. |
 | **Native preview scene** | `src/native/sceneDescription.ts` (`:489, :508, :517, :531`) | Calls `projectRegionsToSource` for every region kind before serialising to the native compositor. |
 | **Native playback sync** | `src/native/useNativePlaybackSync.ts` (`:22, :39`) | Resolves the RAW playhead through `resolveNativePosition` to feed `setActiveClip` / `presentTime`. |
 | **Native compositor overlay** | `src/components/ai-edition/NativeCompositorOverlay.tsx` (`:3, :70`) | Same — `resolveNativePosition(currentTimeSec, nativeClips, document.timeline.clips)` — to keep preview in sync with the timeline ruler. |
-| **Multi-clip export** | `src/components/ai-edition/ExportDialog.tsx` | MP4 and GIF consume the same scene builder and native geometry as preview. |
+| **Multi-clip export** | `src/components/viewer/useExport.ts` | MP4 and GIF consume the same scene builder and native geometry as preview. |
 | **Captions layer** | `src/lib/ai-edition/captions/cues.ts` (`:14-15` and `captionCuesToTextRegions`) | Caption cues are a derived view of the transcript; the projection to source at export goes through `projectRegionsToSourceTime` from `region-ventilation`, matching the multi-clip export path so preview and file agree. |
-| **Agent and MCP tools** | `electron/ai-edition/agent-tools.ts`, `deep-agent/service.ts` | Share document operations, schemas, descriptions and mutation consent; expose logical layout segments and use the same partition as the UI. |
+| **Agent tools** | `electron/ai-edition/agent-tools.ts` | Every write goes through `anchorRegionsWithDerivedMs` and `replacePillSpan` / `dropPillsByIds`; every property edit through `resolveRegionIds`. Layout segments use the shared partition. |
 
 
 ## Continuous layouts
 
-The optional Dispositions band uses `layoutRuns` over `layoutRegions`; it replaces
-independent Full Camera pills. Moving a boundary edits both neighbours in one undo
-step, with no gap or overlap. Clip insertion, duplication, source-window edits and
+`layoutRuns` reads `layoutRegions` as one continuous band, in place of independent Full
+Camera pills. Moving a boundary edits both neighbours at once, with no gap or overlap. Clip insertion, duplication, source-window edits and
 clear-timeline use the same anchored document operations.
-
-The timeline's change-here button is available only within a clip's half-open
-`[start, end)` window; entering a gap or reaching the final end closes its menu.
-For a partitioned document, the Layout pane edits a resolved passage only: gaps
-disable its preset picker, while the final end resolves to the last passage.
-It never falls back to a whole-video preset write when no passage is active.
 
 `buildSceneDescription` resolves both endpoints of a change per source clip. Native
 `SceneLayoutRegion::sample` drives rectangle geometry, the screen's clipping weight,
@@ -372,7 +338,3 @@ scales; interpolating that fraction toward zero would square its corners before 
 vanishes. Changing a boolean crop policy at a boundary would expose enlarged footage
 abruptly; it must never substitute for interpolating the visible crop. Preview, MP4 and
 GIF share this planner.
-
-The deterministic workbench includes layout anchors and playability, counts a uniform
-global layout change even without stored fragments, and checks tool-returned segments
-against the document. The camera scenarios use the advertised layout tool names.

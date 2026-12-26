@@ -12,7 +12,6 @@
 		"checkForUpdates": "檢查更新",
 		"update": "更新",
 		"updateTo": "更新至 {{version}}",
-		"usagePing": "傳送匿名使用計數",
 		"viewRelease": "檢視版本",
 		"downloadUpdate": "下載更新",
 		"restartNow": "立即重新啟動",
@@ -59,9 +58,6 @@
 		"blockedLocation": "更新前請將 Don Recorder 移至「應用程式」資料夾。",
 		"failed": "無法檢查更新。",
 		"downloadFailed": "無法下載更新。"
-	},
-	"usagePing": {
-		"notSaved": "Don Recorder 無法儲存此選擇，因此維持不變。"
 	},
 	"units": {
 		"pixelsPerSecond": "{{value}} 像素/秒",

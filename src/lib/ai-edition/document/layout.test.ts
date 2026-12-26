@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { computeCameraFullscreenProgress } from "../../zoomMath/cameraFullscreenUtils";
 import { createEmptyDocument, documentSchema, migrateRawDocumentToCurrent } from "../schema";
 import {
 	addLayoutChange,
@@ -135,7 +134,7 @@ describe("the continuous layout partition", () => {
 });
 
 describe("v7 Full Camera migration", () => {
-	it("preserves layout, every envelope, and the exact historical easing through save/reopen", () => {
+	it("preserves layout and every envelope through save/reopen", () => {
 		const doc = document();
 		const old = [{ id: "old", startMs: 2000, endMs: 8000 }];
 		const raw = {
@@ -156,11 +155,7 @@ describe("v7 Full Camera migration", () => {
 			[2, 8, "camera-only"],
 			[8, 20, "dual-frame"],
 		]);
-		for (const time of [0, 2000, 2100, 3000, 7000, 7900, 8000, 12000]) {
-			expect(computeCameraFullscreenProgress(legacyCameraRegions(next), time)).toBe(
-				computeCameraFullscreenProgress(old, time),
-			);
-		}
+		expect(legacyCameraRegions(next)).toMatchObject([{ startMs: 2000, endMs: 8000 }]);
 		const reopened = documentSchema.parse(
 			migrateRawDocumentToCurrent(JSON.parse(JSON.stringify(next))),
 		);

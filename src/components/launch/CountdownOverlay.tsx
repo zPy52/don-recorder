@@ -20,6 +20,11 @@ function afterAnimationFrames(count: number, callback: () => void) {
 export function CountdownOverlay() {
 	const [value, setValue] = useState<number | null>(null);
 
+	// Fonts load on first use, and the first digit would be drawn in another one.
+	useEffect(() => {
+		void document.fonts?.load('40px "Geist Mono"');
+	}, []);
+
 	useEffect(() => {
 		const unsubscribe = window.electronAPI.onCountdownOverlayValue((nextValue, runId) => {
 			// Committed now rather than batched, so every frame counted below is already empty.
@@ -40,13 +45,11 @@ export function CountdownOverlay() {
 
 	return (
 		<div className="w-screen h-screen bg-transparent flex items-center justify-center pointer-events-none select-none">
-			<div className="flex items-center justify-center w-40 h-40 rounded-full bg-black/50">
-				<div
-					className="text-white/90 text-[80px] font-bold leading-none tabular-nums"
-					style={{ textShadow: "0 4px 24px rgba(0, 0, 0, 0.65)" }}
-				>
-					{value}
-				</div>
+			<div
+				className="flex items-center justify-center w-24 h-24 rounded-full border border-[var(--recorder-line)] bg-[var(--recorder-bg)] text-white text-[40px] leading-none"
+				style={{ fontFamily: "var(--font-mono)" }}
+			>
+				{value}
 			</div>
 		</div>
 	);

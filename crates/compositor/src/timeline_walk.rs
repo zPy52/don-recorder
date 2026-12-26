@@ -343,8 +343,9 @@ pub(crate) unsafe fn seek_indexed(
     }
 }
 
-/// Decode toward an indexed seek target, preserving the next frame when the target falls
-/// between two sparse updates. Ordinary seeks still select the first frame at the target.
+/// Decode toward an indexed seek target and stop on the frame on screen at that time: the last
+/// one at or before it. The next one is only peeked. Taking it instead showed what comes after
+/// a cut up to half a second early in a recording that writes a frame only when something moves.
 #[cfg(any(windows, target_os = "macos"))]
 pub(crate) unsafe fn decode_seek_forward(
     decoder: &mut Decoder,
@@ -355,10 +356,7 @@ pub(crate) unsafe fn decode_seek_forward(
         let next = decoder.peek_next_time_sec()?;
         let current = decoder.cur_time_sec();
         match next {
-            NextFrameTime::At(next)
-                if current <= target && target < next
-                    && next - current > CLIP_START_TAIL_TOLERANCE_SEC =>
-            {
+            NextFrameTime::At(next) if current <= target && next > target + timebase * 0.5 => {
                 return Ok(decoder.cur_frame());
             }
             NextFrameTime::Eof => return Ok(std::ptr::null_mut()),
@@ -635,8 +633,13 @@ unsafe fn walk_timeline(
         // (`advance_decoder_to`), as the preview does: the recorder stamps the camera with the
         // HUD's wall-clock length, a few hundred ms short of the native screen file, and
         // clamping to it cut that tail off every recorded take and shifted every later clip.
+        // An added picture that ends first is held too: the take goes on being heard under it.
+        let added_picture = scene
+            .as_ref()
+            .and_then(|scene| scene.clips.get(clip_index))
+            .is_some_and(|clip| clip.sound_path.is_some());
         let mut source_end_sec = clip.source_end_sec;
-        if let Some(duration) = screen_available_duration {
+        if let Some(duration) = screen_available_duration.filter(|_| !added_picture) {
             source_end_sec = source_end_sec.min(duration);
         }
         if source_end_sec + 1e-6 < clip.source_end_sec {

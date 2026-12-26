@@ -105,7 +105,7 @@ impl App {
     /// encore de sens avant le premier tick réel (cf. `Player::step`, sémantique de hold).
     unsafe fn init_first_frame(&mut self) {
         let cfg = self.cfgs[self.cur].clone();
-        let _ = self.player.step(&self.comp, &cfg, f64::INFINITY);
+        let _ = self.player.step(&self.comp, &cfg, f64::INFINITY, 0.0);
         let _ = self.render();
         self.update_ready_status();
         self.last = Instant::now();

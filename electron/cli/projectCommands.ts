@@ -8,6 +8,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import { programmeDurationSec } from "../../src/lib/ai-edition/document/timeline";
 import { isAxcutDocumentFile, parseDocumentFile } from "../../src/lib/ai-edition/schema";
+import { videoTrackProblems } from "../../src/lib/ai-edition/tracks/videoTracks";
 import { DocumentService } from "../ai-edition/document-service";
 import { writeFileReplacing } from "../atomic-rename";
 import { packDocument, resolveDocumentMedia } from "../media/portableProject";
@@ -58,7 +59,7 @@ export async function runProjectsCommand(
 	json: boolean,
 	out: CliWriter,
 ): Promise<number> {
-	const service = new DocumentService(projectsRoot, "", undefined, undefined, true);
+	const service = new DocumentService(projectsRoot, "", undefined, true);
 	const id = await service.projectOpenInEditor();
 	const activeProjectPath = id ? service.filePathFor(id) : null;
 	if (activeOnly) {
@@ -280,6 +281,20 @@ export async function runInfoCommand(
 							y,
 							w,
 						})),
+						videoTracks: doc.videoTracks,
+						audioTracks: doc.audioTracks.map(
+							({ id, assetId, label, kind, startMs, endMs, offsetMs, muted }) => ({
+								id,
+								assetId,
+								label,
+								kind,
+								startMs,
+								endMs,
+								offsetMs,
+								muted,
+							}),
+						),
+						problems: videoTrackProblems(doc),
 						transcripts: doc.transcripts.map((t) => t.assetId),
 					},
 				}
@@ -296,7 +311,8 @@ export async function runInfoCommand(
 				`Webcam:   ${summary.webcamVideoPath ?? "(none)"}`,
 				`Cursor:   ${summary.cursorCaptureMode ?? "(unknown)"}`,
 				`Export:   ${summary.exportFormat ?? "?"} / ${summary.exportQuality ?? "?"} / ${summary.aspectRatio ?? "?"}`,
-				`Timeline: ${summary.zoomRegions} zooms, ${summary.trimRegions} trims, ${summary.speedRegions} speed regions, ${summary.annotationRegions} annotations, ${summary.shaderEffectRegions} shaders, ${doc?.htmlEffects?.length ?? 0} HTML effects, ${doc?.layoutRegions?.length ?? 0} layouts`,
+				`Timeline: ${summary.zoomRegions} zooms, ${summary.trimRegions} trims, ${summary.speedRegions} speed regions, ${summary.annotationRegions} annotations, ${summary.shaderEffectRegions} shaders, ${doc?.htmlEffects?.length ?? 0} HTML effects, ${doc?.layoutRegions?.length ?? 0} layouts, ${doc?.videoTracks.length ?? 0} added video, ${doc?.audioTracks.length ?? 0} added sound`,
+				...(doc ? videoTrackProblems(doc).map((problem) => `Problem:  ${problem}`) : []),
 			].join("\n") + "\n",
 		);
 	}

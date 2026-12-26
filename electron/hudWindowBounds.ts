@@ -18,13 +18,7 @@
 // Pure geometry on purpose: `screen` and the window are the caller's job, so the
 // rules can be tested without an Electron runtime.
 
-import {
-	HUD_EDGE_SLACK,
-	HUD_MIN_WINDOW_WIDTH,
-	HUD_MODAL_MAX_HEIGHT,
-	HUD_POPOVER_GAP,
-	HUD_TOOLTIP_STACK_HEIGHT,
-} from "../src/components/launch/hudGeometry";
+import { HUD_MIN_WINDOW_WIDTH } from "../src/components/launch/hudGeometry";
 import {
 	clampRectToWorkArea,
 	type DisplayWorkArea,
@@ -35,15 +29,9 @@ import {
 export const NOTES_WINDOW_HEIGHT = 540;
 export const NOTES_WINDOW_MIN_HEIGHT = 400;
 
-/**
- * Notes' estimate before the first Wayland HUD measurement. It comes from the old
- * HUD's panel reserve plus edge slack (~503 px on GNOME), not a screen position.
- */
-const WAYLAND_HUD_BAR_TOP = HUD_EDGE_SLACK + HUD_POPOVER_GAP + HUD_MODAL_MAX_HEIGHT;
-
-/** Wayland doesn't report the gap above the HUD; keep the previous default with tooltip room. */
+/** Wayland doesn't report the gap above the HUD, so Notes opens at its shortest there. */
 export function notesWindowHeight(wayland: boolean): number {
-	return wayland ? WAYLAND_HUD_BAR_TOP - HUD_TOOLTIP_STACK_HEIGHT : NOTES_WINDOW_HEIGHT;
+	return wayland ? NOTES_WINDOW_MIN_HEIGHT : NOTES_WINDOW_HEIGHT;
 }
 
 /** The HUD's own floor, matching `minWidth`/`minHeight` at construction. */
@@ -127,13 +115,12 @@ export function hudBarAnchor(
 
 /**
  * Where a resize re-anchors the window: the bar's bottom-centre stays under
- * where it was, so switching between the horizontal bar and the tall vertical
- * tray resizes the window around the bar instead of moving the bar. The new
+ * where it was, so a bar that changes width resizes the window around itself
+ * instead of moving. The new
  * content rect is supplied by the renderer for the size it is asking for — the
  * stack is centred and pinned `HUD_BAR_BOTTOM` above the window's bottom edge
  * (LaunchWindow.module.css), so the post-resize rect is computed, not guessed.
- * The result keeps the new bar fully inside the work area, so a layout flip
- * cannot strand the HUD off screen.
+ * The result keeps the new bar fully inside the work area.
  *
  * `anchor`, when given, is where the bar belongs rather than where it is: the
  * point the user left it at. A popover opening near the top of the screen pushes

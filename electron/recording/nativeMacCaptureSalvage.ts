@@ -178,7 +178,7 @@ type SampleTally = { samples: number; duration: number };
 function readVideoTrack(
 	moov: Buffer,
 	validBytes: number,
-): { track: VideoTrack; flat: SampleTally } | null {
+): { track: VideoTrack; flat: SampleTally; playedSec: number } | null {
 	const root: Box = { type: "moov", start: 0, headerSize: 8, size: moov.length };
 	for (const trak of childBoxes(moov, 8, moov.length).filter((box) => box.type === "trak")) {
 		const tkhd = childBox(moov, trak, "tkhd");
@@ -232,9 +232,24 @@ function readVideoTrack(
 		return {
 			track: { trackId, timescale, defaultSampleDuration, defaultSampleSize },
 			flat: tallyFlatSamples(moov, stbl, validBytes),
+			playedSec: playedDuration(moov, root, tkhd),
 		};
 	}
 	return null;
+}
+
+/** How long the track plays, by its header: the writer ends the last frame with the take, while
+ *  its sample keeps the full length. 0 when a take that was never finished does not say. */
+function playedDuration(moov: Buffer, root: Box, tkhd: Box): number {
+	const mvhd = childBox(moov, root, "mvhd");
+	if (!mvhd) return 0;
+	const mvhdVersion = moov[mvhd.start + mvhd.headerSize];
+	const timescale = moov.readUInt32BE(fullBoxBody(mvhd) + (mvhdVersion === 1 ? 16 : 8));
+	const long = moov[tkhd.start + tkhd.headerSize] === 1;
+	const duration = long
+		? Number(moov.readBigUInt64BE(fullBoxBody(tkhd) + 24))
+		: moov.readUInt32BE(fullBoxBody(tkhd) + 16);
+	return timescale === 0 ? 0 : duration / timescale;
 }
 
 function tallyFlatSamples(moov: Buffer, stbl: Box, validBytes: number): SampleTally {
@@ -425,7 +440,10 @@ export async function inspectNativeMacCapture(
 			fileBytes,
 			validBytes,
 			videoSamples: samples,
-			durationSec: duration / video.track.timescale,
+			durationSec:
+				fragments === 0 && video.playedSec > 0
+					? Math.min(duration / video.track.timescale, video.playedSec)
+					: duration / video.track.timescale,
 			fragments,
 		};
 	} catch (error) {

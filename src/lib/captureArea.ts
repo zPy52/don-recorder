@@ -59,3 +59,14 @@ export function dragArea(
 		height: (handle.includes("s") ? clamp(bottom + dy, y + MIN_AREA, h) : bottom) - y,
 	};
 }
+
+/** What the capture frame draws on one display. `area` is relative to that display. */
+export interface CaptureFrameState {
+	kind: "area" | "screen" | "window";
+	/** Null while editing on a display that has no region yet. */
+	area: Area | null;
+	/** Quiet: one of the app's own windows is in front, so nothing outside is darkened. */
+	tone: "idle" | "quiet" | "recording" | "paused";
+	/** The region can be drawn, moved and resized. */
+	editing: boolean;
+}

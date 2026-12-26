@@ -371,7 +371,11 @@ export async function finishExitedNativeMacCaptureBeforeStart(
 export function nativeMacDiscardTargets(
 	result: NativeMacCaptureStopResult,
 	targetPath: string | null,
+	cameraPath: string | null = null,
 ): string[] {
 	const screenVideoPath = result.ok ? result.screenVideoPath : targetPath;
-	return screenVideoPath ? [screenVideoPath, `${screenVideoPath}.cursor.json`] : [];
+	return [
+		...(screenVideoPath ? [screenVideoPath, `${screenVideoPath}.cursor.json`] : []),
+		...(cameraPath ? [cameraPath] : []),
+	];
 }
